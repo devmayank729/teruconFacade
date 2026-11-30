@@ -1,0 +1,100 @@
+// Settings are read from process.env at call time (like the Python `env()`), so tests and `.env` loading can change
+// them after import. A variable that is unset or empty falls back to DEFAULTS.
+import fs from 'node:fs';
+
+export const DEFAULTS = {
+  MONGO_URI: '',
+  MONGO_DB: 'terucon_facade',
+  SIGNING_KEY: '',
+  ADMIN_TOKEN: '',
+  CORS_ORIGINS: '*',
+  BFL_API_KEY: '',
+  BFL_BASE: 'https://api.bfl.ai',
+  BFL_FINAL_PATH: '/v1/flux-3-image',
+  // The inspiration reel renders on the full model (it redesigns, not just recolours); klein is the fallback.
+  BFL_REEL_PATH: '/v1/flux-3-image',
+  BFL_REEL_FALLBACK_PATH: '/v1/flux-3-image-klein',
+  // Finals render at this tier (about 4 MP for "2k") in the photo's own aspect; "2k" finals are their own HD file.
+  FINAL_RESOLUTION: '2k',
+  REEL_RESOLUTION: '1k',
+  HD_RESOLUTION: '2k',
+  BFL_SAFETY_TOLERANCE: '2',
+  BFL_BUSY_WAIT_S: '90',
+  GEMINI_API_KEY: '',
+  GEMINI_BASE: 'https://generativelanguage.googleapis.com/v1beta',
+  // Comma-separated candidates, tried in order; the first one the key or project can use is kept.
+  GEMINI_TEXT_MODEL: 'gemini-3.8-flash,gemini-3.5-flash,gemini-3-flash-preview,gemini-2.5-flash',
+  GEMINI_IMAGE_MODEL: 'gemini-nano-banana-2.1,gemini-3-pro-image,gemini-3-pro-image-preview,gemini-2.5-flash-image',
+  // Vertex AI (used when a service-account key is present). Project defaults to the key's project_id.
+  VERTEX_PROJECT: '',
+  VERTEX_LOCATION: 'global',
+  VERTEX_BASE: '',
+  // GPU photo reader on Modal (an HTTP API guarded by a Modal proxy token). Blank = read photos on this machine.
+  PERCEPTION_URL: '',
+  MODAL_PROXY_TOKEN_ID: '',
+  MODAL_PROXY_TOKEN_SECRET: '',
+  PERCEPTION_TIMEOUT: '600',
+  CRM_WEBHOOK_URL: '',
+  MAX_RETRIES: '2',
+  SESSION_TTL_DAYS: '30',
+  PUBLIC_BASE_URL: '',
+  DATA_DIR: '',
+  TERUCON_WORKERS: '16',
+  TERUCON_RENDER_WORKERS: '64',
+  TERUCON_SSE_MAX_SECONDS: '900',
+  // Added in the Node port (see docs/MIGRATION_BUGS.md)
+  TERUCON_VISION_THREADS: '',
+  TRUST_PROXY: '',
+  RATE_LIMIT: '1',
+};
+
+export function env(name, dflt) {
+  const v = process.env[name];
+  if (v === undefined || v === '') return dflt === undefined ? (DEFAULTS[name] ?? '') : dflt;
+  return v;
+}
+
+export function envOn(name) {
+  return ['1', 'true', 'yes', 'on'].includes(env(name).trim().toLowerCase());
+}
+
+export function envNum(name, dflt) {
+  const n = Number(env(name));
+  return Number.isFinite(n) && env(name) !== '' ? n : dflt;
+}
+
+/** KEY=value lines into process.env without overriding what the shell already set. Values are never logged.
+ *  Same rules as the Python loader: `export ` prefix, `#` comments, upper-case names, blank values skipped, one pair
+ *  of matching quotes stripped. Returns how many settings it added. */
+export function loadEnvFile(path) {
+  if (!path || !fs.existsSync(path) || !fs.statSync(path).isFile()) return 0;
+  let n = 0;
+  for (let line of fs.readFileSync(path, 'utf8').split(/\r?\n/)) {
+    line = line.trim();
+    if (line.startsWith('export ')) line = line.slice(7).trimStart();
+    if (!line || line.startsWith('#') || !line.includes('=')) continue;
+    const i = line.indexOf('=');
+    const k = line.slice(0, i).trim();
+    let v = line.slice(i + 1).trim();
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(k) || !v) continue;
+    if (v.length >= 2 && v[0] === v[v.length - 1] && (v[0] === "'" || v[0] === '"')) v = v.slice(1, -1);
+    if (!(k in process.env)) {
+      process.env[k] = v;
+      n++;
+    }
+  }
+  return n;
+}
+
+export const VARIANTS = ['modern', 'contemporary', 'minimalist', 'premium'];
+export const VARIANT_LABEL = { modern: 'Modern', contemporary: 'Contemporary', minimalist: 'Minimalist', premium: 'Premium' };
+export const EVENT_NAMES = [
+  'photo_read', 'photo_rejected', 'reference_read', 'reel_planned', 'reel_ready', 'reel_failed',
+  'final_status', 'final_ready', 'estimate_ready', 'hd_ready', 'server_error',
+];
+
+/** Settings that must be real values before a production start (the Python `serve` checks the same four). */
+export function placeholderSettings() {
+  return ['SIGNING_KEY', 'ADMIN_TOKEN', 'MONGO_URI', 'CORS_ORIGINS']
+    .filter((k) => /replace-with|example\.mongodb\.net|your-frontend-domain/.test(env(k)));
+}

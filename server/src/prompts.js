@@ -1,0 +1,174 @@
+// Prompt compiler: deterministic text, the language model never names products. Port of the Python compile_* functions;
+// the JSON rows inside the prompts use Python's json.dumps formatting so the text is the same, character for character.
+import { catalogueProducts, catalogueSystem, SYSTEM_INFO } from './catalogue.js';
+import { STYLE_PRESETS, clientLines, moveText } from './design.js';
+import { layoutFor, moduleOf } from './vision/compose.js';
+import { pyJson } from './util.js';
+
+const dumps = (o) => pyJson(o, { sortKeys: false, ascii: false });
+const num = (x) => (Number.isInteger(x) ? String(x) : String(x)); // Python prints 12.0 for a float; the port prints 12
+
+export function productDesc(p, cat, layout) {
+  const sysd = catalogueSystem(cat, p.system);
+  const [mw, mh, kind] = moduleOf(p, sysd, layout);
+  const label = (SYSTEM_INFO[p.system] || ['cladding'])[0];
+  const fin = p.finish ?? 'solid';
+  let s = `${p.name} ${label.toLowerCase()} (${String(p.hex).toUpperCase()}, ${fin} finish)`;
+  if (['solid', 'wood', 'grc'].includes(kind)) s += `, ${Math.trunc(mw * 1000)} x ${Math.trunc(mh * 1000)} mm panels with ${num(layout.joint_mm)} mm dark recessed joints`;
+  else if (kind === 'stone') s += `, ${Math.trunc(mw * 1000)} x ${Math.trunc(mh * 1000)} mm slabs in running bond with thin joints`;
+  else if (['fins', 'battens', 'baguette'].includes(kind)) {
+    const sp = { fins: 300, battens: 150, baguette: 120 }[kind];
+    s += `, ${layout.direction} members at ${sp} mm centres casting soft shadows`;
+  } else if (kind === 'perforated') s += ', fine round perforations over a dark backing';
+  return s;
+}
+
+const ordinal = (n) => `${n}${(n % 100 >= 10 && n % 100 <= 20) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+
+/** [0, 1, 2, 5] -> "the ground to 2nd floors and the 5th floor" (0 = ground floor, as the frontend numbers them). */
+export function floorPhrase(idx) {
+  idx = [...new Set(idx.map((i) => Math.trunc(Number(i))))].sort((a, b) => a - b);
+  const name = (i) => (i === 0 ? 'ground' : ordinal(i));
+  const runs = [];
+  let start = null;
+  idx.forEach((v, i) => {
+    if (start === null) start = v;
+    if (i === idx.length - 1 || idx[i + 1] !== v + 1) { runs.push([start, v]); start = null; }
+  });
+  const parts = runs.map(([a, b]) => (a === b ? `the ${name(a)} floor` : `the ${name(a)} to ${name(b)} floors`));
+  return parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+}
+
+export const ZONE_WORDS = {
+  entrance: 'the entrance surround', columns: 'the columns', balcony: 'the balcony fronts',
+  parapet: 'the parapet and roof edge', ground: 'the ground floor walls', upper: 'the upper floor walls',
+};
+export const REMOVE_WORDS = { wires: 'overhead wires and cable poles', vehicles: 'parked vehicles', people: 'people' };
+
+export function reelRows(spec, cat) {
+  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
+  const rows = [];
+  for (const [slot, where] of [['base', 'upper floors'], ['ground', 'ground floor'], ['accent', 'parapet, entrance and edges']]) {
+    const pid = spec.slots[slot];
+    if (pid && (slot !== 'ground' || pid !== spec.slots.base)) {
+      rows.push({ id: `${slot}_cladding`, desc: `${where}: ${productDesc(byid.get(pid), cat, layoutFor(spec, byid.get(pid)))}` });
+    }
+  }
+  const g = spec.glass;
+  if (g.pattern !== 'none') {
+    const gp = byid.get(g.product) || { name: 'tinted glass' };
+    rows.push({ id: 'glazing', desc: `${g.pattern} glazing in ${gp.name.toLowerCase()}, ${g.system} system` });
+  }
+  return rows;
+}
+
+/** The materials the render applies, in words with their exact colours (no ground-floor row when it is not renovated). */
+export function finalRows(spec, cat, groundInScope = true) {
+  const rows = reelRows(spec, cat);
+  return groundInScope ? rows : rows.filter((r) => r.id !== 'ground_cladding');
+}
+
+/** One final design as an edit of the user's photo. scope: { mode, floors (selected indices), total (storeys), zones,
+ *  box, keep_boxes }. */
+export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = null, remove = null, brief = null) {
+  const style = STYLE_PRESETS[spec.variant];
+  const mode = scope.mode || 'all';
+  const total = Math.trunc(Number(scope.total) || 0);
+  const sel = [...new Set((scope.floors || []).map((i) => Math.trunc(Number(i))))].sort((a, b) => a - b);
+  const groundIn = mode !== 'floors' || sel.includes(0);
+  const lines = ['ref_image_0 is a photograph of a real building. Show the same photograph after a professionally '
+    + 'designed facade renovation of the main building <renovate>, as an architect\'s finished project '
+    + 'photograph taken from exactly the same spot.'];
+  if (mode === 'floors' && sel.length) {
+    const rest = total ? Array.from({ length: total }, (_, i) => i).filter((i) => !sel.includes(i)) : [];
+    let s = `Renovate only ${floorPhrase(sel)} of the main building`
+      + (total ? ` (this building has ${total} storeys including the ground floor; floors are counted up from the ground floor)` : '') + '.';
+    if (rest.length) s += ` Leave ${floorPhrase(rest)} exactly as in the photo, unchanged.`;
+    lines.push(s);
+  } else if (mode === 'zones' && scope.zones && scope.zones.length) {
+    const words = scope.zones.filter((z) => z in ZONE_WORDS).map((z) => ZONE_WORDS[z]);
+    // Python indexed words[0] and crashed (IndexError) when none of the zone names was known
+    if (words.length) {
+      lines.push('Renovate only ' + (words.length > 1 ? words.slice(0, -1).join(', ') + ' and ' + words[words.length - 1] : words[0])
+        + ' of the main building. Everything else stays exactly as it is in the photo.');
+    } else lines.push('Renovate the whole visible facade of the main building.');
+  } else if (mode === 'mask') {
+    lines.push('Renovate only the part of the main building inside <renovate>. Everything else stays exactly as it is in the photo.');
+  } else lines.push('Renovate the whole visible facade of the main building.');
+  const mk = spec.makeover || 'replace';
+  if (mk === 'accent') {
+    lines.push('Keep the existing wall finish and colour, and add the new materials as accents only: a crown '
+      + 'band at the parapet, corner strips, slab-edge fascia bands, the entrance surround and the columns.');
+  } else if (mk === 'overclad') lines.push('Clad over the existing walls with the new cladding system: flush, crisp edges and returns.');
+  else lines.push('Replace the existing wall finish with the new cladding.');
+  const mt = moveText(spec, cat);
+  if (mt) lines.push(mt + ' This idea must be obvious at first glance; it is what makes this design different.');
+  lines.push(`${mt ? 'Mood' : 'Design concept'}: ${style.caption}. Make the ${mt ? 'idea' : 'concept'} `
+    + 'read clearly at a glance: real material texture, crisp panel joints and edges, neat window surrounds '
+    + 'and reveals, finished slab edges and soffits, a finished parapet'
+    + (groundIn ? ' and a clean, well-detailed ground floor and entrance.' : '.'));
+  lines.push('Facade elements:', dumps(finalRows(spec, cat, groundIn)));
+  lines.push(...clientLines(brief || {}));
+  const ew = spec.existing_windows || 'keep';
+  if (ew === 'replace') lines.push('Replace the existing windows with the new glazing in the same openings, with slim dark frames.');
+  else if (ew === 'frame') lines.push('Keep every window in place and add slim 80 mm metal frames around each opening.');
+  else lines.push('Keep every window and door opening where it is, at its size, finished with neat reveals.');
+  lines.push('Show the renovated part completed and cared for: remove scaffolding, bamboo poles, construction '
+    + 'nets and sheeting, loose cables, debris and stains from it.');
+  const gone = (remove || []).filter((r) => r in REMOVE_WORDS).map((r) => REMOVE_WORDS[r]);
+  if (gone.length) lines.push('Also remove ' + gone.join(', ') + ' from the photo and continue the background naturally.');
+  lines.push("Keep from the photo: the camera position, perspective, framing and light; the building's outline, "
+    + 'height and number of floors; the position and size of every window, door and balcony; the '
+    + 'neighbouring buildings, boundary walls, sky, trees and street'
+    + ((remove || []).includes('people') || (remove || []).includes('vehicles') ? '.' : ', vehicles and people.'));
+  lines.push('Rules: use only the listed materials and colours; no extra floors and no new openings except the '
+    + 'listed glass; no text, letters, numbers, logos or signage. A sharp, high-resolution '
+    + 'architectural photograph in natural daylight, with real material texture, crisp joints, natural '
+    + 'shadows and reflections consistent with the photo.');
+  if (attempt >= 1) lines.push('Be strict: the camera, perspective, building outline and every opening stay exactly where they are in the photo.');
+  const rows = [];
+  if (scope.box) rows.push({ id: 'renovate', from: 'ref_image_0', src_bbox: scope.box, tgt_bbox: scope.box, desc: 'this part of the building, renovated as described' });
+  (scope.keep_boxes || []).forEach((b, i) => rows.push({ id: `keep_${i + 1}`, from: 'ref_image_0', src_bbox: b, tgt_bbox: b, desc: 'neighbouring building, unchanged' }));
+  rows.push(...(swatchRows || []));
+  if (rows.length) lines.push('Elements, boxes as [top, left, bottom, right] on a 0-1000 grid of the photo: ' + dumps(rows));
+  return lines.join('\n');
+}
+
+export function compileReelPrompt(spec, cat, niche, floors, brief = null) {
+  const style = STYLE_PRESETS[spec.variant];
+  const mt = moveText(spec, cat);
+  return [
+    `Photorealistic architectural photograph of a ${floors}-storey ${niche.noun} in an Indian city, `
+    + 'street-level eye-height view, soft daylight, 24 mm lens, the whole front facade in frame.',
+    ...(mt ? [mt] : []),
+    `Mood: ${style.caption}.`,
+    'Facade elements:', dumps(reelRows(spec, cat)),
+    ...clientLines(brief || {}),
+    'No text, letters, logos, signage, people or watermarks. Real built materials only.',
+  ].join('\n');
+}
+
+/** An inspiration image on the user's own photo: no masks or layout draft, so the prompt carries the structure rules
+ *  itself. The design move leads, so the four ideas differ in composition, not only in colour. */
+export function compileReelPhotoPrompt(spec, cat, brief = null) {
+  const style = STYLE_PRESETS[spec.variant];
+  const mt = moveText(spec, cat);
+  return [
+    'Image 1 is a photograph of a real building. Show the same building after a complete, professionally '
+    + "designed facade renovation, as an architect's finished project photograph.",
+    'Keep from image 1: the camera position, perspective and framing; the building\'s outline, height and number '
+    + 'of floors; the position and size of every window, door and balcony; the neighbouring buildings, sky, trees '
+    + 'and street.',
+    ...(mt ? [mt + ' This idea must be obvious at first glance; it is what makes this design different.'] : []),
+    `${mt ? 'Mood' : 'Design concept'}: ${style.caption}. Make the ${mt ? 'idea' : 'concept'} read clearly `
+    + 'at a glance: real material texture, crisp panel joints and edges, neat window surrounds and reveals, a '
+    + 'finished parapet and a clean, well-detailed ground floor and entrance.',
+    'Facade elements:', dumps(reelRows(spec, cat)),
+    ...clientLines(brief || {}),
+    'Show the building completed and cared for: remove scaffolding, bamboo poles, construction fencing and '
+    + 'sheeting, loose cables, debris and stains, and any watermark, caption or logo overlaid on the photo.',
+    'Rules: use only the listed materials and colours; do not add floors or new openings; no text, letters, '
+    + 'numbers, logos or signage on the building. Photorealistic architectural photograph in soft daylight, sharp '
+    + 'detail, natural shadows and reflections.',
+  ].join('\n');
+}

@@ -1,0 +1,284 @@
+{
+ "a": {
+  "summary": {
+   "size": [
+    800,
+    600
+   ],
+   "used": {
+    "labels": "heuristic",
+    "geometry": "fallback",
+    "depth_check": "none",
+    "light": "blur",
+    "facts": "gemini"
+   },
+   "facts": {
+    "floors": 4,
+    "issues": []
+   },
+   "windows": 31,
+   "doors": 1,
+   "floors": 4,
+   "floors_confidence": 0.8,
+   "width_m": 13.87,
+   "height_m": 13.37,
+   "scale": 1.0275314116777534,
+   "scale_spread": 0.11874047643835346,
+   "scale_confident": true,
+   "scale_sources": [
+    {
+     "name": "storey_prior",
+     "scale": 1.0,
+     "weight": 0.5
+    },
+    {
+     "name": "door_height",
+     "scale": 1.122,
+     "weight": 1.0
+    },
+    {
+     "name": "storey_height",
+     "scale": 1.028,
+     "weight": 0.8
+    }
+   ],
+   "v_bottom": 0.17483370288248343,
+   "v_top": 13.549611973392464,
+   "bands": [
+    [
+     0.17483370288248343,
+     3.631699970614164
+    ],
+    [
+     3.631699970614164,
+     6.63767063820693
+    ],
+    [
+     6.63767063820693,
+     9.643641305799695
+    ],
+    [
+     9.643641305799695,
+     12.649611973392462
+    ]
+   ],
+   "planes": [],
+   "zone_area_m2": {
+    "entrance": 4.7,
+    "columns": 0.0,
+    "balcony": 0.0,
+    "parapet": 11.7,
+    "ground": 41.5,
+    "upper": 111.1
+   },
+   "glazing_area_m2": 26.4,
+   "issues": [],
+   "is_exterior": true
+  },
+  "facts": {
+   "floors": 4,
+   "issues": []
+  },
+  "case": {
+   "floors": 4,
+   "width_m": 14.0,
+   "w": 800,
+   "h": 600,
+   "seed": 0,
+   "neighbour": false
+  },
+  "width": 13.81,
+  "levels": [
+   0.0,
+   13.75
+  ],
+  "n_comp_windows": 31
+ },
+ "b": {
+  "summary": {
+   "size": [
+    800,
+    600
+   ],
+   "used": {
+    "labels": "heuristic",
+    "geometry": "fallback",
+    "depth_check": "none",
+    "light": "blur",
+    "facts": "gemini"
+   },
+   "facts": {
+    "floors": 6,
+    "issues": []
+   },
+   "windows": 52,
+   "doors": 9,
+   "floors": 6,
+   "floors_confidence": 0.8,
+   "width_m": 27.99,
+   "height_m": 19.37,
+   "scale": 1.0192172073342738,
+   "scale_spread": 0.7924633747155801,
+   "scale_confident": false,
+   "scale_sources": [
+    {
+     "name": "storey_prior",
+     "scale": 1.0,
+     "weight": 0.5
+    },
+    {
+     "name": "door_height",
+     "scale": 1.808,
+     "weight": 1.0
+    },
+    {
+     "name": "storey_height",
+     "scale": 1.019,
+     "weight": 0.8
+    }
+   ],
+   "v_bottom": 0.25372002820874473,
+   "v_top": 19.621015514809592,
+   "bands": [
+    [
+     0.25372002820874473,
+     3.7069541435893907
+    ],
+    [
+     3.7069541435893907,
+     6.709766417833431
+    ],
+    [
+     6.709766417833431,
+     9.712578692077471
+    ],
+    [
+     9.712578692077471,
+     12.715390966321511
+    ],
+    [
+     12.715390966321511,
+     15.71820324056555
+    ],
+    [
+     15.71820324056555,
+     18.72101551480959
+    ]
+   ],
+   "planes": [],
+   "zone_area_m2": {
+    "entrance": 42.8,
+    "columns": 0.0,
+    "balcony": 0.0,
+    "parapet": 21.4,
+    "ground": 55.9,
+    "upper": 267.1
+   },
+   "glazing_area_m2": 38.3,
+   "issues": [],
+   "is_exterior": true
+  },
+  "facts": {
+   "floors": 6,
+   "issues": []
+  },
+  "case": {
+   "floors": 6,
+   "width_m": 18.0,
+   "w": 800,
+   "h": 600,
+   "seed": 2,
+   "neighbour": true
+  },
+  "width": 17.59,
+  "levels": [
+   0.0,
+   20.0
+  ],
+  "n_comp_windows": 52
+ },
+ "c": {
+  "summary": {
+   "size": [
+    800,
+    600
+   ],
+   "used": {
+    "labels": "heuristic",
+    "geometry": "fallback",
+    "depth_check": "none",
+    "light": "blur",
+    "facts": "none"
+   },
+   "facts": {},
+   "windows": 17,
+   "doors": 0,
+   "floors": 4,
+   "floors_confidence": 0.6,
+   "width_m": 13.24,
+   "height_m": 13.68,
+   "scale": 1.3707655468694981,
+   "scale_spread": 0.2704806432553242,
+   "scale_confident": false,
+   "scale_sources": [
+    {
+     "name": "storey_prior",
+     "scale": 1.0,
+     "weight": 0.5
+    },
+    {
+     "name": "storey_height",
+     "scale": 1.371,
+     "weight": 0.8
+    }
+   ],
+   "v_bottom": 0.17887175153179807,
+   "v_top": 13.86256074371435,
+   "bands": [
+    [
+     0.17887175153179807,
+     3.7213397855100956
+    ],
+    [
+     3.7213397855100956,
+     6.8017467715781805
+    ],
+    [
+     6.8017467715781805,
+     9.882153757646265
+    ],
+    [
+     9.882153757646265,
+     12.962560743714349
+    ]
+   ],
+   "planes": [],
+   "zone_area_m2": {
+    "entrance": 0.0,
+    "columns": 0.0,
+    "balcony": 0.0,
+    "parapet": 12.3,
+    "ground": 46.6,
+    "upper": 109.6
+   },
+   "glazing_area_m2": 24.7,
+   "issues": [],
+   "is_exterior": true
+  },
+  "facts": {},
+  "case": {
+   "floors": 3,
+   "width_m": 10.0,
+   "w": 800,
+   "h": 600,
+   "seed": 5,
+   "neighbour": false
+  },
+  "width": 13.15,
+  "levels": [
+   0.0,
+   14.0
+  ],
+  "n_comp_windows": 17
+ }
+}

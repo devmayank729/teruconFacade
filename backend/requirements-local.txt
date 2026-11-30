@@ -1,0 +1,14 @@
+# Your server (and local tests). Modal builds the GPU image itself from terucon_backend.py.
+numpy<2.3
+opencv-python-headless>=4.9
+pillow>=10
+scipy
+requests
+google-auth>=2.30   # Gemini through Vertex AI with a service account
+starlette>=0.40
+python-multipart>=0.0.9
+uvicorn
+# Needed only when MONGO_URI is set locally:
+pymongo[srv]>=4.6
+# Needed only on the machine that runs ./deploy.sh (not on the server):
+modal

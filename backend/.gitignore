@@ -1,0 +1,14 @@
+# Filled-in keys and service-account key files: never commit
+*.json
+.env
+*.env
+!.env.example
+!terucon.env.example
+
+# Local run output
+terucon_data/
+selftest_modern_draft.jpg
+selftest_render.jpg
+apitest_*.jpg
+__pycache__/
+.venv/

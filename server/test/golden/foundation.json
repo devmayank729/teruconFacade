@@ -1,0 +1,2580 @@
+{
+ "session_tokens": {
+  "0123456789abcdef0123456789abcdef": "8eiLJ-3iH8hlQBP4f1AXk_lZDJWIJzGU",
+  "ffffffffffffffffffffffffffffffff": "Zx0HJ4dUb1IgZCx0HmPPDI2sDa3doDD-",
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "FyP5tdW1L0WMBXkSqPegrGgnB_58eBlL"
+ },
+ "media_sigs": [
+  {
+   "key": "s/abc/final/modern-1234.jpg",
+   "exp": 1900000000,
+   "sig": "70EZU8ncrkVv7fVaYPrUFizA"
+  },
+  {
+   "key": "catalogue/swatch/TIPL-SB826-1795935863.jpg",
+   "exp": 1800000000,
+   "sig": "PCU5nLkoUBrDHHNgveEBmjKw"
+  }
+ ],
+ "hex_to_rgb": {
+  "#D7D1C7": [
+   215,
+   209,
+   199
+  ],
+  "#fff": [
+   255,
+   255,
+   255
+  ],
+  "abc123": [
+   171,
+   193,
+   35
+  ],
+  "#12": [
+   136,
+   136,
+   136
+  ],
+  "": [
+   136,
+   136,
+   136
+  ],
+  "zzzzzz": [
+   136,
+   136,
+   136
+  ],
+  "#ff00ff80": [
+   255,
+   0,
+   255
+  ],
+  "##123456": [
+   18,
+   52,
+   86
+  ]
+ },
+ "lab": [
+  {
+   "rgb": [
+    215,
+    209,
+    199
+   ],
+   "lab": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ]
+  },
+  {
+   "rgb": [
+    0,
+    0,
+    0
+   ],
+   "lab": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "rgb": [
+    255,
+    255,
+    255
+   ],
+   "lab": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ]
+  },
+  {
+   "rgb": [
+    62,
+    60,
+    61
+   ],
+   "lab": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ]
+  },
+  {
+   "rgb": [
+    181,
+    101,
+    61
+   ],
+   "lab": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ]
+  },
+  {
+   "rgb": [
+    82,
+    90,
+    95
+   ],
+   "lab": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ]
+  },
+  {
+   "rgb": [
+    10,
+    200,
+    30
+   ],
+   "lab": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ]
+  },
+  {
+   "rgb": [
+    128,
+    128,
+    128
+   ],
+   "lab": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ]
+  }
+ ],
+ "de2000": [
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "de": 0.0
+  },
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "de": 76.28441536702644
+  },
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "de": 11.029148418759103
+  },
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "de": 55.86771520486049
+  },
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "de": 33.613356508449655
+  },
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "de": 41.30928908801349
+  },
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "de": 31.379152855682158
+  },
+  {
+   "a": [
+    84.05524267027914,
+    0.3268382930488589,
+    5.686727889508458
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 24.43399720018065
+  },
+  {
+   "a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "b": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "de": 0.0
+  },
+  {
+   "a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "b": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "de": 100.00000386666865
+  },
+  {
+   "a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "b": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "de": 16.50785311313306
+  },
+  {
+   "a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "b": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "de": 44.41253539781167
+  },
+  {
+   "a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "b": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "de": 26.17386436631825
+  },
+  {
+   "a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "b": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "de": 65.63484758976499
+  },
+  {
+   "a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 39.93447208040902
+  },
+  {
+   "a": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "b": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "de": 0.0
+  },
+  {
+   "a": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "b": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "de": 63.077708475856056
+  },
+  {
+   "a": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "b": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "de": 42.47654743114139
+  },
+  {
+   "a": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "b": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "de": 49.0377383040558
+  },
+  {
+   "a": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "b": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "de": 36.01854697805107
+  },
+  {
+   "a": [
+    100.00000386666655,
+    -1.6666666158293708e-05,
+    6.666666463317483e-06
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 33.23895369493415
+  },
+  {
+   "a": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "b": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "de": 0.0
+  },
+  {
+   "a": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "b": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "de": 32.08607650073427
+  },
+  {
+   "a": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "b": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "de": 11.092887310214794
+  },
+  {
+   "a": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "b": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "de": 55.284326006179576
+  },
+  {
+   "a": [
+    25.54163090435116,
+    1.0781857687064411,
+    -0.3115997657031633
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 24.56706816564071
+  },
+  {
+   "a": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "b": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "de": 0.0
+  },
+  {
+   "a": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "b": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "de": 31.128921728326493
+  },
+  {
+   "a": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "b": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "de": 57.09796909906963
+  },
+  {
+   "a": [
+    51.23338100946569,
+    28.643824417246556,
+    36.26325247923242
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 23.62509951793795
+  },
+  {
+   "a": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "b": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "de": 0.0
+  },
+  {
+   "a": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "b": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "de": 46.355782581541696
+  },
+  {
+   "a": [
+    37.72052589011435,
+    -1.9739164142570098,
+    -3.9464515256548705
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 15.811161130981413
+  },
+  {
+   "a": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "b": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "de": 0.0
+  },
+  {
+   "a": [
+    70.49982453601858,
+    -70.5134909270036,
+    64.94016369018692
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 33.647467658783654
+  },
+  {
+   "a": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "b": [
+    53.585015771669404,
+    -9.997846439624425e-06,
+    3.99913857584977e-06
+   ],
+   "de": 0.0
+  }
+ ],
+ "de_ref": [
+  {
+   "a": [
+    50.0,
+    2.6772,
+    -79.7751
+   ],
+   "b": [
+    50.0,
+    0.0,
+    -82.7485
+   ],
+   "de": 2.0424596801565764
+  },
+  {
+   "a": [
+    50.0,
+    3.1571,
+    -77.2803
+   ],
+   "b": [
+    50.0,
+    0.0,
+    -82.7485
+   ],
+   "de": 2.861510174747494
+  },
+  {
+   "a": [
+    50.0,
+    2.5,
+    0.0
+   ],
+   "b": [
+    50.0,
+    0.0,
+    -2.5
+   ],
+   "de": 4.306482095827058
+  },
+  {
+   "a": [
+    60.2574,
+    -34.0099,
+    36.2677
+   ],
+   "b": [
+    60.4626,
+    -34.1751,
+    39.4387
+   ],
+   "de": 1.2644200135991903
+  },
+  {
+   "a": [
+    2.0776,
+    0.0795,
+    -1.135
+   ],
+   "b": [
+    0.9033,
+    -0.0636,
+    -0.5514
+   ],
+   "de": 0.9082328396025249
+  }
+ ],
+ "round0": [
+  {
+   "x": 0.5,
+   "r": 0
+  },
+  {
+   "x": 1.5,
+   "r": 2
+  },
+  {
+   "x": 2.5,
+   "r": 2
+  },
+  {
+   "x": 3.5,
+   "r": 4
+  },
+  {
+   "x": -0.5,
+   "r": 0
+  },
+  {
+   "x": -1.5,
+   "r": -2
+  },
+  {
+   "x": -2.5,
+   "r": -2
+  },
+  {
+   "x": 0.49999,
+   "r": 0
+  },
+  {
+   "x": 7.0,
+   "r": 7
+  },
+  {
+   "x": 12345.5,
+   "r": 12346
+  },
+  {
+   "x": 2.675,
+   "r": 3
+  },
+  {
+   "x": 0.125,
+   "r": 0
+  },
+  {
+   "x": 1.005,
+   "r": 1
+  },
+  {
+   "x": 179.35,
+   "r": 179
+  },
+  {
+   "x": 2500000.5,
+   "r": 2500000
+  }
+ ],
+ "round2": [
+  {
+   "x": 2.675,
+   "r": 2.67
+  },
+  {
+   "x": 0.125,
+   "r": 0.12
+  },
+  {
+   "x": 1.005,
+   "r": 1.0
+  },
+  {
+   "x": 179.355,
+   "r": 179.35
+  },
+  {
+   "x": 0.375,
+   "r": 0.38
+  },
+  {
+   "x": 14.235,
+   "r": 14.23
+  },
+  {
+   "x": -0.125,
+   "r": -0.12
+  },
+  {
+   "x": 99.995,
+   "r": 100.0
+  },
+  {
+   "x": 3.14159,
+   "r": 3.14
+  },
+  {
+   "x": 5.0,
+   "r": 5.0
+  }
+ ],
+ "round1": [
+  {
+   "x": 0.25,
+   "r": 0.2
+  },
+  {
+   "x": 0.35,
+   "r": 0.3
+  },
+  {
+   "x": 14.25,
+   "r": 14.2
+  },
+  {
+   "x": 2.45,
+   "r": 2.5
+  },
+  {
+   "x": 1.15,
+   "r": 1.1
+  },
+  {
+   "x": 0.05,
+   "r": 0.1
+  },
+  {
+   "x": -0.25,
+   "r": -0.2
+  }
+ ],
+ "dumps": [
+  {
+   "obj": {
+    "b": 1,
+    "a": [
+     1,
+     2,
+     {
+      "z": "\u00e9",
+      "y": null
+     }
+    ],
+    "c": "tab\t\"q\"\\"
+   },
+   "dumps": "{\"a\": [1, 2, {\"y\": null, \"z\": \"\\u00e9\"}], \"b\": 1, \"c\": \"tab\\t\\\"q\\\"\\\\\"}",
+   "hash": "37afa1a499e51837"
+  },
+  {
+   "obj": {
+    "floors": 4,
+    "w": 14.5,
+    "name": "Caf\u00e9 \u2615",
+    "big": 1e+21,
+    "small": 1e-07
+   },
+   "dumps": "{\"big\": 1e+21, \"floors\": 4, \"name\": \"Caf\\u00e9 \\u2615\", \"small\": 1e-07, \"w\": 14.5}",
+   "hash": "171aceb4db29f8ac"
+  },
+  {
+   "obj": [],
+   "dumps": "[]",
+   "hash": "4f53cda18c2baa0c"
+  },
+  {
+   "obj": {},
+   "dumps": "{}",
+   "hash": "44136fa355b3678a"
+  },
+  {
+   "obj": {
+    "k": true,
+    "n": false
+   },
+   "dumps": "{\"k\": true, \"n\": false}",
+   "hash": "75802e6eee98c17c"
+  },
+  {
+   "obj": {
+    "nested": {
+     "b": [
+      1.5,
+      2.25
+     ],
+     "a": "x"
+    }
+   },
+   "dumps": "{\"nested\": {\"a\": \"x\", \"b\": [1.5, 2.25]}}",
+   "hash": "a7f8db551099ceeb"
+  },
+  {
+   "obj": {
+    "emoji": "\ud83d\ude00",
+    "pi": 3.14159265358979
+   },
+   "dumps": "{\"emoji\": \"\\ud83d\\ude00\", \"pi\": 3.14159265358979}",
+   "hash": "d3996bbf04db70f2"
+  }
+ ],
+ "clean_client_json": {
+  "in": {
+   "a": {
+    "$bad": 1,
+    "ok.dot": 2,
+    "fine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "lst": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34,
+     35,
+     36,
+     37,
+     38,
+     39,
+     40,
+     41,
+     42,
+     43,
+     44,
+     45,
+     46,
+     47,
+     48,
+     49,
+     50,
+     51,
+     52,
+     53,
+     54,
+     55,
+     56,
+     57,
+     58,
+     59,
+     60,
+     61,
+     62,
+     63,
+     64,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70,
+     71,
+     72,
+     73,
+     74,
+     75,
+     76,
+     77,
+     78,
+     79,
+     80,
+     81,
+     82,
+     83,
+     84,
+     85,
+     86,
+     87,
+     88,
+     89,
+     90,
+     91,
+     92,
+     93,
+     94,
+     95,
+     96,
+     97,
+     98,
+     99,
+     100,
+     101,
+     102,
+     103,
+     104,
+     105,
+     106,
+     107,
+     108,
+     109,
+     110,
+     111,
+     112,
+     113,
+     114,
+     115,
+     116,
+     117,
+     118,
+     119,
+     120,
+     121,
+     122,
+     123,
+     124,
+     125,
+     126,
+     127,
+     128,
+     129,
+     130,
+     131,
+     132,
+     133,
+     134,
+     135,
+     136,
+     137,
+     138,
+     139,
+     140,
+     141,
+     142,
+     143,
+     144,
+     145,
+     146,
+     147,
+     148,
+     149,
+     150,
+     151,
+     152,
+     153,
+     154,
+     155,
+     156,
+     157,
+     158,
+     159,
+     160,
+     161,
+     162,
+     163,
+     164,
+     165,
+     166,
+     167,
+     168,
+     169,
+     170,
+     171,
+     172,
+     173,
+     174,
+     175,
+     176,
+     177,
+     178,
+     179,
+     180,
+     181,
+     182,
+     183,
+     184,
+     185,
+     186,
+     187,
+     188,
+     189,
+     190,
+     191,
+     192,
+     193,
+     194,
+     195,
+     196,
+     197,
+     198,
+     199,
+     200,
+     201,
+     202,
+     203,
+     204,
+     205,
+     206,
+     207,
+     208,
+     209,
+     210,
+     211,
+     212,
+     213,
+     214,
+     215,
+     216,
+     217,
+     218,
+     219,
+     220,
+     221,
+     222,
+     223,
+     224,
+     225,
+     226,
+     227,
+     228,
+     229,
+     230,
+     231,
+     232,
+     233,
+     234,
+     235,
+     236,
+     237,
+     238,
+     239,
+     240,
+     241,
+     242,
+     243,
+     244,
+     245,
+     246,
+     247,
+     248,
+     249,
+     250,
+     251,
+     252,
+     253,
+     254,
+     255,
+     256,
+     257,
+     258,
+     259,
+     260,
+     261,
+     262,
+     263,
+     264,
+     265,
+     266,
+     267,
+     268,
+     269,
+     270,
+     271,
+     272,
+     273,
+     274,
+     275,
+     276,
+     277,
+     278,
+     279,
+     280,
+     281,
+     282,
+     283,
+     284,
+     285,
+     286,
+     287,
+     288,
+     289,
+     290,
+     291,
+     292,
+     293,
+     294,
+     295,
+     296,
+     297,
+     298,
+     299
+    ]
+   },
+   "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk": 1,
+   "deep": {
+    "1": {
+     "2": {
+      "3": {
+       "4": {
+        "5": {
+         "6": {
+          "7": {
+           "8": {
+            "9": {
+             "10": "x"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "out": {
+   "a": {
+    "fine": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "lst": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34,
+     35,
+     36,
+     37,
+     38,
+     39,
+     40,
+     41,
+     42,
+     43,
+     44,
+     45,
+     46,
+     47,
+     48,
+     49,
+     50,
+     51,
+     52,
+     53,
+     54,
+     55,
+     56,
+     57,
+     58,
+     59,
+     60,
+     61,
+     62,
+     63,
+     64,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70,
+     71,
+     72,
+     73,
+     74,
+     75,
+     76,
+     77,
+     78,
+     79,
+     80,
+     81,
+     82,
+     83,
+     84,
+     85,
+     86,
+     87,
+     88,
+     89,
+     90,
+     91,
+     92,
+     93,
+     94,
+     95,
+     96,
+     97,
+     98,
+     99,
+     100,
+     101,
+     102,
+     103,
+     104,
+     105,
+     106,
+     107,
+     108,
+     109,
+     110,
+     111,
+     112,
+     113,
+     114,
+     115,
+     116,
+     117,
+     118,
+     119,
+     120,
+     121,
+     122,
+     123,
+     124,
+     125,
+     126,
+     127,
+     128,
+     129,
+     130,
+     131,
+     132,
+     133,
+     134,
+     135,
+     136,
+     137,
+     138,
+     139,
+     140,
+     141,
+     142,
+     143,
+     144,
+     145,
+     146,
+     147,
+     148,
+     149,
+     150,
+     151,
+     152,
+     153,
+     154,
+     155,
+     156,
+     157,
+     158,
+     159,
+     160,
+     161,
+     162,
+     163,
+     164,
+     165,
+     166,
+     167,
+     168,
+     169,
+     170,
+     171,
+     172,
+     173,
+     174,
+     175,
+     176,
+     177,
+     178,
+     179,
+     180,
+     181,
+     182,
+     183,
+     184,
+     185,
+     186,
+     187,
+     188,
+     189,
+     190,
+     191,
+     192,
+     193,
+     194,
+     195,
+     196,
+     197,
+     198,
+     199
+    ]
+   },
+   "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk": 1,
+   "deep": {
+    "1": {
+     "2": {
+      "3": {
+       "4": {
+        "5": {
+         "6": {
+          "7": {
+           "8": null
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "catalogue": {
+  "version": "seed-2026-11-28",
+  "systems": [
+   {
+    "key": "acp",
+    "label": "ACP panels",
+    "module_m": [
+     1.22,
+     2.44
+    ],
+    "joint_mm": 10,
+    "rates_inr_sqft": [
+     [
+      200,
+      260
+     ],
+     [
+      260,
+      360
+     ],
+     [
+      380,
+      520
+     ],
+     [
+      550,
+      750
+     ]
+    ],
+    "products": [
+     {
+      "id": "TIPL-SB826",
+      "name": "Naxian White",
+      "system": "acp",
+      "hex": "#D7D1C7",
+      "finish": "solid",
+      "tier": 1,
+      "type": "ACP panels \u00b7 solid",
+      "img_key": "",
+      "kind": "solid"
+     },
+     {
+      "id": "TIPL-SB825",
+      "name": "Williams Grey",
+      "system": "acp",
+      "hex": "#BAB5AD",
+      "finish": "solid",
+      "tier": 1,
+      "type": "ACP panels \u00b7 solid",
+      "img_key": "",
+      "kind": "solid"
+     },
+     {
+      "id": "TIPL-SB2006",
+      "name": "Gun Metal",
+      "system": "acp",
+      "hex": "#3E3C3D",
+      "finish": "metallic",
+      "tier": 1,
+      "type": "ACP panels \u00b7 metallic",
+      "img_key": "",
+      "kind": "solid"
+     },
+     {
+      "id": "TIPL-SB922",
+      "name": "Chester Oak",
+      "system": "acp",
+      "hex": "#D8BD95",
+      "finish": "wood",
+      "tier": 1,
+      "type": "ACP panels \u00b7 wood",
+      "img_key": "",
+      "kind": "wood"
+     },
+     {
+      "id": "TIPL-SB912",
+      "name": "Natural Walnut",
+      "system": "acp",
+      "hex": "#937353",
+      "finish": "wood",
+      "tier": 2,
+      "type": "ACP panels \u00b7 wood",
+      "img_key": "",
+      "kind": "wood"
+     },
+     {
+      "id": "TIPL-SB910",
+      "name": "American Walnut",
+      "system": "acp",
+      "hex": "#833918",
+      "finish": "wood",
+      "tier": 2,
+      "type": "ACP panels \u00b7 wood",
+      "img_key": "",
+      "kind": "wood"
+     },
+     {
+      "id": "TIPL-SB3001",
+      "name": "Fiery Copper",
+      "system": "acp",
+      "hex": "#D29674",
+      "finish": "metallic",
+      "tier": 2,
+      "type": "ACP panels \u00b7 metallic",
+      "img_key": "",
+      "kind": "solid"
+     },
+     {
+      "id": "TIPL-CMT6002",
+      "name": "Cortern Brown",
+      "system": "acp",
+      "hex": "#8A3E1C",
+      "finish": "textured",
+      "tier": 2,
+      "type": "ACP panels \u00b7 textured",
+      "img_key": "",
+      "kind": "solid"
+     },
+     {
+      "id": "ACP-PUREWHITE",
+      "name": "Pure White",
+      "system": "acp",
+      "hex": "#F1EFEA",
+      "finish": "solid",
+      "tier": 0,
+      "type": "ACP panels \u00b7 solid",
+      "img_key": "",
+      "kind": "solid"
+     },
+     {
+      "id": "ACP-GRAPHITE",
+      "name": "Graphite",
+      "system": "acp",
+      "hex": "#2B2C2E",
+      "finish": "solid",
+      "tier": 1,
+      "type": "ACP panels \u00b7 solid",
+      "img_key": "",
+      "kind": "solid"
+     },
+     {
+      "id": "ACP-CHAMPAGNE",
+      "name": "Champagne",
+      "system": "acp",
+      "hex": "#C9B48D",
+      "finish": "metallic",
+      "tier": 2,
+      "type": "ACP panels \u00b7 metallic",
+      "img_key": "",
+      "kind": "solid"
+     }
+    ]
+   },
+   {
+    "key": "glass",
+    "label": "Glass",
+    "module_m": [
+     1.2,
+     3.0
+    ],
+    "joint_mm": 0,
+    "rates_inr_sqft": [
+     [
+      350,
+      480
+     ],
+     [
+      480,
+      700
+     ],
+     [
+      700,
+      1000
+     ],
+     [
+      1000,
+      1500
+     ]
+    ],
+    "products": [
+     {
+      "id": "GL-CLEAR",
+      "name": "Clear glass",
+      "system": "glass",
+      "hex": "#cfdde1",
+      "finish": "clear",
+      "tier": 1,
+      "type": "Glass \u00b7 clear",
+      "img_key": "",
+      "kind": "glass"
+     },
+     {
+      "id": "GL-GREY",
+      "name": "Grey tinted glass",
+      "system": "glass",
+      "hex": "#525a5f",
+      "finish": "tinted",
+      "tier": 1,
+      "type": "Glass \u00b7 tinted",
+      "img_key": "",
+      "kind": "glass"
+     },
+     {
+      "id": "GL-BLUE",
+      "name": "Blue tinted glass",
+      "system": "glass",
+      "hex": "#456f92",
+      "finish": "tinted",
+      "tier": 1,
+      "type": "Glass \u00b7 tinted",
+      "img_key": "",
+      "kind": "glass"
+     },
+     {
+      "id": "GL-BRONZE",
+      "name": "Bronze tinted glass",
+      "system": "glass",
+      "hex": "#6e5642",
+      "finish": "tinted",
+      "tier": 2,
+      "type": "Glass \u00b7 tinted",
+      "img_key": "",
+      "kind": "glass"
+     },
+     {
+      "id": "GL-GREEN",
+      "name": "Green tinted glass",
+      "system": "glass",
+      "hex": "#4f7c69",
+      "finish": "tinted",
+      "tier": 1,
+      "type": "Glass \u00b7 tinted",
+      "img_key": "",
+      "kind": "glass"
+     }
+    ]
+   },
+   {
+    "key": "aluminium",
+    "label": "Aluminium fins and louvers",
+    "module_m": [
+     0.6,
+     3.0
+    ],
+    "joint_mm": 0,
+    "rates_inr_sqft": [
+     [
+      300,
+      450
+     ],
+     [
+      450,
+      650
+     ],
+     [
+      650,
+      950
+     ],
+     [
+      950,
+      1400
+     ]
+    ],
+    "products": [
+     {
+      "id": "AL-BRONZE",
+      "name": "Bronze anodised fins",
+      "system": "aluminium",
+      "hex": "#5b4636",
+      "finish": "anodised",
+      "tier": 2,
+      "type": "Aluminium fins and louvers \u00b7 anodised",
+      "img_key": "",
+      "kind": "fins"
+     },
+     {
+      "id": "AL-GRAPHITE",
+      "name": "Graphite powder-coat fins",
+      "system": "aluminium",
+      "hex": "#3d3f42",
+      "finish": "powder",
+      "tier": 1,
+      "type": "Aluminium fins and louvers \u00b7 powder",
+      "img_key": "",
+      "kind": "fins"
+     },
+     {
+      "id": "AL-TEAK",
+      "name": "Teak wood-finish fins",
+      "system": "aluminium",
+      "hex": "#a9744a",
+      "finish": "wood",
+      "tier": 2,
+      "type": "Aluminium fins and louvers \u00b7 wood",
+      "img_key": "",
+      "kind": "fins"
+     }
+    ]
+   },
+   {
+    "key": "metal",
+    "label": "Perforated metal",
+    "module_m": [
+     1.0,
+     2.0
+    ],
+    "joint_mm": 6,
+    "rates_inr_sqft": [
+     [
+      450,
+      650
+     ],
+     [
+      650,
+      950
+     ],
+     [
+      950,
+      1500
+     ],
+     [
+      1500,
+      2500
+     ]
+    ],
+    "products": [
+     {
+      "id": "MT-CORTEN",
+      "name": "Corten perforated screen",
+      "system": "metal",
+      "hex": "#9a8162",
+      "finish": "perforated",
+      "tier": 2,
+      "type": "Perforated metal \u00b7 perforated",
+      "img_key": "",
+      "kind": "perforated"
+     },
+     {
+      "id": "MT-CHARCOAL",
+      "name": "Charcoal perforated screen",
+      "system": "metal",
+      "hex": "#3a3a3a",
+      "finish": "perforated",
+      "tier": 2,
+      "type": "Perforated metal \u00b7 perforated",
+      "img_key": "",
+      "kind": "perforated"
+     }
+    ]
+   },
+   {
+    "key": "stone",
+    "label": "Natural stone",
+    "module_m": [
+     0.6,
+     1.2
+    ],
+    "joint_mm": 6,
+    "rates_inr_sqft": [
+     [
+      250,
+      350
+     ],
+     [
+      350,
+      500
+     ],
+     [
+      500,
+      750
+     ],
+     [
+      750,
+      1200
+     ]
+    ],
+    "products": [
+     {
+      "id": "ST-SANDSTONE",
+      "name": "Dholpur sandstone",
+      "system": "stone",
+      "hex": "#c8b68f",
+      "finish": "honed",
+      "tier": 1,
+      "type": "Natural stone \u00b7 honed",
+      "img_key": "",
+      "kind": "stone"
+     },
+     {
+      "id": "ST-GRANITE",
+      "name": "Grey granite",
+      "system": "stone",
+      "hex": "#8b8a87",
+      "finish": "flamed",
+      "tier": 2,
+      "type": "Natural stone \u00b7 flamed",
+      "img_key": "",
+      "kind": "stone"
+     },
+     {
+      "id": "ST-MARBLE",
+      "name": "White marble",
+      "system": "stone",
+      "hex": "#e8e4dc",
+      "finish": "honed",
+      "tier": 3,
+      "type": "Natural stone \u00b7 honed",
+      "img_key": "",
+      "kind": "stone"
+     }
+    ]
+   },
+   {
+    "key": "pustone",
+    "label": "PU stone panels",
+    "module_m": [
+     1.2,
+     0.6
+    ],
+    "joint_mm": 4,
+    "rates_inr_sqft": [
+     [
+      220,
+      300
+     ],
+     [
+      300,
+      420
+     ],
+     [
+      420,
+      550
+     ],
+     [
+      550,
+      750
+     ]
+    ],
+    "products": [
+     {
+      "id": "PU-STACKED",
+      "name": "Stacked stone panel",
+      "system": "pustone",
+      "hex": "#8a8278",
+      "finish": "stacked",
+      "tier": 1,
+      "type": "PU stone panels \u00b7 stacked",
+      "img_key": "",
+      "kind": "stone"
+     }
+    ]
+   },
+   {
+    "key": "hpl",
+    "label": "HPL panels",
+    "module_m": [
+     1.3,
+     3.05
+    ],
+    "joint_mm": 8,
+    "rates_inr_sqft": [
+     [
+      380,
+      480
+     ],
+     [
+      480,
+      600
+     ],
+     [
+      600,
+      750
+     ],
+     [
+      750,
+      950
+     ]
+    ],
+    "products": [
+     {
+      "id": "HPL-TEAK",
+      "name": "Teak HPL",
+      "system": "hpl",
+      "hex": "#6e5a48",
+      "finish": "wood",
+      "tier": 2,
+      "type": "HPL panels \u00b7 wood",
+      "img_key": "",
+      "kind": "wood"
+     },
+     {
+      "id": "HPL-SLATE",
+      "name": "Slate HPL",
+      "system": "hpl",
+      "hex": "#55595c",
+      "finish": "solid",
+      "tier": 2,
+      "type": "HPL panels \u00b7 solid",
+      "img_key": "",
+      "kind": "solid"
+     }
+    ]
+   },
+   {
+    "key": "grc",
+    "label": "GRC panels",
+    "module_m": [
+     1.2,
+     1.2
+    ],
+    "joint_mm": 10,
+    "rates_inr_sqft": [
+     [
+      350,
+      480
+     ],
+     [
+      480,
+      700
+     ],
+     [
+      700,
+      1100
+     ],
+     [
+      1100,
+      1800
+     ]
+    ],
+    "products": [
+     {
+      "id": "GRC-IVORY",
+      "name": "Ivory GRC jaali",
+      "system": "grc",
+      "hex": "#e3ddd1",
+      "finish": "jaali",
+      "tier": 2,
+      "type": "GRC panels \u00b7 jaali",
+      "img_key": "",
+      "kind": "grc"
+     }
+    ]
+   },
+   {
+    "key": "terracotta",
+    "label": "Terracotta baguettes",
+    "module_m": [
+     0.15,
+     1.2
+    ],
+    "joint_mm": 0,
+    "rates_inr_sqft": [
+     [
+      350,
+      500
+     ],
+     [
+      580,
+      780
+     ],
+     [
+      780,
+      1000
+     ],
+     [
+      1000,
+      1400
+     ]
+    ],
+    "products": [
+     {
+      "id": "TC-RED",
+      "name": "Natural red terracotta",
+      "system": "terracotta",
+      "hex": "#b5653d",
+      "finish": "matte",
+      "tier": 2,
+      "type": "Terracotta baguettes \u00b7 matte",
+      "img_key": "",
+      "kind": "baguette"
+     },
+     {
+      "id": "TC-SAND",
+      "name": "Sand terracotta",
+      "system": "terracotta",
+      "hex": "#c9a27a",
+      "finish": "matte",
+      "tier": 2,
+      "type": "Terracotta baguettes \u00b7 matte",
+      "img_key": "",
+      "kind": "baguette"
+     }
+    ]
+   },
+   {
+    "key": "wood",
+    "label": "Wood-look battens",
+    "module_m": [
+     0.15,
+     3.0
+    ],
+    "joint_mm": 0,
+    "rates_inr_sqft": [
+     [
+      280,
+      380
+     ],
+     [
+      380,
+      520
+     ],
+     [
+      520,
+      720
+     ],
+     [
+      720,
+      1000
+     ]
+    ],
+    "products": [
+     {
+      "id": "WD-TEAK",
+      "name": "Teak battens",
+      "system": "wood",
+      "hex": "#a9744a",
+      "finish": "wood",
+      "tier": 1,
+      "type": "Wood-look battens \u00b7 wood",
+      "img_key": "",
+      "kind": "battens"
+     },
+     {
+      "id": "WD-OAK",
+      "name": "Oak battens",
+      "system": "wood",
+      "hex": "#c9a77b",
+      "finish": "wood",
+      "tier": 1,
+      "type": "Wood-look battens \u00b7 wood",
+      "img_key": "",
+      "kind": "battens"
+     },
+     {
+      "id": "WD-WALNUT",
+      "name": "Walnut battens",
+      "system": "wood",
+      "hex": "#6e4a33",
+      "finish": "wood",
+      "tier": 2,
+      "type": "Wood-look battens \u00b7 wood",
+      "img_key": "",
+      "kind": "battens"
+     }
+    ]
+   }
+  ],
+  "shades": {
+   "acp": [
+    {
+     "code": "TIPL-SB826",
+     "name": "Naxian White",
+     "hex": "#D7D1C7"
+    },
+    {
+     "code": "TIPL-SB825",
+     "name": "Williams Grey",
+     "hex": "#BAB5AD"
+    },
+    {
+     "code": "TIPL-SB2006",
+     "name": "Gun Metal",
+     "hex": "#3E3C3D"
+    },
+    {
+     "code": "TIPL-SB922",
+     "name": "Chester Oak",
+     "hex": "#D8BD95"
+    },
+    {
+     "code": "TIPL-SB912",
+     "name": "Natural Walnut",
+     "hex": "#937353"
+    },
+    {
+     "code": "TIPL-SB910",
+     "name": "American Walnut",
+     "hex": "#833918"
+    },
+    {
+     "code": "TIPL-SB3001",
+     "name": "Fiery Copper",
+     "hex": "#D29674"
+    },
+    {
+     "code": "TIPL-CMT6002",
+     "name": "Cortern Brown",
+     "hex": "#8A3E1C"
+    },
+    {
+     "code": "ACP-PUREWHITE",
+     "name": "Pure White",
+     "hex": "#F1EFEA"
+    },
+    {
+     "code": "ACP-GRAPHITE",
+     "name": "Graphite",
+     "hex": "#2B2C2E"
+    },
+    {
+     "code": "ACP-CHAMPAGNE",
+     "name": "Champagne",
+     "hex": "#C9B48D"
+    }
+   ],
+   "glass": [
+    {
+     "code": "GL-CLEAR",
+     "name": "Clear glass",
+     "hex": "#cfdde1"
+    },
+    {
+     "code": "GL-GREY",
+     "name": "Grey tinted glass",
+     "hex": "#525a5f"
+    },
+    {
+     "code": "GL-BLUE",
+     "name": "Blue tinted glass",
+     "hex": "#456f92"
+    },
+    {
+     "code": "GL-BRONZE",
+     "name": "Bronze tinted glass",
+     "hex": "#6e5642"
+    },
+    {
+     "code": "GL-GREEN",
+     "name": "Green tinted glass",
+     "hex": "#4f7c69"
+    }
+   ],
+   "aluminium": [
+    {
+     "code": "AL-BRONZE",
+     "name": "Bronze anodised fins",
+     "hex": "#5b4636"
+    },
+    {
+     "code": "AL-GRAPHITE",
+     "name": "Graphite powder-coat fins",
+     "hex": "#3d3f42"
+    },
+    {
+     "code": "AL-TEAK",
+     "name": "Teak wood-finish fins",
+     "hex": "#a9744a"
+    }
+   ],
+   "metal": [
+    {
+     "code": "MT-CORTEN",
+     "name": "Corten perforated screen",
+     "hex": "#9a8162"
+    },
+    {
+     "code": "MT-CHARCOAL",
+     "name": "Charcoal perforated screen",
+     "hex": "#3a3a3a"
+    }
+   ],
+   "stone": [
+    {
+     "code": "ST-SANDSTONE",
+     "name": "Dholpur sandstone",
+     "hex": "#c8b68f"
+    },
+    {
+     "code": "ST-GRANITE",
+     "name": "Grey granite",
+     "hex": "#8b8a87"
+    },
+    {
+     "code": "ST-MARBLE",
+     "name": "White marble",
+     "hex": "#e8e4dc"
+    }
+   ],
+   "pustone": [
+    {
+     "code": "PU-STACKED",
+     "name": "Stacked stone panel",
+     "hex": "#8a8278"
+    }
+   ],
+   "hpl": [
+    {
+     "code": "HPL-TEAK",
+     "name": "Teak HPL",
+     "hex": "#6e5a48"
+    },
+    {
+     "code": "HPL-SLATE",
+     "name": "Slate HPL",
+     "hex": "#55595c"
+    }
+   ],
+   "grc": [
+    {
+     "code": "GRC-IVORY",
+     "name": "Ivory GRC jaali",
+     "hex": "#e3ddd1"
+    }
+   ],
+   "terracotta": [
+    {
+     "code": "TC-RED",
+     "name": "Natural red terracotta",
+     "hex": "#b5653d"
+    },
+    {
+     "code": "TC-SAND",
+     "name": "Sand terracotta",
+     "hex": "#c9a27a"
+    }
+   ],
+   "wood": [
+    {
+     "code": "WD-TEAK",
+     "name": "Teak battens",
+     "hex": "#a9744a"
+    },
+    {
+     "code": "WD-OAK",
+     "name": "Oak battens",
+     "hex": "#c9a77b"
+    },
+    {
+     "code": "WD-WALNUT",
+     "name": "Walnut battens",
+     "hex": "#6e4a33"
+    }
+   ]
+  },
+  "palettes": [
+   {
+    "k": "warm-minimal",
+    "l": "Warm minimal",
+    "s": "Off-white with teak",
+    "c": [
+     "#E2DBCD",
+     "#A9744A"
+    ],
+    "codes": [
+     "TIPL-SB826",
+     "WD-TEAK"
+    ],
+    "systems": [
+     "acp",
+     "wood",
+     "hpl"
+    ]
+   },
+   {
+    "k": "charcoal",
+    "l": "Charcoal & champagne",
+    "s": "Deep grey, soft gold",
+    "c": [
+     "#3E3C3D",
+     "#C9B48D"
+    ],
+    "codes": [
+     "TIPL-SB2006",
+     "ACP-CHAMPAGNE"
+    ],
+    "systems": [
+     "acp",
+     "aluminium"
+    ]
+   },
+   {
+    "k": "sandstone",
+    "l": "Sandstone calm",
+    "s": "Beige stone, bronze",
+    "c": [
+     "#C8B68F",
+     "#7A5A3A"
+    ],
+    "codes": [
+     "ST-SANDSTONE",
+     "AL-BRONZE"
+    ],
+    "systems": [
+     "stone",
+     "aluminium",
+     "acp"
+    ]
+   },
+   {
+    "k": "urban",
+    "l": "Urban grey",
+    "s": "Dove grey, graphite",
+    "c": [
+     "#9A9B9A",
+     "#2B2C2E"
+    ],
+    "codes": [
+     "TIPL-SB825",
+     "ACP-GRAPHITE"
+    ],
+    "systems": [
+     "acp",
+     "hpl",
+     "metal"
+    ]
+   },
+   {
+    "k": "earth",
+    "l": "Terracotta earth",
+    "s": "Baked red, ivory",
+    "c": [
+     "#B5653D",
+     "#EBE2D0"
+    ],
+    "codes": [
+     "TC-RED",
+     "GRC-IVORY"
+    ],
+    "systems": [
+     "terracotta",
+     "grc",
+     "acp"
+    ]
+   },
+   {
+    "k": "mono",
+    "l": "Monochrome",
+    "s": "Pure white, jet black",
+    "c": [
+     "#F1EFEA",
+     "#151515"
+    ],
+    "codes": [
+     "ACP-PUREWHITE",
+     "ACP-GRAPHITE"
+    ],
+    "systems": [
+     "acp",
+     "hpl"
+    ]
+   },
+   {
+    "k": "sage",
+    "l": "Sage & oak",
+    "s": "Soft green, light oak",
+    "c": [
+     "#8A9A84",
+     "#D8BD95"
+    ],
+    "codes": [
+     null,
+     "TIPL-SB922"
+    ],
+    "systems": [
+     "acp",
+     "wood"
+    ]
+   }
+  ],
+  "gallery": [
+   {
+    "id": "glass-fins",
+    "label": "Glass with bronze fins",
+    "read": {
+     "palette": [
+      "#525A5F",
+      "#5B4636",
+      "#D9D0C3"
+     ],
+     "style": "modern",
+     "systems": [
+      {
+       "key": "glass",
+       "sub": "curtain"
+      },
+      {
+       "key": "aluminium",
+       "sub": "fins"
+      }
+     ],
+     "finish": "metallic",
+     "pattern": "vertical",
+     "has_glass": true,
+     "source": "gallery"
+    }
+   },
+   {
+    "id": "wood-stone",
+    "label": "Wood battens & sandstone",
+    "read": {
+     "palette": [
+      "#F1EFEA",
+      "#A9744A",
+      "#C8B68F"
+     ],
+     "style": "contemporary",
+     "systems": [
+      {
+       "key": "wood",
+       "sub": null
+      },
+      {
+       "key": "stone",
+       "sub": "sandstone"
+      }
+     ],
+     "finish": "natural",
+     "pattern": "vertical",
+     "has_glass": false,
+     "source": "gallery"
+    }
+   },
+   {
+    "id": "terracotta",
+    "label": "Terracotta baguettes",
+    "read": {
+     "palette": [
+      "#B5653D",
+      "#E3DDD1",
+      "#6E5642"
+     ],
+     "style": "contemporary",
+     "systems": [
+      {
+       "key": "terracotta",
+       "sub": "baguettes"
+      },
+      {
+       "key": "glass",
+       "sub": "curtain"
+      }
+     ],
+     "finish": "matte",
+     "pattern": "horizontal",
+     "has_glass": true,
+     "source": "gallery"
+    }
+   },
+   {
+    "id": "showroom",
+    "label": "Champagne ACP showroom",
+    "read": {
+     "palette": [
+      "#C9B48D",
+      "#5B4636",
+      "#2B2C2E"
+     ],
+     "style": "premium",
+     "systems": [
+      {
+       "key": "acp",
+       "sub": null
+      },
+      {
+       "key": "glass",
+       "sub": "structural"
+      },
+      {
+       "key": "aluminium",
+       "sub": "fins"
+      }
+     ],
+     "finish": "metallic",
+     "pattern": "none",
+     "has_glass": true,
+     "source": "gallery"
+    }
+   }
+  ]
+ },
+ "public_catalogue_keys": {
+  "systems": [
+   [
+    "acp",
+    11
+   ],
+   [
+    "glass",
+    5
+   ],
+   [
+    "aluminium",
+    3
+   ],
+   [
+    "metal",
+    2
+   ],
+   [
+    "stone",
+    3
+   ],
+   [
+    "pustone",
+    1
+   ],
+   [
+    "hpl",
+    2
+   ],
+   [
+    "grc",
+    1
+   ],
+   [
+    "terracotta",
+    2
+   ],
+   [
+    "wood",
+    3
+   ]
+  ]
+ }
+}

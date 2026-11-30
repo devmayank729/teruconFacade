@@ -1,0 +1,309 @@
+# Terucon Facade Studio: architecture and the journey of a photo
+
+> **The API server is now Node.js (`server/`).** This document describes the pipeline as it was written for the Python
+> backend; the journey of a photo, the models, the fallback ladder and the API are unchanged, but the *server* parts now live
+> in `server/src/` (`pipeline/`, `vision/`, `design.js`, `prompts.js`, `providers/`; see `server/README.md` for the map) and
+> `terucon_backend.py` line numbers below refer to the original Python file. Only the GPU class (section 3a and 4) is still
+> Python. Every difference and every bug fixed in the move is in `MIGRATION_BUGS.md`. Run on one machine: `python3` is no
+> longer needed for the API, only for deploying the GPU endpoint.
+
+Everything below was read from `backend/terucon_backend.py` (the whole backend is that one file), `backend/deploy.sh`, `backend/.env.example` and `backend/README.md`. Function names and line numbers point into `terucon_backend.py` as of 2026-11-29. Where the code and the README disagree, the code is followed and the difference is listed in section 11.
+
+> **Scope of this document.** It describes what the code does. It was not verified against a live deployment: no photo was run through the real providers while writing it. Model ids are the *defaults in the code*; which ones actually answer for your accounts is shown by `/health?deep=1` and the server logs (section 9).
+
+---
+
+## 1. The one-paragraph version
+
+A user uploads a photo of a building. Your **API server** keeps it, asks **Gemini** (Google Vertex AI) what is in it, then sends a 1600 px copy to a **GPU endpoint on Modal** that reads the photo with five open-source vision models (OneFormer, SAM 3, MoGe-2, Depth Anything 3, Marigold) and returns masks, metric geometry, floor bands and areas. A rule-based "design brain" (no AI model) picks materials from the catalogue. Then **FLUX 3 (Black Forest Labs)** repaints the user's own photo with that design. The result is checked, blended so only the chosen part of the building changes, and shown to the user. If FLUX fails the chain falls back to **Gemini image ("Nano Banana")** and finally to a labelled, painted-in-code layout draft.
+
+**FLUX never sees the Modal outputs.** It is sent only the photo (plus up to 2 real swatch photos) and a text prompt. The Modal read is used to decide *where* the render is allowed to replace the photo, to align and check the render, to measure areas for the estimate, and to build the fallback draft.
+
+---
+
+## 2. Where everything runs
+
+```
+                         ┌──────────────────────────────────────────────┐
+  Browser                │  YOUR API SERVER   (python terucon_backend.py │
+  index.html  ─HTTPS────►│                      serve --host 0.0.0.0)   │
+  (no keys)   ◄─SSE──────│  Starlette + uvicorn, ONE process            │
+                         │  thread pools: jobs(16) + renders(64)        │
+                         │  holds ALL secrets                           │
+                         └───┬──────────┬───────────┬─────────┬─────────┘
+                             │          │           │         │
+              proxy-token    │          │ x-key     │ OAuth   │ MONGO_URI
+              HTTPS          ▼          ▼           ▼         ▼
+                   ┌────────────┐ ┌───────────┐ ┌──────────────────┐ ┌──────────┐
+                   │ MODAL      │ │ Black     │ │ Google Vertex AI │ │ MongoDB  │
+                   │ GPU only   │ │ Forest    │ │ (Gemini text +   │ │ (Atlas)  │
+                   │ L40S       │ │ Labs API  │ │  Gemini image)   │ │ sessions │
+                   │ 5 vision   │ │ FLUX 3    │ │ global endpoint  │ │ events   │
+                   │ models     │ │ + klein   │ └──────────────────┘ │ quotes   │
+                   └────────────┘ └───────────┘                      └──────────┘
+                                                      media (photos, renders): DATA_DIR on the server's disk
+```
+
+| Part | Runs on | Hosted where | Secrets it holds |
+|---|---|---|---|
+| API, jobs, SSE, media, prompt building, checks, blending, estimate | **Your server** (`serve`) | **Not defined in the repo**: wherever you run the command (today a local machine, per `backend/terucon_data/`). README says to put it behind HTTPS and a process manager, one process only | Everything: `SIGNING_KEY`, `ADMIN_TOKEN`, `MONGO_URI`, `BFL_API_KEY`, Google service-account key, Modal proxy token |
+| Photo reader (class `Perception`) | **Modal**, app `terucon-facade` | Modal's cloud, GPU `L40S` by default (`GPU_TYPE`). The URL in `.env.example` is `https://xceedjs--terucon-facade-perception-web.us-east.modal.run` (region `us-east`) | Modal secret `terucon-gpu`: `HF_TOKEN` + model switches only |
+| FLUX 3 renders | **Black Forest Labs** | `https://api.bfl.ai` (their cloud; you only call their API) | `BFL_API_KEY` lives on your server |
+| Gemini (facts, reference read, lettering check, fallback renderer) | **Google Vertex AI** (or AI Studio with an API key) | `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/publishers/google/models/<model>:generateContent` | Service-account JSON on your server; the server mints short-lived OAuth tokens |
+| Sessions, briefs, events, quotes, catalogue | **MongoDB** if `MONGO_URI` is set, else process memory | Atlas or any Mongo | `MONGO_URI` |
+| Photos, masks, renders, arrays | Directory `DATA_DIR` (default `terucon_data/` next to the script), served at `/media/...` with signed 48 h links | Your server's disk | n/a |
+| Frontend | static `index.html` | anywhere; only setting is `<meta name="terucon-api-base">` | none |
+
+**Trust boundary.** Modal receives exactly: the work-size photo (base64 JPEG) and the Gemini scene-facts JSON. It runs no provider client and never sees the service account, `BFL_API_KEY`, `MONGO_URI`, `SIGNING_KEY` or `ADMIN_TOKEN`. `deploy.sh` builds the Modal secret from an allowlist (`HF_TOKEN ENABLE_SAM ENABLE_DA3 ENABLE_MARIGOLD ONEFORMER_MODEL SAM_MODEL MOGE_MODEL DA3_MODEL MARIGOLD_MODEL`) and nothing else.
+
+---
+
+## 3. Every model, what it does, where it runs
+
+### 3a. Perception models (Modal GPU, loaded by `PerceptionEngine`, line ~840)
+
+| # | Model | Hugging Face id (default, overridable) | Loaded by | Job in the pipeline | If it fails to load |
+|---|---|---|---|---|---|
+| 1 | **OneFormer** (Swin-L, ADE20K) | `shi-labs/oneformer_ade20k_swin_large` (`ONEFORMER_MODEL`) | `transformers` `OneFormerForUniversalSegmentation` | Semantic segmentation of the whole photo; ADE20K class names are mapped to 12 labels: other, sky, wall, window, door, railing, column, tree, car, person, sign, ground (`map_ade_label`). This is the base `labels` map | Classical OpenCV heuristic segmentation (`heuristic_semantic`) |
+| 2 | **SAM 3** | `facebook/sam3` (`SAM_MODEL`, needs `HF_TOKEN`; weights are gated) | `Sam3Model` / `Sam3Processor` | Text-prompted instance masks for `window`, `door`, `balcony railing`, `column`, `window grille` (threshold 0.45). Refines OneFormer's labels where a mask lies mostly inside the building. Switch: `ENABLE_SAM` | OneFormer-only masks |
+| 3 | **MoGe-2** | `Ruicheng/moge-2-vitl-normal` (`MOGE_MODEL`) | `moge.model.v2` (falls back to v1) | Metric-ish 3D point map + camera intrinsics + normals from one photo. Used to fit wall planes and get the `u,v` (width, height) coordinates of every pixel | "Flat wall" estimate from a storey-height prior (`fallback_uv`) |
+| 4 | **Depth Anything 3 Metric** | `depth-anything/DA3METRIC-LARGE` (`DA3_MODEL`) | `depth_anything_3.api.DepthAnything3` | A *second opinion* on scale only: `metric = focal * output / 300`, compared with MoGe depth on wall pixels. Weight 0.6 in the scale vote. Switch: `ENABLE_DA3` | Skipped |
+| 5 | **Marigold Intrinsics (lighting)** | `prs-eth/marigold-iid-lighting-v1-1` (`MARIGOLD_MODEL`) | `diffusers` `MarigoldIntrinsicsPipeline` | Albedo + shading of the photo. Shading is normalised and used only to light the **fallback layout draft** (`compose`). Switch: `ENABLE_MARIGOLD` | A blur-based shading estimate (`wall_light`) |
+
+Every model is optional and wrapped in `_try`: a failure is logged and recorded in `engine.status`, and the pipeline continues with what loaded. Load order in `load_all`: OneFormer, SAM 3, MoGe, DA3, Marigold.
+
+### 3b. Gemini (your server calls Google; never Modal)
+
+Two candidate lists, comma-separated, tried in order; the first one your project or key can use is remembered (`Gemini._resolved`). A 404, or a 400 saying "not found / not supported / unknown model", moves to the next name.
+
+| Setting | Candidates, in order (code defaults) |
+|---|---|
+| `GEMINI_TEXT_MODEL` | `gemini-3.8-flash`, `gemini-3.5-flash`, `gemini-3-flash-preview`, `gemini-2.5-flash` |
+| `GEMINI_IMAGE_MODEL` | `gemini-nano-banana-2.1`, `gemini-3-pro-image`, `gemini-3-pro-image-preview`, `gemini-2.5-flash-image` |
+
+| Gemini call | Model list used | Input | Output | Where it matters |
+|---|---|---|---|---|
+| `scene_facts` | text | 1600 px work copy | JSON (schema-enforced, temperature 0): `is_building_exterior`, `storeys[]` (bottom up: `kind`, `counted`, `box_2d`), `floors`, `floors_confidence`, `top_cut_off`, `bottom_hidden`, `materials`, `issues[]` | Runs **before** Modal. Can reject the photo early. Its storey list and count are checked against the slab lines in the photo by the floor reader on the server (`server/src/vision/floors.js`) |
+| `read_reference` | text | the user's reference image (1024 px) | JSON: palette, style, systems, finish, pattern, has_glass | Turns a reference photo into design preferences. Heuristic k-means fallback (`heuristic_reference`) |
+| `new_lettering` | text | original and render, both shrunk to 1024 px | JSON `{new_text: bool}` | The only Gemini check on a render. `true` forces a re-render |
+| `edit_image` | image ("Nano Banana") | photo + prompt | an image | **Fallback renderer** when FLUX fails |
+| `material_check` | text | | | Defined but no longer called (the README says it was removed because it only produced warnings) |
+
+Transport: with a service-account key (`GOOGLE_SERVICE_ACCOUNT_FILE`, `GOOGLE_APPLICATION_CREDENTIALS`, `VERTEX_AI_SA_JSON` or `GOOGLE_SERVICE_ACCOUNT_JSON`) calls go to **Vertex AI** (`VERTEX_LOCATION` default `global`, project defaults to the key's `project_id`); otherwise to Google AI Studio with `GEMINI_API_KEY`. Vertex wins if both are set. The service account needs the *Vertex AI User* role. Retries: 3 attempts on 429/5xx, with a forced token refresh on 401.
+
+### 3c. Black Forest Labs FLUX (your server calls `api.bfl.ai`)
+
+| Role | Endpoint (code default) | Resolution | Used for |
+|---|---|---|---|
+| Final designs | `BFL_FINAL_PATH=/v1/flux-3-image` | `FINAL_RESOLUTION=2k` → about 4 MP canvas, sent as `match_input` | The four final designs, and the optional HD re-render |
+| Inspiration reel | `BFL_REEL_PATH=/v1/flux-3-image` | `REEL_RESOLUTION=1k` | The "first ideas" cards |
+| Reel fallback | `BFL_REEL_FALLBACK_PATH=/v1/flux-3-image-klein` | `1k` (`resolution` omitted for klein) | Used if the full model fails for a reel image |
+
+Request shape (`BFL.generate`): `POST https://api.bfl.ai<path>` with header `x-key`, body `prompt`, `aspect_ratio`, `resolution`, `safety_tolerance` (`BFL_SAFETY_TOLERANCE=2`), `images` (base64, max 10). Fields an endpoint refuses (`output_format` on flux-3-image, `grounding` on klein) are dropped up front and again on a 422. HTTP 429/5xx are retried with jittered back-off for up to `BFL_BUSY_WAIT_S=90` s, honouring `Retry-After`. The job is then polled (`polling_url`, 0.5 s growing to 1.5 s) until `Ready`, and the result `sample` URL is downloaded. Timeout 300 s per job.
+
+### 3d. Not AI (worth knowing, because it decides *what* gets rendered)
+
+| Piece | What it is |
+|---|---|
+| Design brain: `niche_for`, `STYLE_PRESETS`, `choose_moves`, `solve_variant`, `plan_finals`, `plan_reel` | Rules and an exact solver over the catalogue. Picks products for 4 styles (modern, contemporary, minimalist, premium), each on a different "design move" (fins, floor bands, stone base, etc.). Pure Python |
+| Prompt compilers: `compile_final_prompt`, `compile_reel_photo_prompt`, `compile_reel_prompt` | String templates filled from the chosen spec, scope and the user's notes |
+| Compositor: `compose` | Paints materials onto the photo at true scale with NumPy/OpenCV. Used for the **estimate** and as the **last-resort draft** |
+| Alignment `ecc_align`, blending `blend`, `soft_alpha` | OpenCV ECC affine alignment, then a feathered blend |
+| Estimate `variant_cost`, `combine_estimate` | Measured m² × catalogue rate (INR/sq ft per tier) × access factor, plus 18% GST |
+
+---
+
+## 4. How the Modal GPU "turns on"
+
+This is the part with a cold start, so it is built to be woken before it is needed.
+
+**Deploy (once, or after code changes to the perception part):**
+1. `./deploy.sh` reads `.env`, copies only the allowlisted keys into a temp file and runs `modal secret create terucon-gpu --from-dotenv … --force`.
+2. It runs `modal deploy terucon_backend.py`. Only the `if modal is not None:` block (line ~5480) matters to Modal:
+   - App `terucon-facade`; volume `terucon-models` mounted at `/models` (`HF_HOME=/models/hf`, `TORCH_HOME=/models/torch`, so weights download once).
+   - Image: `debian_slim` Python 3.11 + `libgl1 libglib2.0-0 git`, numpy<2.3, opencv-headless, pillow, scipy, requests, starlette, torch≥2.4, torchvision, transformers≥4.57, diffusers≥0.33, accelerate, timm, huggingface_hub, sentencepiece, safetensors, einops, MoGe (`pip install git+https://github.com/microsoft/MoGe.git`), Depth Anything 3 (`git+https://github.com/ByteDance-Seed/Depth-Anything-3.git`, `--no-deps`). MoGe and DA3 installs are allowed to fail without breaking the build.
+   - `@app.cls(gpu=GPU_TYPE or "L40S", secrets=[terucon-gpu], scaledown_window=300, timeout=900)`, `@modal.concurrent(max_inputs=2, target_inputs=1)`.
+3. Modal prints the URL of `Perception.web`. It goes into the server's `.env` as `PERCEPTION_URL`.
+4. `modal workspace proxy-tokens create` gives `wk-…` / `ws-…`. They go into the server's `.env` as `MODAL_PROXY_TOKEN_ID` / `MODAL_PROXY_TOKEN_SECRET`. The endpoint is declared `@modal.asgi_app(requires_proxy_auth=True)`, so Modal rejects any request without those headers (`Modal-Key`, `Modal-Secret`) before the code runs. The token can call web endpoints only.
+
+**Boot (on demand):**
+- No container runs while idle. A request starts one. `@modal.enter() load()` builds `PerceptionEngine(load=True)`, which loads the five models onto the GPU (first ever boot also downloads weights into the volume: minutes; later boots read from the volume), then commits the volume.
+- The container then stays up for `scaledown_window=300` s after its last request.
+- The routes are `POST /analyze` (image + facts → arrays) and `GET /status` (model load status). Inference runs behind a `threading.Lock`, one photo at a time per container. `max_inputs=2, target_inputs=1` lets the warm-up ping and a photo share one container, while a third concurrent request scales out to another GPU instead of queueing.
+
+**Warm-up (`warm_perception`, line ~3973):** the server pings `GET /status` so the cold start overlaps with the user answering questions. Modal holds that request until `@modal.enter` has finished loading, which is the point. Pings fire on: session creation, session resume (`GET /sessions/{id}`), every brief save (step change) until the photo is read, and photo upload. They run on a daemon thread, at most once per 60 s across all users, and are skipped once that session's photo is `ready`. A failed or timed-out ping is ignored.
+
+**If Modal is unreachable or `PERCEPTION_URL` is blank:** `analyze()` catches the error and reads the photo on the API server instead, with classical heuristics (or the real models when `LOCAL_MODELS=1` and the server has a GPU and torch). The README warns floors and width can be off by one floor in that mode.
+
+---
+
+## 5. Turning on the API server
+
+```
+cp .env.example .env          # fill in SIGNING_KEY, ADMIN_TOKEN, MONGO_URI, BFL_API_KEY,
+                              # GOOGLE_SERVICE_ACCOUNT_FILE, PERCEPTION_URL, MODAL_PROXY_TOKEN_*,
+                              # CORS_ORIGINS, PUBLIC_BASE_URL
+pip install -r requirements-local.txt
+python terucon_backend.py serve --host 0.0.0.0 --port 8000
+```
+
+`serve` (`main`, line ~5922): loads `.env` next to the script (shell values win), **refuses to start** while `SIGNING_KEY`, `ADMIN_TOKEN`, `MONGO_URI` or `CORS_ORIGINS` still hold example placeholders, then `uvicorn.run(build_app())`. `Runtime` is created once: it picks `MongoStore` if `MONGO_URI` is set (else `MemoryStore`, lost on restart), creates `Media(DATA_DIR)`, `Gemini()`, `BFL()`, and two thread pools:
+
+| Pool | Env | Default | Runs |
+|---|---|---|---|
+| `pool` | `TERUCON_WORKERS` | 16 | `photo`, `reference`, `estimate`, `crm` jobs |
+| `render_pool` | `TERUCON_RENDER_WORKERS` | 64 | `reel`, `final`, `hd` jobs (each holds a thread for its whole provider call, 30-100 s) |
+
+Keep **one process**: jobs live in its thread pools. Check `GET /health` (and `/health?deep=1`, which asks Modal which models loaded).
+
+Without keys it still runs: no `BFL_API_KEY` and no Gemini means every image is the labelled layout draft ("Preview"); no `MONGO_URI` means in-memory.
+
+---
+
+## 6. The journey of a photo, step by step
+
+### Step 0. Session and warm-up
+`POST /sessions {door}` creates a session, returns `session_id` and an HMAC `token` (`SIGNING_KEY`). The server immediately calls `warm_perception()`. The browser then opens `GET /sessions/{id}/events` (SSE) and receives `photo_read`, `reel_planned`, `reel_ready`, `final_status`, `final_ready`, `estimate_ready`, `hd_ready`, `photo_rejected`, `reference_read`, `reel_failed`, `server_error` as they happen.
+
+### Step 1. Upload (`POST /sessions/{id}/photo`, `upload_photo`)
+1. Up to 15 MB. Decoded with Pillow, EXIF-rotated, long side capped at 2400 px. Unreadable → 415. Short side under 320 px → 422.
+2. Saved as `s/<sid>/photo/<pid>/orig.jpg` (JPEG q93). Session `photo.status = "reading"`.
+3. Warm-up ping, then **two things start in parallel**: the photo-read job (`photo` pool) and the first four inspiration images (`render_pool`, section 8). Responds `202 {photo_id}`.
+
+### Step 2. Photo read job (`job_photo`)
+```
+orig.jpg ──► work.jpg  (long side 1600 px = WORK_SIDE, JPEG q92)
+                │
+                ▼  (server)  Gemini TEXT model: scene_facts          ~ a few seconds
+                │      not a building exterior / interior? ──► reject now (photo_rejected), no GPU spent
+                ▼
+          POST {PERCEPTION_URL}/analyze  {image: b64, facts: {...}}  (headers Modal-Key / Modal-Secret)
+                │
+                ▼  (Modal GPU, read_photo)
+```
+**Inside Modal (`read_photo`, line ~1566), in order:**
+
+| # | Step | Model / method | Output |
+|---|---|---|---|
+| 1 | Semantic labels | OneFormer (else heuristic) | 12-class label map |
+| 2 | Instance refinement | SAM 3 with prompts `window`, `door`, `balcony railing`, `column`, `window grille` | corrected window/door/railing/column labels |
+| 3 | Building region | classical (`building_region`) | `building` mask |
+| 4 | Geometry | MoGe-2 | 3D points, intrinsics (focal), valid mask |
+| 5 | Depth cross-check | Depth Anything 3 Metric | second scale estimate |
+| 6 | Light | Marigold (else blur) | `shading` map |
+| 7 | Measure (`measure`) | classical, weighted vote | metres-per-unit scale from sources: MoGe (1.0), storey prior fallback (0.5), DA3 (0.6), door height = 2.1 m (1.0), storey height = 3.0 m (0.8), user width (5.0). Weighted median; "confident" when sources agree within 15% |
+| 8 | Zones | classical (`build_zones`) | upper, ground, parapet, balcony, columns, entrance masks |
+| 9 | Package | | `arrays.npz` (labels, building, u, v, area, shading), `summary` JSON (floors, width_m, height_m, bands, planes, zone areas, glazing area, issues, `models` load status), `outline.png` |
+
+The npz and outline are returned to the server as base64.
+
+**Back on the server:** the floor reader (`server/src/vision/floors.js`) counts the main building's storeys from the slab lines in the photo, fuses the count with Gemini's storey list, measures each floor line (stored as `summary.floor_levels`, used by renders instead of an even split) and redraws the outline with the floor lines. Then the server rejects if Gemini or the read says it is not a building front (or the building is under 4% of the frame). Adds issues (`low_resolution` under 800 px, `width_unsure`, and `floors_unsure` / `partial` from the floor reader). Stores `arrays.npz`, `outline.png`, sets `photo.status = "ready"`, emits `photo_read` (floors, width, issues, outline). Then it renders reel images that were waiting, and if the finals already started, queues them.
+
+### Step 3. Brief and finals trigger
+The page saves the brief with `PATCH /sessions/{id}/brief` on every step. When it sends `start_finals` (entering the review step), `queue_finals` runs: `plan_finals` (design brain) produces four specs; each gets a `plan_hash`; only variants whose plan changed are queued. One `final` job per variant is dispatched to the `render_pool`, plus one `estimate` job.
+
+### Step 4. One final design (`job_final` → `render_on_photo`)
+1. **Load context** (`load_photo_ctx`): work photo + npz arrays. Applies the user's corrections (entered width rescales all metric arrays; confirmed floors re-cut the bands) and `fix_building_geometry`, which narrows to the **main building only** (a neighbour joined by a wall is excluded) and re-cuts floor bands from its ground line to its roof.
+2. **Render zone** (`render_zone`): computes the pixels the render may replace.
+   - Whole front: everything except other buildings.
+   - Floors / zones / painted mask: only the selected part of the main building (closed, with a small spill into open air), never into unselected floors.
+   - Also computes an `align` region (pixels expected to stay unchanged) and 0-1000 grid boxes for the prompt.
+3. **Canvas**: the *original upload* (not the 1600 px copy) resampled with Lanczos to about 4 MP in the photo's own aspect, sides a multiple of 16 (`canvas_size`, `FINAL_RESOLUTION=2k` → 4,000,000 px).
+4. **References sent to FLUX**: `[canvas photo as JPEG q93]` + at most 2 **real** swatch photos (only those uploaded via `/admin/swatch`; generated swatches and the colour-coded map are no longer sent because FLUX copied their flat colours).
+5. **Prompt** (`compile_final_prompt`): "ref_image_0 is a photograph of a real building. Show the same photograph after a professionally designed facade renovation…", then scope sentence (whole facade / only floors X / only zones / only the masked part), makeover mode (replace / overclad / accent only), the design move, mood caption, JSON rows of materials with exact colours, window handling, the user's notes and "avoid" chips, "remove scaffolding, bamboo poles, nets, debris", keep-from-photo rules, "no text, letters, numbers, logos or signage", and a box table on a 0-1000 grid. Attempt ≥1 appends a strictness line.
+6. **Provider chain** for one design (`max_attempts = MAX_RETRIES + 1 = 3`):
+
+   | Attempt | Renderer | Condition |
+   |---|---|---|
+   | 1 | **FLUX 3** `/v1/flux-3-image` | `BFL_API_KEY` set |
+   | 2 | **FLUX 3** again, with the strict line | `BFL_API_KEY` set |
+   | 3 | **Gemini image** (Nano Banana) | Gemini enabled; if Gemini is off but BFL is on, a third FLUX attempt instead |
+   | after all | **Layout draft** from `compose`, labelled preview | everything failed or drifted |
+
+7. **After each generation**: load the result, Lanczos-fit to the canvas, `ecc_align` (OpenCV ECC affine, matched on the eroded keep mask, a warp that fits worse than no warp is rejected), `blend` it into the photo with a soft feathered alpha of the render zone, so everything outside the chosen area is the user's original pixels.
+8. **Checks** (`run_checks`): alignment score (NCC) below 0.35 → `geometry_drift`; the Gemini `new_lettering` check on 1024 px copies → `lettering`. **Only these two force another attempt.** Colour and glazing-grid findings exist but are kept as warnings in `metrics.warnings`.
+9. **Save**: display copy (long side 1600, JPEG q88) at `s/<sid>/final/<variant>-<hash>.jpg`; the full canvas (JPEG q93) at `s/<sid>/hd/<variant>-<hash>.jpg` if it is at least 1800 px on its long side; a mask PNG. Emits `final_status` and `final_ready`.
+
+### Step 5. Estimate (`job_estimate`)
+No image model. For each variant the compositor paints the spec on the measured arrays to get per-element areas in m², multiplies by catalogue rates by tier, adds an access factor (×1.08 above 15 m, ×1.15 above 30 m) and 18% GST. Emits `estimate_ready`.
+
+### Step 6. HD download (`POST /sessions/{id}/hd`, `job_hd`)
+If the final already has a full-resolution file, that file is the HD download: no second render. Otherwise (small uploads, previews): upscale the display copy to the original size, and for non-preview designs try one more FLUX pass with the prompt "Reproduce image 1 at higher resolution… Change nothing", align it, copy-back the surroundings from the original, and accept it only if the colour shift (ΔE2000) is under 8; else keep the plain upscale.
+
+### Step 7. Quotation
+`POST /sessions/{id}/quote` stores the quote with the spec, products, estimate and measurements, and posts it to `CRM_WEBHOOK_URL` if set.
+
+---
+
+## 7. Where the photo's pixels and files live
+
+```
+terucon_data/media/s/<session>/
+  photo/<pid>/orig.jpg        the upload (long side ≤ 2400, q93)
+  photo/<pid>/work.jpg        1600 px copy sent to Gemini and Modal
+  photo/<pid>/arrays.npz      returned by Modal: labels, building, u, v, area, shading
+  photo/<pid>/outline.png     zone outlines overlay
+  mask/<mid>.png              user-painted scope mask
+  ref/<rid>.jpg               reference photo
+  reel/<reel_id>-<pid>.jpg    inspiration images
+  final/<variant>-<hash>.jpg  display copy (+ -mask.png)
+  hd/<variant>-<hash>.jpg     full-resolution render
+```
+
+Browser links are signed (`exp` + HMAC from `SIGNING_KEY`, 48 h). Mongo collections: `sessions`, `events`, `briefs`, `quotes`, `meta`, with a TTL of `SESSION_TTL_DAYS=30` on sessions and events. Changing `SIGNING_KEY` ends all open sessions and expires every image link.
+
+---
+
+## 8. The inspiration reel ("first ideas"), a shorter path
+
+The reel does **not** wait for the photo read and does not use Modal's output.
+
+1. At upload, `ensure_reel` → `add_reel_round` plans **4 ideas** (one per style, each on a different design move) from the answers so far. Emits `reel_planned`. Later rounds via `POST /sessions/{id}/reel/more`, 4 at a time, max 16.
+2. Each idea is its own `reel` job on the render pool, all four in parallel, straight from the uploaded photo:
+   - Photo upscaled to at least 1024 px long side, JPEG q92.
+   - Prompt: `compile_reel_photo_prompt`. It asks for a finished building, with scaffolding, fencing and overlaid watermarks removed.
+   - Chain: **FLUX 3** `flux-3-image` @ `1k` → **FLUX klein** `flux-3-image-klein` → **Gemini image** → if all fail, the item is parked as `waiting`, and when the photo read finishes it renders through `render_on_photo` (with the zone lock, `strict_checks=False`) → if there is no photo at all, a text-only prompt on FLUX / Gemini → synthetic building draft.
+3. Result is saved, `reel_ready` is emitted. If the photo is replaced, only the first round is kept and redrawn on the new photo; if the read later rejects the photo, those images are withdrawn.
+
+---
+
+## 9. How to see what actually ran
+
+- `GET /health` → `store` (mongo/memory), `bfl` (key present), `gemini` (e.g. `vertex (<project>, global, <service-account email>)`), `perception_mode` (`modal gpu api`, `local models`, or `local heuristics`), last model load status.
+- `GET /health?deep=1` → calls Modal `GET /status`; this also boots the GPU and shows each model as `ok (Ns)` or `failed: <error>`. The first call after a fresh deploy downloads weights (minutes).
+- Server log lines worth grepping:
+  - `photo read: scene facts …s`, `photo read: GPU endpoint …s (total …s)`, or `GPU perception endpoint failed …, reading the photo on this server instead`
+  - `GPU endpoint warm (…s)`
+  - `BFL /v1/flux-3-image [final <sid> <variant>]: accepted in …s (N busy), ready …s later, download …s`
+  - `render <tag> attempt N (bfl|gemini, …): generate …s, checks …s, ok|retry [reasons]`
+  - `render <tag>: no attempt passed … showing the layout draft`
+  - `gemini model <name> not available here … trying the next one` (tells you which candidate in each list was skipped)
+- Each design's result carries `preview: true` when it is the draft, plus `metrics` (alignment, warnings) and `reasons`.
+
+---
+
+## 10. Fallback ladder at a glance
+
+| Stage | Preferred | Fallback 1 | Fallback 2 | Last resort |
+|---|---|---|---|---|
+| Scene facts | Gemini text | none (read continues without facts) | | |
+| Photo read | Modal GPU, 5 models | models on the API server (`LOCAL_MODELS=1`) | classical heuristics on the API server | |
+| Segmentation | OneFormer + SAM 3 | OneFormer only | OpenCV heuristic | |
+| Geometry / scale | MoGe-2 (+DA3, doors, storeys) | storey prior | | |
+| Final design | FLUX 3 | FLUX 3 retry | Gemini image | labelled layout draft |
+| Reel image | FLUX 3 | FLUX klein | Gemini image | compositor draft after photo read |
+| Reference read | Gemini text | k-means heuristic | | |
+| HD | the final's own full-resolution file | FLUX 3 re-render | plain upscale | |
+
+---
+
+## 11. Known gaps and mismatches (so nobody is surprised)
+
+1. **Server hosting is not recorded anywhere in the repo.** Only Modal and the third-party APIs are pinned down. Where `serve` runs in production is outside what the code states.
+2. **README vs code on the reel model.** README's "Faster first images" note says the reel uses Klein by default; the later notes and the code (`DEFAULTS["BFL_REEL_PATH"] = "/v1/flux-3-image"`) use the full model, with klein as fallback. The code is authoritative. An explicit `BFL_REEL_PATH` in `.env` overrides either.
+3. **Model ids are config, not guarantees.** `gemini-3.8-flash`, `gemini-nano-banana-2.1`, `/v1/flux-3-image`, `/v1/flux-3-image-klein` and the Hugging Face ids are the code's defaults. The Gemini lists exist precisely so an unavailable name is skipped, and the BFL client drops fields an endpoint rejects. If a provider rejects a name, the pipeline degrades down the ladder in section 10 instead of failing.
+4. **Perception models were never run in the environment the code was written in** (README: "Model loaders were not run in the build environment"). They follow each project's published API; a loader that fails is skipped and logged.
+5. **Check thresholds** (`ncc_min 0.35`, `delta_e_max 10`, `grid_overlap_min 0.3`) are starting values to tune on real photos.
+6. **Catalogue and rates** are placeholders seeded from the frontend until replaced through `/admin/catalogue`.
+7. **Single process only.** Jobs, the warm-up throttle and Gemini's resolved-model cache are in-process.
+8. **Cost note.** Every upload starts 4 reel renders, even if the session is abandoned. Finals are 4 renders (up to 3 attempts each), plus Gemini calls for the facts and the lettering checks.

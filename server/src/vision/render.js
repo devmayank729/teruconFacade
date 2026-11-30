@@ -1,0 +1,292 @@
+// Render geometry: the photo context (arrays + user corrections), the zone a render may replace, canvas sizing, ECC
+// alignment and the blend. Port of load_photo_ctx, fix_building_geometry, render_zone, ecc_align, soft_alpha, blend.
+import * as cv from './cv.js';
+import * as np from './np.js';
+import { loadNpz } from '../npz.js';
+import { loadRgb, lanczosResize } from './image.js';
+import {
+  WORK_SIDE, WALL, buildingLevels, buildingWidth, buildZones, componentList, floorBands, floorMasks, levelHeights,
+  mainBuildingMask,
+} from './perception.js';
+import { editRegion, floorIndices, maskBbox1000 } from './compose.js';
+import { levelsToBands, refitLevels } from './floors.js';
+import { clamp, pyRound } from '../util.js';
+
+const f32 = Math.fround;
+export const MAX_FLOORS = 60;
+export const MIN_WIDTH_M = 2, MAX_WIDTH_M = 300;
+
+/** Narrow the arrays to the building the photo is about and cut its floors (in place). The floor lines measured when the
+ *  photo was read (summary.floor_levels, floors.js) are kept when the floor count is the one they were measured for; when
+ *  the user entered another count they are re-fitted to that count on this photo's own slab lines (`img` given). Even
+ *  splits of the height remain only for photos read before floors were measured, or when no split fits. */
+export function fixBuildingGeometry(A, summary, h, w, img = null) {
+  const full = A.building;
+  A.building_all = full;
+  const main = mainBuildingMask(full, h, w);
+  A.building = main;
+  let lv = null;
+  try {
+    A.v = levelHeights(A.v, main, h, w);
+    lv = buildingLevels(main, A.v, h, w);
+  } catch { lv = null; } // geometry is best effort: keep the photo read's own bands
+  let floors = Math.trunc(Number(summary.floors) || 0) || null;
+  if (lv) {
+    const [vb, vt] = lv;
+    summary.v_bottom = vb; summary.v_top = vt;
+    summary.height_m = pyRound(vt - vb, 2);
+    if (!floors) floors = Math.max(1, pyRound((vt - vb - 0.9) / 3.1));
+  }
+  const measured = Array.isArray(summary.floor_levels) && summary.floor_levels.length >= 2 ? summary.floor_levels.map(Number) : null;
+  if (floors && measured && measured.every(Number.isFinite)) {
+    let levels = measured.length - 1 === floors ? measured : null;
+    if (!levels && img && lv) {
+      try {
+        levels = refitLevels({
+          gray8: cv.cvtColor(img.data, h, w, 'gray'), labels: A.labels, main, V: A.v, vb: lv[0], vt: lv[1],
+          facts: summary.facts || {}, floors, metric: (summary.used || {}).geometry === 'moge', h, w,
+        });
+      } catch { levels = null; }
+    }
+    if (levels && levels.length - 1 === floors) {
+      summary.floors = floors;
+      summary.floor_levels = levels;
+      summary.bands = levelsToBands(levels, Number(summary.floor_parapet) || 0);
+      return;
+    }
+  }
+  if (floors && summary.v_top !== undefined && summary.v_top !== null && summary.v_bottom !== undefined && summary.v_bottom !== null) {
+    summary.floors = floors;
+    summary.bands = floorBands(Number(summary.v_bottom), Number(summary.v_top), floors);
+  }
+}
+
+/** The photo context from stored bytes. `workJpeg` = work.jpg, `npz` = arrays.npz, `summary` = the stored photo summary,
+ *  `brief` = the current brief, `maskPng` = the user's painted scope mask (or null). */
+export async function buildCtx({ workJpeg, npz, summary: stored, brief, maskPng = null }) {
+  const arrays = loadNpz(npz);
+  const [h, w] = arrays.labels.shape;
+  const A = {
+    labels: arrays.labels.data, building: Uint8Array.from(arrays.building.data, (x) => (x ? 1 : 0)),
+    u: Float32Array.from(arrays.u.data), v: Float32Array.from(arrays.v.data), area: Float32Array.from(arrays.area.data),
+    shading: Float32Array.from(arrays.shading.data),
+  };
+  let img = await loadRgb(workJpeg, WORK_SIDE);
+  if (img.h !== h || img.w !== w) img = { data: cv.resizeTo(img.data, img.h, img.w, 3, w, h), w, h, c: 3 };
+  const summary = structuredClone(stored || {});
+  // The width is the main building's, so a width the user enters rescales the same building the estimate sums.
+  const mw = buildingWidth(A.u, mainBuildingMask(A.building, h, w));
+  if (mw) summary.width_m = mw;
+  // user corrections: width rescales every metric array; confirmed floors re-cut the bands.
+  // Python trusted both numbers blindly: a width of 1e9 rescaled the arrays to nonsense and floors.value = 100000 made it
+  // allocate one full-frame mask per floor (hundreds of GB). Both are bounded now.
+  const uw = Number(brief.width_m) || 0;
+  if (uw >= MIN_WIDTH_M && uw <= MAX_WIDTH_M && summary.width_m) {
+    const k = uw / Number(summary.width_m);
+    if (Math.abs(k - 1) > 0.02) {
+      for (let i = 0; i < A.u.length; i++) { A.u[i] *= k; A.v[i] *= k; A.area[i] *= k * k; }
+      for (const key of ['height_m', 'v_bottom', 'v_top']) if (summary[key] !== undefined && summary[key] !== null) summary[key] = Number(summary[key]) * k;
+      summary.bands = (summary.bands || []).map(([a, b]) => [a * k, b * k]);
+      if (Array.isArray(summary.floor_levels)) summary.floor_levels = summary.floor_levels.map((x) => Number(x) * k);
+      if (summary.floor_parapet) summary.floor_parapet = Number(summary.floor_parapet) * k;
+      summary.width_m = uw;
+    }
+    summary.scale_confident = true;
+    summary.scale_spread = 0.0;
+  }
+  const fl = brief.floors;
+  const fv = Math.trunc(Number(fl !== null && typeof fl === 'object' ? fl.value : fl)) || 0;
+  if (fv >= 1) summary.floors = clamp(fv, 1, MAX_FLOORS);
+  else if (summary.floors) summary.floors = clamp(Math.trunc(Number(summary.floors)) || 1, 1, MAX_FLOORS);
+  fixBuildingGeometry(A, summary, h, w, img);
+  const zones = buildZones(A.labels, A.building, A.u, A.v, summary.bands || [], h, w);
+  let userMask = null;
+  if (maskPng) {
+    const m = await loadRgb(maskPng, 4096);
+    const bin = new Uint8Array(m.w * m.h);
+    for (let i = 0; i < bin.length; i++) bin[i] = (m.data[3 * i] + m.data[3 * i + 1] + m.data[3 * i + 2]) / 3 > 127 ? 1 : 0;
+    userMask = cv.resizeTo(bin, m.h, m.w, 1, w, h, true);
+  }
+  return { img, A, summary, zones, userMask, h, w };
+}
+
+export function regionFor(ctx, brief) {
+  const { A, h, w } = ctx;
+  const pos = [];
+  for (let i = 0; i < A.area.length; i++) if (A.building[i] && A.area[i] > 0) pos.push(A.area[i]);
+  const mpp = pos.length ? Math.sqrt(np.median(Float32Array.from(pos))) : 0.01;
+  return editRegion(brief, A.labels, A.building, ctx.zones, A.v, ctx.summary.bands || [], ctx.userMask, mpp, h, w);
+}
+
+// ---------------------------------------------------------------- canvas
+export const CANVAS_PIXELS = { '768sq': 589_000, '1k': 1_000_000, '1.5k': 2_000_000, '2k': 4_000_000, '4k': 4_150_000 };
+
+/** Output size for a photo of w x h at a resolution tier: the photo's own aspect, about the tier's pixel count, sides a
+ *  multiple of 16. Small uploads are enlarged to it, large ones reduced. */
+export function canvasSize(w, h, resolution) {
+  const budget = CANVAS_PIXELS[String(resolution)] ?? CANVAS_PIXELS['2k'];
+  const s = Math.sqrt(budget / Math.max(1, w * h));
+  return [Math.max(256, Math.trunc(Math.trunc(w * s) / 16) * 16), Math.max(256, Math.trunc(Math.trunc(h * s) / 16) * 16)];
+}
+
+export async function fitCanvas(img, W, H) {
+  if (img.w === W && img.h === H) return img;
+  return { data: await lanczosResize(img.data, img.w, img.h, 3, W, H), w: W, h: H, c: 3 };
+}
+
+// ---------------------------------------------------------------- render zone
+// Small radii keep OpenCV's own rasterised ellipse; large ones (the zone margins are ~1-2% of the image diagonal) use the
+// distance-transform disk, which is ~20x faster in OpenCV.js.
+const BIG = 6;
+function morph(mask, h, w, op, r) {
+  if (r <= 0) return mask;
+  if (r <= BIG) return cv.morph(mask, h, w, op, 2 * r + 1, 2 * r + 1, 1, 'ellipse');
+  if (op === 'dilate') return cv.dilateDisk(mask, h, w, r);
+  if (op === 'close') return cv.erodeDisk(cv.dilateDisk(mask, h, w, r), h, w, r);
+  return cv.morph(mask, h, w, op, 2 * r + 1, 2 * r + 1, 1, 'ellipse');
+}
+const notMask = (m) => np.not(m);
+const andMask = np.and;
+const orMask = np.or;
+
+function floorsMask(main, V, bands, floors, h, w) {
+  const fm = floorMasks(main, V, bands);
+  const out = new Uint8Array(main.length);
+  for (const i of floorIndices(floors, fm.length)) for (let p = 0; p < out.length; p++) if (fm[i][p]) out[p] = 1;
+  return out;
+}
+
+/** Where the render replaces the photo, on the work-size grid, plus what the prompt needs to describe it. */
+export function renderZone(ctx, brief) {
+  const { A, h, w } = ctx;
+  const n = h * w;
+  const main = A.building;
+  const full = A.building_all || main;
+  const diag = Math.hypot(h, w);
+  const scope = brief.scope && typeof brief.scope === 'object' ? brief.scope : {};
+  const mode = scope.mode || 'all';
+  const region = regionFor(ctx, brief);
+  const others = new Uint8Array(n);
+  for (let i = 0; i < n; i++) others[i] = full[i] && !main[i] ? 1 : 0;
+  const bands = ctx.summary.bands || [];
+  const total = Math.trunc(Number(ctx.summary.floors) || bands.length || 0);
+  const info = { mode, total };
+  let sel = null;
+  if (ctx.userMask) {
+    info.mode = 'mask';
+    sel = andMask(ctx.userMask, main);
+    if (mode === 'floors' && scope.floors && scope.floors.length) sel = andMask(sel, floorsMask(main, A.v, bands, scope.floors, h, w));
+  } else if (mode === 'floors' && Array.isArray(scope.floors) && scope.floors.length) {
+    sel = floorsMask(main, A.v, bands, scope.floors, h, w);
+    info.floors = floorIndices(scope.floors, bands.length);
+  } else if (mode === 'zones' && Array.isArray(scope.zones) && scope.zones.length) {
+    sel = new Uint8Array(n);
+    for (const z of scope.zones) if (ctx.zones[z]) for (let i = 0; i < n; i++) if (ctx.zones[z][i]) sel[i] = 1;
+    info.zones = scope.zones.filter((z) => ctx.zones[z]);
+    sel = andMask(morph(sel, h, w, 'close', Math.trunc(0.02 * diag)), main);
+  }
+  let zone, align, box;
+  if (sel === null || np.count(sel) < 0.002 * n) {
+    info.mode = 'all';
+    zone = notMask(morph(others, h, w, 'dilate', Math.max(1, Math.trunc(0.003 * diag))));
+    align = andMask(notMask(morph(main, h, w, 'dilate', Math.trunc(0.02 * diag))), notMask(others));
+    box = maskBbox1000(main, h, w);
+  } else {
+    const openAir = notMask(full);
+    zone = orMask(sel, andMask(morph(sel, h, w, 'dilate', Math.trunc(0.012 * diag)), openAir));
+    zone = orMask(zone, morph(region.cleanup, h, w, 'dilate', Math.trunc(0.004 * diag)));
+    align = notMask(morph(zone, h, w, 'dilate', Math.trunc(0.01 * diag)));
+    // Judge camera drift on the surroundings: floors that were not chosen are the photo's own pixels anyway
+    const around = andMask(align, notMask(morph(main, h, w, 'dilate', Math.trunc(0.01 * diag))));
+    if (np.count(around) >= 0.05 * n) align = around;
+    box = maskBbox1000(sel, h, w);
+  }
+  if (np.count(align) < 0.02 * n) align = new Uint8Array(n).fill(1); // little is kept: align on everything
+  info.box = box;
+  const comps = componentList(others, h, w, Math.trunc(0.01 * n));
+  const keepBoxes = [];
+  for (const it of comps.items) {
+    const m = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (comps.cc[i] === it.id) m[i] = 1;
+    const b = maskBbox1000(m, h, w);
+    if (b) keepBoxes.push(b);
+  }
+  info.keep_boxes = keepBoxes.slice(0, 3);
+  return { zone, align, scope: info, region };
+}
+
+/** A work-grid mask as a smooth 0..1 blend weight at canvas size (bilinear upsampling, then a Gaussian edge). */
+export function softAlpha(mask, h, w, W, H, feather) {
+  const f = Float32Array.from(mask);
+  let a = cv.resize(f, h, w, 1, W, H, 'linear', 'f32');
+  if (feather > 0) a = cv.gaussF32(a, H, W, feather);
+  for (let i = 0; i < a.length; i++) a[i] = Math.min(1, Math.max(0, a[i]));
+  return a;
+}
+
+export function blend(gen, photo, alpha) {
+  const out = new Uint8Array(gen.length);
+  for (let i = 0; i < alpha.length; i++) {
+    const a = alpha[i];
+    for (let c = 0; c < 3; c++) {
+      const v = f32(gen[3 * i + c] * a + photo[3 * i + c] * f32(1.0 - a)) + 0.5;
+      out[3 * i + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- alignment
+const EYE = [1, 0, 0, 0, 1, 0];
+const isEye = (w) => w.every((x, i) => Math.abs(x - EYE[i]) <= 1e-8 + 1e-5 * Math.abs(EYE[i]));
+
+/** ECC-align `gen` to `ref` (both W x H RGB). Matching uses the eroded keep mask; a warp that fits the photo worse than
+ *  no warp is never accepted. Returns { img, ncc }. */
+export function eccAlign(gen, ref, keep, W, H) {
+  const s = Math.min(1.0, 800.0 / Math.max(H, W));
+  const sw = Math.max(8, Math.trunc(W * s)), sh = Math.max(8, Math.trunc(H * s));
+  const small = (img) => cv.cvtColor(cv.resize(img, H, W, 3, sw, sh, 'linear'), sh, sw, 'gray');
+  const g1u = small(ref), g2u = small(gen);
+  const g1 = Float32Array.from(g1u, (x) => f32(x / 255)), g2 = Float32Array.from(g2u, (x) => f32(x / 255));
+  let km = cv.resize(keep, H, W, 1, sw, sh, 'nearest');
+  const ke = cv.morph(km, sh, sw, 'erode', 9);
+  if (np.count(ke) > 100) km = ke;
+  const useMask = np.count(km) > 100;
+  const m = useMask ? km : new Uint8Array(sw * sh).fill(1);
+
+  const nccOf = (imgRgb) => {
+    const a = small(imgRgb);
+    let ma = 0, mb = 0, c = 0;
+    const b = new Float32Array(g1.length);
+    for (let i = 0; i < b.length; i++) b[i] = f32(g1[i] * 255);
+    for (let i = 0; i < a.length; i++) if (m[i]) { ma += a[i]; mb += b[i]; c++; }
+    ma /= c; mb /= c;
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < a.length; i++) if (m[i]) { const x = a[i] - ma, y = b[i] - mb; sxy += x * y; sxx += x * x; syy += y * y; }
+    return sxy / (Math.sqrt(sxx * syy) + 1e-6);
+  };
+
+  let warp = EYE;
+  try {
+    const r = cv.findTransformECC(g1, g2, sh, sw, useMask ? km : null, 60, 1e-5, 5);
+    warp = Array.from(r.warp);
+    const linOff = Math.max(Math.abs(warp[0] - 1), Math.abs(warp[1]), Math.abs(warp[3]), Math.abs(warp[4] - 1));
+    if (linOff > 0.06 || Math.max(Math.abs(warp[2]), Math.abs(warp[5])) > 0.06 * Math.max(sw, sh)) warp = EYE;
+  } catch { warp = EYE; } // cv2.error: ECC did not converge
+  if (isEye(warp)) return { img: gen, ncc: nccOf(gen) };
+  const full = [warp[0], warp[1], warp[2] / s, warp[3], warp[4], warp[5] / s];
+  const aligned = cv.warpAffine(gen, H, W, 3, full, W, H, { inverse: true, method: 'cubic', border: 'reflect' });
+  const ncc = nccOf(aligned);
+  const nccId = nccOf(gen);
+  if (nccId >= ncc) return { img: gen, ncc: nccId }; // never accept a warp that matches the photo worse than no warp
+  return { img: aligned, ncc };
+}
+
+/** cv2 INTER_AREA shrink to a long side of `side` (the Python small_copy), as a raw image; returns the input if smaller. */
+export function smallCopy(img, side = 1024) {
+  const { data, w, h } = img;
+  const s = side / Math.max(h, w);
+  if (s >= 1) return img;
+  const nw = Math.max(1, pyRound(w * s)), nh = Math.max(1, pyRound(h * s));
+  return { data: cv.resizeTo(data, h, w, 3, nw, nh), w: nw, h: nh, c: 3 };
+}

@@ -1,0 +1,196 @@
+// The four final designs: planning, queueing, rendering, the measured estimate, HD download and the CRM hand-off.
+import { VARIANTS, VARIANT_LABEL, env } from '../config.js';
+import { clientLines, designContext, planFinals } from '../design.js';
+import { log } from '../log.js';
+import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
+import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
+import { maybeRenderReel } from './reel.js';
+import { renderOnPhoto } from './render.js';
+
+const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x : {});
+
+export function planHashFor(spec, brief, sess) {
+  const scope = obj(brief.scope);
+  const fl = brief.floors;
+  // The user's own words and dislikes are in the prompt, so changing them re-renders the design.
+  return stableHash({
+    spec: Object.fromEntries(['slots', 'zones', 'glass', 'layout', 'makeover', 'existing_windows', 'move'].map((k) => [k, spec[k] ?? null])),
+    wishes: clientLines(brief),
+    photo: (sess.photo || {}).photo_id ?? null, mask: scope.mask_id ?? null,
+    scope: [scope.mode ?? null, scope.floors ?? null, scope.zones ?? null],
+    remove: (Array.isArray(brief.remove) ? brief.remove : []).map(String).sort(),
+    width: brief.width_m ?? null, floors: (fl !== null && typeof fl === 'object' ? fl.value : fl) ?? null,
+  });
+}
+
+/** Plan the four finals; queue only the variants whose plan changed. Returns those variants. Everything that reads the
+ *  session and then writes it runs under the session's lock: the PATCH that starts the finals, the photo read that
+ *  finishes and the reference read all call this, and two of them seeing the same "waiting" state used to queue (and
+ *  bill) the same render twice. */
+export const queueFinals = (rt, sid, force = false) => rt.lock(sid, () => queueFinalsLocked(rt, sid, force));
+
+/** As queueFinals, for a caller that already holds the session lock. */
+export async function queueFinalsLocked(rt, sid, force = false) {
+  const sess = await rt.store.getSession(sid);
+  if (!sess) return [];
+  const brief = sess.brief || {};
+  const cat = await rt.catalogue();
+  let specs;
+  try { specs = planFinals(brief, cat, designContext(brief, cat, sess)); } catch (e) {
+    log.error('final %s: planning failed: %s', sid.slice(0, 8), errMessage(e));
+    await rt.emit(sid, 'server_error', { code: 'plan_failed', text: 'We could not plan the designs from the current catalogue. Please try again later.', retryable: true });
+    return [];
+  }
+  const photoReady = (sess.photo || {}).status === 'ready';
+  const changed = [], updates = {};
+  const hashes = Object.fromEntries(Object.entries(specs).map(([v, spec]) => [v, planHashFor(spec, brief, sess)]));
+  for (const [v, spec] of Object.entries(specs)) {
+    const h = hashes[v];
+    const cur = (sess.finals || {})[v] || {};
+    if (force || cur.plan_hash !== h || [undefined, null, 'failed', 'waiting'].includes(cur.status)) {
+      changed.push(v);
+      updates[`finals.${v}`] = {
+        status: photoReady ? 'queued' : 'waiting', attempt: 0, plan_hash: h, spec: jsonable(spec), products: spec.products,
+        preview: false, url_mediakey: cur.url_mediakey || '', queued_at: now(),
+      };
+      if (cur.plan_hash && cur.plan_hash !== h && BUSY_FINAL.includes(cur.status)) log.info('final %s %s: plan changed while %s, restarting', sid.slice(0, 8), v, cur.status);
+    }
+  }
+  if (!changed.length) return [];
+  await rt.store.set(sid, updates);
+  if (!photoReady) {
+    if (!(sess.photo || {}).photo_id) await maybeRenderReel(rt, sid, sess, true);
+    return changed;
+  }
+  for (const v of changed) {
+    await rt.emit(sid, 'final_status', { variant: v, status: 'queued', attempt: 0 });
+    rt.dispatch('final', sid, v, updates[`finals.${v}`].plan_hash);
+  }
+  rt.dispatch('estimate', sid, stableHash(VARIANTS.map((v) => hashes[v] ?? null)));
+  return changed;
+}
+
+export const finalJob = {
+  session: (sid) => sid,
+  quiet: true,
+  async run(rt, sid, variant, planHash) {
+    const t0 = now();
+    const sess = await rt.store.getSession(sid);
+    const cur = getPath(sess || {}, `finals.${variant}`) || {};
+    if (cur.plan_hash !== planHash) return;
+    const tag = `final ${sid.slice(0, 8)} ${variant}`;
+    if (cur.queued_at) log.info('%s: started %ss after it was queued', tag, (t0 - Number(cur.queued_at)).toFixed(1));
+    const brief = sess.brief || {};
+    const inputs = await loadPhotoInputs(rt, sess, brief);
+    if (!inputs) { await rt.store.set(sid, { [`finals.${variant}.status`]: 'waiting' }); return; }
+    const spec = cur.spec;
+    const hook = async (status, attempt) => {
+      const s = await rt.store.getSession(sid);
+      if (getPath(s || {}, `finals.${variant}.plan_hash`) !== planHash) return false;
+      await rt.store.set(sid, { [`finals.${variant}.status`]: status, [`finals.${variant}.attempt`]: attempt });
+      await rt.emit(sid, 'final_status', { variant, status, attempt });
+      return true;
+    };
+    const res = await renderOnPhoto(rt, {
+      sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'), hook,
+      maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag,
+    });
+    if (res.stale) return;
+    const s = await rt.store.getSession(sid);
+    if (getPath(s || {}, `finals.${variant}.plan_hash`) !== planHash) return;
+    const key = `s/${sid}/final/${variant}-${planHash}.jpg`;
+    const fullKey = `s/${sid}/hd/${variant}-${planHash}.jpg`;
+    const maskKey = key.replace('.jpg', '-mask.png');
+    // The page shows a display copy (a 4 MP JPEG is ~2 MB, slow on mobile data); the full canvas is the HD file.
+    await rt.media.put(key, res.display);
+    const hasFull = !res.preview && !!res.full && Math.max(res.W, res.H) >= HD_MIN_SIDE;
+    if (hasFull) await rt.media.put(fullKey, res.full);
+    await rt.media.put(maskKey, res.alphaPng); // before the status flips: nothing may point at a file that is not there yet
+    const status = res.preview ? 'preview' : 'ready';
+    await rt.store.set(sid, {
+      [`finals.${variant}.status`]: status, [`finals.${variant}.url_mediakey`]: key,
+      [`finals.${variant}.full_mediakey`]: hasFull ? fullKey : '', [`finals.${variant}.preview`]: res.preview,
+      [`finals.${variant}.metrics`]: jsonable(res.metrics), [`finals.${variant}.reasons`]: res.reasons.slice(0, 12),
+      [`finals.${variant}.alpha_key`]: maskKey,
+    });
+    await rt.emit(sid, 'final_status', { variant, status, attempt: res.attempts || 0 });
+    await rt.emit(sid, 'final_ready', { variant, url_mediakey: key, preview: res.preview, products: spec.products });
+    log.info('%s: %s in %ss%s, %d attempt(s), warnings: %s', tag, status, (now() - t0).toFixed(1),
+      cur.queued_at ? `, ${(now() - Number(cur.queued_at)).toFixed(1)}s after queueing` : '', res.attempts || 0,
+      (res.metrics.warnings || []).join(', ') || 'none');
+  },
+  /** A render that threw: say so (and let the next brief change or the page's retry queue it again). */
+  async fail(rt, e, sid, variant, planHash) {
+    const s = await rt.store.getSession(sid);
+    if (getPath(s || {}, `finals.${variant}.plan_hash`) !== planHash) return;
+    await rt.store.set(sid, { [`finals.${variant}.status`]: 'failed' });
+    await rt.emit(sid, 'final_status', { variant, status: 'failed', attempt: getPath(s, `finals.${variant}.attempt`) || 0 });
+    await rt.emit(sid, 'server_error', { code: 'render_failed', text: `The ${VARIANT_LABEL[variant]} design could not be rendered. Change an answer to try again.`, retryable: true });
+  },
+};
+
+export const estimateJob = {
+  session: (sid) => sid,
+  async run(rt, sid, stamp) {
+    const sess = await rt.store.getSession(sid);
+    const brief = (sess || {}).brief || {};
+    const inputs = await loadPhotoInputs(rt, sess, brief);
+    if (!inputs) return;
+    const cat = await rt.catalogue();
+    const specs = Object.fromEntries(VARIANTS.map((v) => [v, getPath(sess, `finals.${v}.spec`) ?? null]));
+    const est = await rt.vision.run('estimate', { ...inputs, specs, cat });
+    const s2 = await rt.store.getSession(sid);
+    if (stableHash(VARIANTS.map((v) => getPath(s2 || {}, `finals.${v}.plan_hash`) ?? null)) !== stamp) return;
+    await rt.store.set(sid, { estimate: jsonable(est) });
+    await rt.emit(sid, 'estimate_ready', est);
+  },
+};
+
+export const hdJob = {
+  session: (sid) => sid,
+  async run(rt, sid, variant) {
+    const sess = await rt.store.getSession(sid);
+    const fin = getPath(sess || {}, `finals.${variant}`) || {};
+    if (!['ready', 'preview'].includes(fin.status) || !fin.url_mediakey) {
+      await rt.emit(sid, 'server_error', { code: 'hd_not_ready', text: 'This design is not ready yet.', retryable: true });
+      return;
+    }
+    if (!fin.preview && fin.full_mediakey && await rt.media.stat(fin.full_mediakey)) {
+      // Finals are rendered at full resolution already: the download is that render, at once, with no second render
+      // (which took another minute and could drift from the design the user picked).
+      await rt.store.set(sid, { [`finals.${variant}.hd_mediakey`]: fin.full_mediakey });
+      await rt.emit(sid, 'hd_ready', { variant, url_mediakey: fin.full_mediakey });
+      return;
+    }
+    const [finalJpeg, origJpeg] = await Promise.all([rt.media.get(fin.url_mediakey), rt.media.get(photoKeys(sid, sess.photo.photo_id).orig)]);
+    if (!finalJpeg || !origJpeg) throw new Error('the design or the photo is missing from storage');
+    const maskPng = fin.alpha_key ? await rt.media.get(fin.alpha_key) : null;
+    let gen = null;
+    if (rt.bfl.enabled && !fin.preview) {
+      try {
+        const prep = await rt.vision.run('hdPrepare', { finalJpeg, origJpeg });
+        const prompt = 'Reproduce image 1 at higher resolution with crisp, realistic material detail. Change nothing: same layout, '
+          + 'colours, joints, glass, perspective and lighting. Image 2 is the original photo for the unchanged surroundings. No text or logos.';
+        gen = await rt.bfl.generate(env('BFL_FINAL_PATH'), prompt, [Buffer.from(prep.upJpeg), Buffer.from(prep.origJpeg2)], env('HD_RESOLUTION'), 'auto', 300, `hd ${sid.slice(0, 8)} ${variant}`);
+      } catch (e) { log.warn('hd render failed, using upscale: %s', errMessage(e)); gen = null; }
+    }
+    const res = await rt.vision.run('hdCompose', { finalJpeg, origJpeg, maskPng, gen });
+    const key = `s/${sid}/hd/${variant}-${fin.plan_hash || 'x'}.jpg`;
+    await rt.media.put(key, Buffer.from(res.jpeg));
+    await rt.store.set(sid, { [`finals.${variant}.hd_mediakey`]: key });
+    await rt.emit(sid, 'hd_ready', { variant, url_mediakey: key });
+  },
+};
+
+export const crmJob = {
+  async run(rt, qid, payload) {
+    const url = env('CRM_WEBHOOK_URL');
+    if (!url) return;
+    try {
+      await retry(async () => {
+        const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(20000) });
+        if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
+      }, { tries: 3, baseMs: 2000, shouldRetry: (e) => !e.status || e.status >= 500 || e.status === 429 });
+    } catch (e) { log.warn('CRM webhook for %s failed: %s', qid, errMessage(e)); }
+  },
+};
