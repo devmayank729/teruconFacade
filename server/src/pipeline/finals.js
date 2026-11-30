@@ -2,7 +2,7 @@
 import { VARIANTS, VARIANT_LABEL, env } from '../config.js';
 import { clientLines, designContext, planFinals } from '../design.js';
 import { log } from '../log.js';
-import { designSummary } from '../genlog.js';
+import { clientOf, designSummary } from '../genlog.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
 import { maybeRenderReel } from './reel.js';
@@ -101,7 +101,7 @@ async function renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }) {
   if (!inputs) { await rt.store.set(sid, { [`finals.${variant}.status`]: 'waiting' }); return; }
   const spec = cur.spec;
   await g.start({
-    door: sess.door ?? null, label: `${VARIANT_LABEL[variant]} design`, style: variant, design: designSummary(spec),
+    door: sess.door ?? null, ...clientOf(sess), label: `${VARIANT_LABEL[variant]} design`, style: variant, design: designSummary(spec),
     photo_id: (sess.photo || {}).photo_id ?? null, plan_hash: planHash, queued_at: cur.queued_at ? Number(cur.queued_at) : undefined,
     resolution: env('FINAL_RESOLUTION'), scope: (brief.scope && brief.scope.mode) || null,
   });
@@ -178,7 +178,7 @@ async function renderHd(rt, g, sid, variant) {
     return;
   }
   await g.start({
-    door: sess.door ?? null, label: `${VARIANT_LABEL[variant]} HD download`, style: variant, design: designSummary(fin.spec),
+    door: sess.door ?? null, ...clientOf(sess), label: `${VARIANT_LABEL[variant]} HD download`, style: variant, design: designSummary(fin.spec),
     photo_id: (sess.photo || {}).photo_id ?? null, plan_hash: fin.plan_hash ?? null, resolution: env('HD_RESOLUTION'),
   });
   if (!fin.preview && fin.full_mediakey && await rt.media.stat(fin.full_mediakey)) {

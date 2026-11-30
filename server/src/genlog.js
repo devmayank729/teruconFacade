@@ -36,6 +36,9 @@ export function designSummary(spec) {
   };
 }
 
+/** The visitor details copied onto each generation record. */
+export const clientOf = (sess) => { const c = (sess && sess.client) || {}; return { ip: c.ip || undefined, device: c.device || undefined }; };
+
 /** A copy without undefined values (the Mongo driver would store them as null). */
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 

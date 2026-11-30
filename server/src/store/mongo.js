@@ -161,8 +161,9 @@ export class MongoStore extends Store {
     return r.modifiedCount || 0;
   }
 
-  async listSessions({ before = null, limit = 50 } = {}) {
-    const q = before == null ? {} : { created_date: { $lt: new Date(before * 1000) } };
+  async listSessions({ before = null, since = null, limit = 50 } = {}) {
+    const q = {};
+    if (before != null || since != null) q.created_date = { ...(since != null ? { $gte: new Date(since * 1000) } : {}), ...(before != null ? { $lt: new Date(before * 1000) } : {}) };
     return this.sessions.find(q, { projection: { door: 1, created: 1, client: 1, 'photo.status': 1, 'photo.w': 1, 'photo.h': 1, 'photo.floors': 1, 'reel.order': 1, ...Object.fromEntries(VARIANTS.map((v) => [`finals.${v}.status`, 1])) } })
       .sort({ created_date: -1 }).limit(limit).toArray();
   }

@@ -65,10 +65,16 @@ test('the panel page and its script are served with their own CSP; the API refus
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /text\/html/);
   const csp = page.headers.get('content-security-policy');
-  assert.match(csp, /script-src 'self'/);
+  const html = await page.text();
+  const nonce = /nonce-([A-Za-z0-9+/=]+)/.exec(csp)?.[1];
+  assert.ok(nonce, 'the CSP allows this page\'s own script and style by nonce');
   assert.match(csp, /img-src [^;]*blob:/, 'photos are shown from blob: URLs');
-  assert.doesNotMatch(await page.text(), /<script>[^<]/, 'no inline script: the CSP would block it');
-  for (const f of ['admin.js', 'admin.css']) assert.equal((await fetch(`${base}/admin/assets/${f}`)).status, 200);
+  assert.ok(html.includes(`<script type="module" nonce="${nonce}">`) && html.includes(`<style nonce="${nonce}">`), 'one self-contained page: script and style inlined with the nonce');
+  assert.ok(!html.includes('<!--STYLE-->') && !html.includes('<!--SCRIPT-->'), 'both placeholders replaced');
+  assert.ok(html.includes('How to read this page') && html.includes('const KIND ='), 'the guide text and the script are both in the page');
+  const second = await fetch(base + '/admin');
+  assert.notEqual(/nonce-([A-Za-z0-9+/=]+)/.exec(second.headers.get('content-security-policy'))?.[1], nonce, 'a fresh nonce for every request');
+  assert.equal(page.headers.get('cache-control'), 'no-store');
   for (const p of ['/admin/api/overview', '/admin/api/generations', '/admin/api/users', `/admin/media/s/${'a'.repeat(32)}/final/x.jpg`]) {
     assert.equal((await fetch(base + p)).status, 401, p);
     assert.equal((await fetch(base + p, { headers: { authorization: 'Bearer wrong-token' } })).status, 401, p);
@@ -131,8 +137,10 @@ test('a render is logged with who, what, how long, and the visitor-seen signals 
   assert.equal(detail.visitor.sid, sid);
   assert.match(detail.visitor.client.ua, /iPhone/);
   assert.equal(detail.visitor.client.lang, 'en-IN');
-  assert.match(detail.visitor.client.device, /^[0-9a-f]{12}$/, 'a keyed hash, not the address');
-  assert.ok(!JSON.stringify(detail).includes('203.0.113.9'), 'the address itself is never stored');
+  assert.match(detail.visitor.client.device, /^[0-9a-f]{12}$/, 'a keyed hash of address + browser');
+  assert.equal(detail.visitor.client.ip, '203.0.113.9', 'the visitor\'s address (TRUST_PROXY=1: from X-Forwarded-For)');
+  assert.equal(detail.generation.ip, '203.0.113.9', 'copied onto each record, so the log shows it without a join');
+  assert.equal(rows[0].ip, '203.0.113.9');
   assert.equal(detail.image.key, other.media_key);
   assert.ok(detail.photo.key.endsWith('/orig.jpg'), "the visitor's original photo");
   assert.ok(detail.generation.prompt === null || typeof detail.generation.prompt === 'string');
@@ -199,6 +207,11 @@ test('final designs and HD downloads are logged too, with the exact materials, p
   assert.equal(ov.server.store, 'memory');
   const users = (await adminGet('/admin/api/users?limit=10')).body;
   assert.ok(users.items.length >= 3 && users.items.every((u) => /^[0-9a-f]{32}$/.test(u.sid)));
+  const mine = users.items.find((u) => u.sid === sid);
+  assert.equal(mine.generations, 9, '4 ideas + 4 designs + 1 HD');
+  assert.equal(mine.recent.length, 8, 'the visitor box lists their eight newest pictures');
+  assert.equal(mine.more, 1, 'and says how many more there are');
+  assert.equal(mine.recent[0].kind, 'hd', 'newest first');
 });
 
 test('a quotation request puts a name and phone on the visitor', async () => {
@@ -239,6 +252,21 @@ test('the admin image route only serves a session\'s own images', async () => {
     assert.ok([400, 404].includes(r.status), `${bad} -> ${r.status}`);
   }
   assert.equal((await fetch(`${base}/admin/media/s/${'a'.repeat(32)}/final/none.jpg`, { headers: A })).status, 404);
+});
+
+test('the IP address is recorded behind Google Cloud too: without TRUST_PROXY the last X-Forwarded-For entry (the proxy\'s own) is used', async () => {
+  const keepTp = process.env.TRUST_PROXY;
+  delete process.env.TRUST_PROXY;
+  const { start } = await import('../src/server.js');
+  const second = await start({ port: 0, settings: false, background: false });
+  try {
+    const b = `http://127.0.0.1:${second.port}`;
+    const mk = async (headers) => { const r = await (await fetch(b + '/sessions', { method: 'POST', headers: { ...J, ...headers }, body: '{"door":"D3"}' })).json(); return (await second.rt.store.getSession(r.session_id)).client; };
+    assert.equal((await mk({ 'x-forwarded-for': '6.6.6.6, 198.51.100.7' })).ip, '198.51.100.7', 'a visitor cannot choose the address by sending their own header');
+    assert.equal((await mk({ 'x-forwarded-for': '2001:db8::1' })).ip, '2001:db8::1');
+    assert.equal((await mk({})).ip, '127.0.0.1', 'no proxy: the connection\'s own address');
+    assert.equal((await mk({ 'x-forwarded-for': '<script>alert(1)</script>' })).ip, null, 'junk is never stored as an address');
+  } finally { await second.close(); if (keepTp !== undefined) process.env.TRUST_PROXY = keepTp; }
 });
 
 // ---------------------------------------------------------------- pure pieces

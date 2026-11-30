@@ -13,6 +13,9 @@ const ADMIN_MEDIA = /^s\/[0-9a-f]{32}\/(reel|final|hd|photo|ref)\/[A-Za-z0-9_./-
 const startedAt = now();
 // All the overview and the visitor list need from a record (the rest of it, calls and design, is for the detail view).
 const TOTALS_FIELDS = ['kind', 'sid', 'status', 'run_s', 'started_at', 'finished_at', 'delivered_at', 'viewed_at'];
+// ...and what a visitor card needs to list their pictures.
+const CARD_FIELDS = [...TOTALS_FIELDS, 'label', 'style', 'provider', 'wait_s', 'attempts', 'door', 'ip'];
+const CARD_ROWS = 8;
 
 const num = (v, lo, hi, dflt) => { const n = Number(v); return Number.isFinite(n) && v !== '' && v != null ? Math.min(hi, Math.max(lo, n)) : dflt; };
 const pickEnum = (v, allowed) => (typeof v === 'string' && allowed.includes(v) ? v : undefined);
@@ -103,12 +106,13 @@ export function mountAdminApi(app, rt, { ApiError, guard }) {
   });
 
   app.get('/admin/api/users', ...guard, async (req, res) => {
-    const limit = num(req.query.limit, 1, 100, 40);
+    const limit = num(req.query.limit, 1, 100, 30);
     const before = req.query.before !== undefined ? num(req.query.before, 0, 1e12, undefined) : undefined;
-    const sessions = await rt.store.listSessions({ before, limit });
+    const since = req.query.hours !== undefined ? now() - num(req.query.hours, 1, 24 * 400, 24) * 3600 : undefined;
+    const sessions = await rt.store.listSessions({ before, since, limit });
     const sids = sessions.map((s) => s._id);
     const [gens, contacts] = await Promise.all([
-      sids.length ? rt.store.listGenerations({ sids, fields: TOTALS_FIELDS, limit: 5000 }) : [],
+      sids.length ? rt.store.listGenerations({ sids, fields: CARD_FIELDS, limit: 5000 }) : [],
       contactsFor(sids),
     ]);
     const at = now();
@@ -126,6 +130,7 @@ export function mountAdminApi(app, rt, { ApiError, guard }) {
         seen, left: done.filter((g) => viewState(g, at).code === 'left').length,
         run_s: Math.round(list.reduce((a, g) => a + (g.run_s || 0), 0) * 10) / 10,
         last_activity: Math.max(last, s.created || 0) || null,
+        recent: list.slice(0, CARD_ROWS).map((g) => publicGen(g, at)), more: Math.max(0, list.length - CARD_ROWS),
       };
     });
     out(res, { items, next: sessions.length === limit ? sessions[sessions.length - 1].created : null });

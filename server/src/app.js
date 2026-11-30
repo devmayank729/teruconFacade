@@ -116,13 +116,28 @@ export function createApp(rt) {
   };
   const adminOk = (req) => { const t = env('ADMIN_TOKEN'); return !!t && safeEqual(bearer(req), t); };
 
-  /** What the admin panel shows about a visitor's device. No address is kept: `device` is a keyed hash of address + browser,
-   *  stored only when TRUST_PROXY says req.ip is the real client (behind a proxy it would be the proxy's, the same for all). */
+  /** The visitor's address as the admin panel shows it. With TRUST_PROXY set, Express's own answer (it counts the proxies you
+   *  declared). Without it, a server behind Google Cloud's front end would see only the proxy's address for everybody, so the
+   *  address the nearest proxy appended to X-Forwarded-For (the last entry) is used: the one hop in front cannot be spoofed by the visitor. */
+  const clientIp = (req) => {
+    let ip = '';
+    if (app.get('trust proxy')) ip = req.ip || '';
+    else {
+      const chain = String(req.get('x-forwarded-for') || '').split(',').map((x) => x.trim()).filter(Boolean);
+      ip = chain.length ? chain[chain.length - 1] : (req.socket && req.socket.remoteAddress) || '';
+    }
+    ip = ip.replace(/^::ffff:/i, '');
+    return /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : '';
+  };
+
+  /** What the admin panel shows about a visitor: address, browser and language. `device` is a short keyed hash of address +
+   *  browser, so sessions from the same device can be recognised without comparing addresses by eye. */
   const clientInfo = (req) => {
+    const ip = clientIp(req);
     const ua = String(req.get('user-agent') || '').slice(0, 240);
     const lang = String(req.get('accept-language') || '').split(',')[0].trim().slice(0, 16);
-    const device = app.get('trust proxy') && req.ip ? crypto.createHmac('sha256', signingKey()).update(`device:${req.ip}|${ua}`).digest('hex').slice(0, 12) : null;
-    return { ua, lang, device };
+    const device = ip ? crypto.createHmac('sha256', signingKey()).update(`device:${ip}|${ua}`).digest('hex').slice(0, 12) : null;
+    return { ip: ip || null, ua, lang, device };
   };
 
   const limiter = (name, windowMs, dflt, extra = {}) => {

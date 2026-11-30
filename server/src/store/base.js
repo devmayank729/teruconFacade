@@ -30,7 +30,7 @@ export class Store {
   //   listGenerations({sid, sids, kind, status, since, until, before, limit, slim}) -> newest first (by started_at)
   //   interruptGenerations(before, ts) -> n   records still "running" that started before `before`: the process that ran them is gone
   //   (listGenerations also takes `fields`: only those keys come back, for the overview's totals)
-  //   listSessions({before, limit}) -> newest first      countSessions(since) -> n      quotesForSessions(sids) -> quote rows
+  //   listSessions({before, since, limit}) -> newest first      countSessions(since) -> n      quotesForSessions(sids) -> quote rows
 }
 
 /** The filter of listGenerations as a MongoDB query. MemoryStore matches the same fields with genMatches. */

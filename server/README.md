@@ -29,7 +29,7 @@ src/
   pipeline/                  jobs: photo, reference, reel, finals, estimate, HD, CRM; startup recovery
   vision/                    OpenCV (WASM) wrapper, perception, floor reading (floors.js), compositor, render geometry,
                              worker-thread pool
-test/                        100 tests (see below)
+test/                        102 tests (see below)
 ```
 
 ## Run it
@@ -93,7 +93,7 @@ validation, failed jobs end in a visible state instead of a spinner, and design 
 ## Tests
 
 ```bash
-npm test                    # 100 tests (99 run here, 1 needs a real MongoDB), about 130 s
+npm test                    # 102 tests (101 run here, 1 needs a real MongoDB), about 130 s
 npm run selftest            # offline pipeline check on a synthetic facade
 npm run apitest             # start the server in-process and walk the whole API + event stream
 BASE=http://127.0.0.1:8000 node test/contract/run.mjs      # the contract test against any running server
@@ -105,7 +105,7 @@ runs the real code paths against fake Gemini / Modal / FLUX / CRM servers; `test
 
 ## Admin panel (generation log)
 
-Open **`https://your-server/admin`** and enter `ADMIN_TOKEN`. The panel answers four questions about every render:
+Open **`https://your-server/admin`** and enter `ADMIN_TOKEN`. It is written in plain language and has a built-in "How to read this page" guide (the **Help** button). The **Visitors** tab shows one box per visitor with every picture drawn for them; **All pictures** is the full log with filters and a CSV download. It answers four questions about every render:
 
 | Question | Where it shows |
 |---|---|
@@ -123,11 +123,15 @@ panel loads images through `/admin/media/*` with your token.
 
 Setup: nothing new to configure. It needs `ADMIN_TOKEN` (without it `/admin/api/*` answers 503 `admin_disabled` and the page says
 so), `MONGO_URI` (without it the log is in memory and is lost at every restart: the panel shows a red "Memory only" badge) and
-`TRUST_PROXY=1` behind a proxy or load balancer such as Google Cloud's (without it the "device id" is not recorded, because every
-visitor would arrive from the proxy's address). Records are kept `GENLOG_RETENTION_DAYS` days (default 180), longer than sessions
+`TRUST_PROXY=1` behind a proxy or load balancer such as Google Cloud's (recommended; the panel still records addresses without it,
+but the website's rate limits then treat every visitor as one). Records are kept `GENLOG_RETENTION_DAYS` days (default 180), longer than sessions
 (`SESSION_TTL_DAYS`, 30), and the collection `generations` and its indexes are created at start-up. Only generations that run
-after this version is deployed are in the log: earlier renders were never recorded. Visitor devices are stored as the browser's
-user-agent text and a keyed hash of address + browser; **no IP address is stored**.
+after this version is deployed are in the log: earlier renders were never recorded. For each visitor the panel shows their **IP
+address** (with `TRUST_PROXY` set, Express's own answer; without it, the address the nearest proxy appended to `X-Forwarded-For`,
+which a visitor cannot choose; with no proxy, the connection's address), their browser and device, and a short `device` hash of
+address + browser that tells sessions from the same device apart. The address is stored on the session and copied onto each
+generation record, so it is kept as long as they are (sessions: `SESSION_TTL_DAYS`, the log: `GENLOG_RETENTION_DAYS`). It is
+personal data: your privacy notice should say that visitors' addresses are recorded, and you can shorten both periods.
 
 API (all read-only, `Authorization: Bearer <ADMIN_TOKEN>`): `GET /admin/api/overview?hours=24`,
 `/admin/api/generations?kind=&status=&view=&sid=&hours=&limit=&before=`, `/admin/api/generations/:id`, `/admin/api/users`,

@@ -122,8 +122,8 @@ export class MemoryStore extends Store {
     return n;
   }
 
-  async listSessions({ before = null, limit = 50 } = {}) {
-    return [...this.sessions.values()].filter((d) => before == null || d.created < before)
+  async listSessions({ before = null, since = null, limit = 50 } = {}) {
+    return [...this.sessions.values()].filter((d) => (before == null || d.created < before) && (since == null || d.created >= since))
       .sort((a, b) => b.created - a.created).slice(0, limit)
       .map((d) => clone({ _id: d._id, door: d.door, created: d.created, client: d.client, photo: d.photo && { status: d.photo.status, w: d.photo.w, h: d.photo.h, floors: d.photo.floors },
         reel: d.reel && { order: d.reel.order }, finals: d.finals && Object.fromEntries(Object.entries(d.finals).map(([k, f]) => [k, { status: f.status }])) }));

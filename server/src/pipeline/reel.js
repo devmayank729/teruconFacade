@@ -5,7 +5,7 @@
 // not shown yet.
 import { env } from '../config.js';
 import { designContext, nicheFor, planReel, reelItems } from '../design.js';
-import { NOOP_GEN, designSummary } from '../genlog.js';
+import { NOOP_GEN, clientOf, designSummary } from '../genlog.js';
 import { log } from '../log.js';
 import { compileReelPhotoPrompt, compileReelPrompt } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
@@ -199,7 +199,7 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
   const tag = `${sid.slice(0, 8)} ${spec.variant || ''} ${rid.slice(-6)}`;
   const t0 = now();
   await g.start({
-    door: sess.door ?? null, label: item.label || spec.label || 'Inspiration idea', style: item.style ?? spec.variant ?? null, design: designSummary(spec),
+    door: sess.door ?? null, ...clientOf(sess), label: item.label || spec.label || 'Inspiration idea', style: item.style ?? spec.variant ?? null, design: designSummary(spec),
     reel_id: rid, round: item.round ?? null, photo_id: pid, queued_at: item.planned_at ? Number(item.planned_at) : undefined,
     resolution: env('REEL_RESOLUTION'), mode: pid && quick ? 'photo edit' : pid ? 'layout compositor' : 'text only',
   });
