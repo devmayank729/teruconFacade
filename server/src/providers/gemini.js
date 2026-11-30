@@ -113,6 +113,9 @@ export class Gemini {
 
   get enabled() { return this.vertex || !!this.key; }
 
+  /** The image model that last answered (or the first candidate): for the generation log. */
+  get imageModel() { return resolved.get(`${this.vertex}:GEMINI_IMAGE_MODEL`) || this._models('GEMINI_IMAGE_MODEL')[0] || ''; }
+
   get mode() {
     if (this.vertex) return `vertex (${this.project}, ${this.location}, ${this.sa.client_email})`;
     return this.key ? 'api_key' : false;

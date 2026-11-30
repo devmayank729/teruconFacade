@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { env, envNum } from './config.js';
+import { GenLog } from './genlog.js';
 import { defaultCatalogue } from './catalogue.js';
 import { log } from './log.js';
 import { Media } from './media.js';
@@ -34,6 +35,7 @@ export class Runtime {
     // few busy sessions would hold up each other's photo reads.
     this.renders = new JobQueue(envNum('TERUCON_RENDER_WORKERS', 64), 'renders');
     this.locks = new KeyedMutex();
+    this.genlog = new GenLog(this); // one record per render job, for the admin panel
     this._cat = null;
     this._catT = 0;
     this.lastModels = {};

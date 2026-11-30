@@ -6,7 +6,10 @@ import cors from 'cors';
 import helmet from 'helmet';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
-import { checkMedia, checkToken, materialize, mediaUrl, sessionToken } from './auth.js';
+import { checkMedia, checkToken, materialize, mediaUrl, sessionToken, signingKey } from './auth.js';
+import { mountAdminApi } from './admin/api.js';
+import { adminPageRouter } from './admin/router.js';
+import { DELIVERY_EVENTS } from './genlog.js';
 import { DEFAULT_RATES, SYSTEM_INFO, defaultCatalogue, publicCatalogue } from './catalogue.js';
 import { VARIANTS, env, envNum, envOn } from './config.js';
 import { reelItems } from './design.js';
@@ -113,6 +116,15 @@ export function createApp(rt) {
   };
   const adminOk = (req) => { const t = env('ADMIN_TOKEN'); return !!t && safeEqual(bearer(req), t); };
 
+  /** What the admin panel shows about a visitor's device. No address is kept: `device` is a keyed hash of address + browser,
+   *  stored only when TRUST_PROXY says req.ip is the real client (behind a proxy it would be the proxy's, the same for all). */
+  const clientInfo = (req) => {
+    const ua = String(req.get('user-agent') || '').slice(0, 240);
+    const lang = String(req.get('accept-language') || '').split(',')[0].trim().slice(0, 16);
+    const device = app.get('trust proxy') && req.ip ? crypto.createHmac('sha256', signingKey()).update(`device:${req.ip}|${ua}`).digest('hex').slice(0, 12) : null;
+    return { ua, lang, device };
+  };
+
   const limiter = (name, windowMs, dflt, extra = {}) => {
     if (!envOn('RATE_LIMIT')) return (req, res, next) => next();
     return rateLimit({
@@ -182,6 +194,7 @@ export function createApp(rt) {
   // helmet: that CSP is right for JSON and images but would stop the page's scripts from running.
   const site = siteRouter();
   if (site) app.use(site);
+  app.use(adminPageRouter()); // /admin and its script and stylesheet, with their own security headers
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   const origins = env('CORS_ORIGINS').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
   app.use(cors({ origin: origins.length === 0 || origins.includes('*') ? '*' : origins, exposedHeaders: ['ETag', 'X-Request-Id'], maxAge: 600 }));
@@ -215,7 +228,7 @@ export function createApp(rt) {
   app.post('/sessions', rl.sessions, ...jsonBody(4096), async (req, res) => {
     const door = req.body.door;
     if (!['D1', 'D2', 'D3'].includes(door)) throw new ApiError(400, 'bad_door', 'door must be D1, D2 or D3.');
-    const doc = await rt.store.createSession(door);
+    const doc = await rt.store.createSession(door, clientInfo(req));
     warmPerception(); // the user just reached the first question: boot the GPU now, not at photo upload
     res.status(201).json({ session_id: doc._id, token: sessionToken(doc._id) });
   });
@@ -416,7 +429,9 @@ export function createApp(rt) {
     };
     const send = async (e) => {
       const data = JSON.stringify(materialize(e.data, base));
-      if (!res.write(`id: ${e.seq}\nevent: ${e.name}\ndata: ${data}\n\n`)) {
+      const flushed = res.write(`id: ${e.seq}\nevent: ${e.name}\ndata: ${data}\n\n`);
+      if (DELIVERY_EVENTS.has(e.name)) rt.genlog.delivered(e.data && e.data.url_mediakey); // the page's stream got the image: admin log
+      if (!flushed) {
         await new Promise((resolve) => { const t = setTimeout(() => { finish(); resolve(); }, 15000); res.once('drain', () => { clearTimeout(t); resolve(); }); });
       }
     };
@@ -463,6 +478,7 @@ export function createApp(rt) {
     let st;
     try { st = await rt.media.stat(key); } catch { st = null; }
     if (!st) throw new ApiError(404, 'not_found', 'Image not found.');
+    if (req.method === 'GET') rt.genlog.viewed(key); // the browser asked for the image (a 304 means it showed its copy again): admin log
     const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
     res.set({ 'Content-Type': contentTypeFor(key), 'Cache-Control': 'private, max-age=86400', ETag: etag, 'X-Content-Type-Options': 'nosniff', 'Content-Length': String(st.size) });
     if (req.get('if-none-match') === etag) return res.status(304).end();
@@ -506,6 +522,11 @@ export function createApp(rt) {
     if (!key) throw new ApiError(404, 'product_not_found', 'No product with that id.');
     res.json({ ok: true, img_key: key });
   });
+
+  // The admin panel's data: generations, visitors and their images (the page itself is mounted above).
+  const adminApi = [(req, res, next) => (env('ADMIN_TOKEN') ? next()
+    : next(new ApiError(503, 'admin_disabled', 'ADMIN_TOKEN is not set on the server, so the admin panel is switched off. Set it and restart.'))), ...admin];
+  mountAdminApi(app, rt, { ApiError, guard: adminApi });
 
   app.get('/admin/quotes', ...admin, async (req, res) => { res.json(jsonable(await rt.store.listQuotes(200))); });
 

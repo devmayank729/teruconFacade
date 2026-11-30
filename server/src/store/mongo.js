@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { MongoClient } from 'mongodb';
-import { Store } from './base.js';
-import { env } from '../config.js';
+import { Store, genQuery } from './base.js';
+import { VARIANTS, env, envNum } from '../config.js';
 import { log } from '../log.js';
 import { newId, now, sleep } from '../util.js';
 
@@ -18,6 +18,7 @@ export class MongoStore extends Store {
     this.briefs = this.db.collection('briefs');
     this.quotes = this.db.collection('quotes');
     this.meta = this.db.collection('meta');
+    this.generations = this.db.collection('generations');
     this.indexed = null;
   }
 
@@ -44,6 +45,11 @@ export class MongoStore extends Store {
             await this.briefs.createIndex({ sid: 1, version: -1 });
             await this.ttlIndex(this.events, 'ts_date', ttl);
             await this.ttlIndex(this.sessions, 'created_date', ttl);
+            // The generation log outlives sessions: its own retention (GENLOG_RETENTION_DAYS).
+            await this.generations.createIndex({ sid: 1, started_at: -1 });
+            await this.generations.createIndex({ started_at: -1 });
+            await this.generations.createIndex({ media_key: 1 });
+            await this.ttlIndex(this.generations, 'started_date', Math.floor(envNum('GENLOG_RETENTION_DAYS', 180) * 86400));
             return;
           } catch (e) {
             if (attempt >= 4) throw e;
@@ -68,9 +74,9 @@ export class MongoStore extends Store {
     }
   }
 
-  async createSession(door) {
+  async createSession(door, client = null) {
     const sid = crypto.randomUUID().replace(/-/g, '');
-    const doc = { _id: sid, door, created: now(), created_date: new Date(), seq: 0, brief_version: 0, client_rev: 0 };
+    const doc = { _id: sid, door, created: now(), created_date: new Date(), seq: 0, brief_version: 0, client_rev: 0, ...(client ? { client } : {}) };
     await this.sessions.insertOne({ ...doc });
     delete doc.created_date;
     return doc;
@@ -128,6 +134,43 @@ export class MongoStore extends Store {
 
   async listQuotes(limit = 100) {
     return this.quotes.find({}).sort({ ts: -1 }).limit(limit).toArray();
+  }
+
+  // ---- generation log
+  async addGeneration(doc) { await this.generations.insertOne({ ...doc }); }
+
+  async updateGeneration(id, set) { await this.generations.updateOne({ _id: id }, { $set: set }); }
+
+  async getGeneration(id) { return this.generations.findOne({ _id: id }); }
+
+  /** Sets `field` on the newest record of this image that does not have it yet. */
+  async markGeneration(key, field, ts) {
+    const d = await this.generations.findOneAndUpdate({ media_key: key, [field]: { $exists: false } }, { $set: { [field]: ts } },
+      { sort: { started_at: -1 }, projection: { _id: 1 } });
+    return !!d;
+  }
+
+  async listGenerations(f = {}) {
+    const projection = Array.isArray(f.fields) ? Object.fromEntries(f.fields.map((k) => [k, 1])) : f.slim ? { prompt: 0 } : null;
+    return this.generations.find(genQuery(f), projection ? { projection } : {}).sort({ started_at: -1 }).limit(f.limit || 100).toArray();
+  }
+
+  async interruptGenerations(before, ts) {
+    const r = await this.generations.updateMany({ status: 'running', started_at: { $lt: before } },
+      { $set: { status: 'interrupted', finished_at: ts, note: 'the server restarted while this was running' } });
+    return r.modifiedCount || 0;
+  }
+
+  async listSessions({ before = null, limit = 50 } = {}) {
+    const q = before == null ? {} : { created_date: { $lt: new Date(before * 1000) } };
+    return this.sessions.find(q, { projection: { door: 1, created: 1, client: 1, 'photo.status': 1, 'photo.w': 1, 'photo.h': 1, 'photo.floors': 1, 'reel.order': 1, ...Object.fromEntries(VARIANTS.map((v) => [`finals.${v}.status`, 1])) } })
+      .sort({ created_date: -1 }).limit(limit).toArray();
+  }
+
+  async countSessions(since) { return this.sessions.countDocuments({ created_date: { $gte: new Date(since * 1000) } }); }
+
+  async quotesForSessions(sids) {
+    return sids.length ? this.quotes.find({ sid: { $in: sids } }).toArray() : [];
   }
 
   async getCatalogue() {

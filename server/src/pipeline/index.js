@@ -16,6 +16,8 @@ export function registerJobs(rt) {
  *  "queued" for good: the page would spin until the session expired. At startup, settle what a previous process left
  *  half-done (Mongo-backed sessions only; the in-memory store does not survive a restart anyway). */
 export async function recoverInterrupted(rt) {
+  const cut = await rt.genlog.settleInterrupted(); // generation log: renders the last process was running when it stopped
+  if (cut) log.info('recovery: %d generation record(s) marked interrupted', cut);
   if (typeof rt.store.findInterrupted !== 'function') return 0;
   let ids = [];
   try { ids = await rt.store.findInterrupted(); } catch (e) { log.warn('recovery scan failed: %s', errMessage(e)); return 0; }

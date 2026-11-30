@@ -14,7 +14,7 @@ function matches(doc, filter) {
     const v = getPath(doc, k);
     if (cond !== null && typeof cond === 'object' && !Array.isArray(cond) && Object.keys(cond).some((x) => x.startsWith('$'))) {
       return Object.entries(cond).every(([op, arg]) => ({
-        $ne: () => v !== arg, $gt: () => v > arg, $lte: () => v <= arg, $in: () => arg.includes(v),
+        $ne: () => v !== arg, $gt: () => v > arg, $gte: () => v >= arg, $lt: () => v < arg, $lte: () => v <= arg, $in: () => arg.includes(v), $exists: () => (v !== undefined) === arg,
       })[op]());
     }
     return v === cond;
@@ -29,12 +29,13 @@ const project = (doc, p) => {
   if (!p) return clone(doc);
   const inc = Object.entries(p).filter(([, v]) => v).map(([k]) => k);
   const out = {};
-  if (inc.length) { for (const k of inc) if (k in doc) out[k] = clone(doc[k]); if (p._id !== 0) out._id = doc._id; } else { Object.assign(out, clone(doc)); for (const [k, v] of Object.entries(p)) if (!v) delete out[k]; }
+  if (inc.length) { for (const k of inc) { const v = getPath(doc, k); if (v !== undefined) setPath(out, k, clone(v)); } if (p._id !== 0) out._id = doc._id; } else { Object.assign(out, clone(doc)); for (const [k, v] of Object.entries(p)) if (!v) delete out[k]; }
   return out;
 };
 class FakeColl {
   constructor(name) { this.collectionName = name; this.docs = []; this.indexes = []; }
   async createIndex(spec, opts) { this.indexes.push({ spec, opts }); }
+  async countDocuments(filter) { return this.docs.filter((d) => matches(d, filter)).length; }
   async insertOne(doc) {
     if (this.collectionName === 'events' && this.docs.some((d) => d.sid === doc.sid && d.seq === doc.seq)) throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
     this.docs.push(clone(doc));
@@ -50,8 +51,15 @@ class FakeColl {
     const before = JSON.stringify(d); applyUpdate(d, upd);
     return { modifiedCount: JSON.stringify(d) === before ? 0 : 1 };
   }
+  async updateMany(filter, upd) {
+    let n = 0;
+    for (const d of this.docs.filter((x) => matches(x, filter))) { applyUpdate(d, upd); n++; }
+    return { modifiedCount: n };
+  }
   async findOneAndUpdate(filter, upd, opts = {}) {
-    const d = this.docs.find((x) => matches(x, filter));
+    let hits = this.docs.filter((x) => matches(x, filter));
+    if (opts.sort) { const [[k, dir]] = Object.entries(opts.sort); hits = hits.sort((a, b) => (a[k] - b[k]) * dir); }
+    const d = hits[0];
     if (!d) return null;
     applyUpdate(d, upd);
     return project(d, opts.projection);
@@ -161,6 +169,69 @@ for (const [name, make] of Object.entries(stores)) {
     const q2 = await s.addQuote(_id, { a: 2 });
     const list = await s.listQuotes(10);
     assert.deepEqual(list.map((q) => q._id), [q2, q1], 'newest first');
+    assert.deepEqual((await s.quotesForSessions([_id])).map((q) => q._id).sort(), [q1, q2].sort());
+    assert.deepEqual(await s.quotesForSessions(['0'.repeat(32)]), []);
+    assert.deepEqual(await s.quotesForSessions([]), []);
+  });
+
+  test(`${name}: the generation log (admin panel): add, update, first-only delivery/view marks, filters, paging, interruption`, async () => {
+    const s = make(); await s.init();
+    const A = 'a'.repeat(32), B = 'b'.repeat(32);
+    const base = { status: 'running', calls: [], prompt: 'a long prompt', started_date: new Date() };
+    await s.addGeneration({ ...base, _id: 'g_000000000001', kind: 'reel', sid: A, started_at: 100 });
+    await s.addGeneration({ ...base, _id: 'g_000000000002', kind: 'final', sid: A, started_at: 200 });
+    await s.addGeneration({ ...base, _id: 'g_000000000003', kind: 'final', sid: B, started_at: 300 });
+    await s.updateGeneration('g_000000000002', { status: 'ready', finished_at: 210, media_key: `s/${A}/final/modern-1.jpg` });
+    assert.equal((await s.getGeneration('g_000000000002')).status, 'ready');
+    assert.equal(await s.getGeneration('g_nope'), null);
+
+    assert.deepEqual((await s.listGenerations({})).map((g) => g._id), ['g_000000000003', 'g_000000000002', 'g_000000000001'], 'newest first');
+    assert.deepEqual((await s.listGenerations({ sid: A })).map((g) => g._id), ['g_000000000002', 'g_000000000001']);
+    assert.deepEqual((await s.listGenerations({ sids: [A, B], kind: 'final' })).map((g) => g._id), ['g_000000000003', 'g_000000000002']);
+    assert.deepEqual((await s.listGenerations({ status: ['ready', 'failed'] })).map((g) => g._id), ['g_000000000002']);
+    assert.deepEqual((await s.listGenerations({ since: 150, before: 300 })).map((g) => g._id), ['g_000000000002'], 'since is inclusive, before is exclusive');
+    assert.equal((await s.listGenerations({ limit: 2 })).length, 2);
+    assert.equal('prompt' in (await s.listGenerations({ slim: true }))[0], false, 'slim leaves the prompt out');
+    assert.equal((await s.listGenerations({}))[0].prompt, 'a long prompt');
+    assert.deepEqual(Object.keys((await s.listGenerations({ fields: ['kind', 'status'] }))[0]).sort(), ['_id', 'kind', 'status'], 'fields: only what was asked for');
+
+    // the first delivery and the first view are what count: later marks change nothing
+    const key = `s/${A}/final/modern-1.jpg`;
+    assert.equal(await s.markGeneration(key, 'delivered_at', 215), true);
+    assert.equal(await s.markGeneration(key, 'delivered_at', 999), false);
+    assert.equal(await s.markGeneration(key, 'viewed_at', 220), true);
+    assert.equal(await s.markGeneration('s/unknown/final/x.jpg', 'viewed_at', 1), false);
+    const g2 = await s.getGeneration('g_000000000002');
+    assert.equal(g2.delivered_at, 215);
+    assert.equal(g2.viewed_at, 220);
+    // the same image logged again (a repeated HD click): the newest record without a mark gets it
+    await s.addGeneration({ ...base, _id: 'g_000000000004', kind: 'final', sid: A, started_at: 400, status: 'ready', media_key: key });
+    assert.equal(await s.markGeneration(key, 'viewed_at', 450), true);
+    assert.equal((await s.getGeneration('g_000000000004')).viewed_at, 450);
+    assert.equal((await s.getGeneration('g_000000000002')).viewed_at, 220);
+
+    // records a dead process left "running"
+    assert.equal(await s.interruptGenerations(250, 500), 1, 'only g_...01 started before 250 and is still running');
+    assert.equal((await s.getGeneration('g_000000000001')).status, 'interrupted');
+    assert.equal((await s.getGeneration('g_000000000003')).status, 'running');
+  });
+
+  test(`${name}: listSessions returns the newest first with the visitor's device; createSession keeps it`, async () => {
+    const s = make(); await s.init();
+    const a = await s.createSession('D1', { ua: 'UA-A', lang: 'en', device: 'abc' });
+    await new Promise((r) => setTimeout(r, 5));
+    const b = await s.createSession('D2');
+    await s.set(b._id, { 'photo.status': 'ready', 'photo.w': 800, 'brief': { big: 'x' } });
+    const rows = await s.listSessions({ limit: 10 });
+    assert.deepEqual(rows.map((r) => r._id), [b._id, a._id]);
+    assert.deepEqual(rows[1].client, { ua: 'UA-A', lang: 'en', device: 'abc' });
+    assert.equal(rows[0].client, undefined);
+    assert.equal(rows[0].brief, undefined, 'a list never carries the answers');
+    assert.deepEqual((await s.listSessions({ before: rows[0].created, limit: 10 })).map((r) => r._id), [a._id], 'paging by created');
+    assert.equal((await s.getSession(a._id)).client.ua, 'UA-A');
+    assert.equal(rows[0].photo.w, 800);
+    assert.equal(await s.countSessions(rows[1].created), 2, 'sessions started since a time');
+    assert.equal(await s.countSessions(rows[0].created + 1), 0);
   });
 }
 
@@ -173,6 +244,11 @@ test('mongo: indexes match the Python backend (names, uniqueness, TTL) so both c
   assert.deepEqual(idx('events'), [JSON.stringify([{ sid: 1, seq: 1 }, { unique: true }]), JSON.stringify([{ ts_date: 1 }, { expireAfterSeconds: 2592000 }])]);
   assert.deepEqual(idx('briefs'), [JSON.stringify([{ sid: 1, version: -1 }, {}])]);
   assert.deepEqual(idx('sessions'), [JSON.stringify([{ created_date: 1 }, { expireAfterSeconds: 2592000 }])]);
+  // the generation log is new: its own collection, its own (longer) retention, indexes for the panel's queries
+  assert.deepEqual(idx('generations'), [
+    JSON.stringify([{ sid: 1, started_at: -1 }, {}]), JSON.stringify([{ started_at: -1 }, {}]), JSON.stringify([{ media_key: 1 }, {}]),
+    JSON.stringify([{ started_date: 1 }, { expireAfterSeconds: 180 * 86400 }]),
+  ]);
 });
 
 test('mongo: a changed SESSION_TTL_DAYS updates the TTL index with collMod instead of failing', async () => {

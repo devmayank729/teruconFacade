@@ -22,13 +22,14 @@ src/
   config.js, auth.js         settings; session tokens and signed image links (byte-compatible with Python)
   store/                     MemoryStore and MongoStore (same collections and indexes as Python)
   media.js, npz.js           files on disk (atomic writes, retention); NumPy .npz reader / writer
+  genlog.js, admin/          the generation log and the admin panel (page + API): see "Admin panel" below
   catalogue.js, design.js    seed catalogue; style presets, design moves, the exact product solver
   prompts.js, estimate.js    prompt compiler; area x rate x access x GST
   providers/                 Gemini (Vertex AI or API key), Black Forest Labs
   pipeline/                  jobs: photo, reference, reel, finals, estimate, HD, CRM; startup recovery
   vision/                    OpenCV (WASM) wrapper, perception, floor reading (floors.js), compositor, render geometry,
                              worker-thread pool
-test/                        86 tests (see below)
+test/                        100 tests (see below)
 ```
 
 ## Run it
@@ -92,7 +93,7 @@ validation, failed jobs end in a visible state instead of a spinner, and design 
 ## Tests
 
 ```bash
-npm test                    # 86 tests (85 run here, 1 needs a real MongoDB), about 130 s
+npm test                    # 100 tests (99 run here, 1 needs a real MongoDB), about 130 s
 npm run selftest            # offline pipeline check on a synthetic facade
 npm run apitest             # start the server in-process and walk the whole API + event stream
 BASE=http://127.0.0.1:8000 node test/contract/run.mjs      # the contract test against any running server
@@ -101,6 +102,36 @@ BASE=http://127.0.0.1:8000 node test/contract/run.mjs      # the contract test a
 `test/golden/*` holds values produced by the original Python code (with the scripts that made them), so the tests compare the
 port with the code it replaces: tokens, colour maths, the 60-brief design brain, pixel-exact photo reading. `test/e2e-providers`
 runs the real code paths against fake Gemini / Modal / FLUX / CRM servers; `test/robustness` covers the races and recovery.
+
+## Admin panel (generation log)
+
+Open **`https://your-server/admin`** and enter `ADMIN_TOKEN`. The panel answers four questions about every render:
+
+| Question | Where it shows |
+|---|---|
+| **Which generation?** | One row per render job: an inspiration idea (`reel`), a final design (`final`) or an HD download (`hd`), with the design's name, style, design move, the exact materials per zone, the provider and model, every model call (with how long and how it ended), the check results and the exact prompt. |
+| **For which user?** | The visitor's session (there are no accounts): a short id, door, device (browser, OS, phone or desktop) and, once they asked for a quotation, their name, phone and email. The **Visitors** tab lists every session with how many generations it made; click one for everything it did, in order. |
+| **How long?** | Seconds to generate, seconds waited in the queue before it started, and the total from queued to finished; slowest / median in the overview. |
+| **Did they see it?** | *Seen live* (their page was open when it finished and loaded the image), *Seen later* (they had left and came back), *Page open, not opened*, *Came back, not opened*, *Left, not seen*. |
+
+How "seen" is measured, so you know what it can and cannot say. Two facts are stored on the record, the first time each happens:
+`delivered_at` (the "image ready" event was written to the visitor's open event stream) and `viewed_at` (their browser downloaded the
+image from `/media`). A page that was open when the render finished receives the event within seconds, so "delivered within 15 s of
+finishing" means the visitor was there; "never delivered" means nobody was listening (the tab was closed). *Seen* means the image
+was downloaded to their browser, not that they looked at the screen. Opening an image in the admin panel does **not** count: the
+panel loads images through `/admin/media/*` with your token.
+
+Setup: nothing new to configure. It needs `ADMIN_TOKEN` (without it `/admin/api/*` answers 503 `admin_disabled` and the page says
+so), `MONGO_URI` (without it the log is in memory and is lost at every restart: the panel shows a red "Memory only" badge) and
+`TRUST_PROXY=1` behind a proxy or load balancer such as Google Cloud's (without it the "device id" is not recorded, because every
+visitor would arrive from the proxy's address). Records are kept `GENLOG_RETENTION_DAYS` days (default 180), longer than sessions
+(`SESSION_TTL_DAYS`, 30), and the collection `generations` and its indexes are created at start-up. Only generations that run
+after this version is deployed are in the log: earlier renders were never recorded. Visitor devices are stored as the browser's
+user-agent text and a keyed hash of address + browser; **no IP address is stored**.
+
+API (all read-only, `Authorization: Bearer <ADMIN_TOKEN>`): `GET /admin/api/overview?hours=24`,
+`/admin/api/generations?kind=&status=&view=&sid=&hours=&limit=&before=`, `/admin/api/generations/:id`, `/admin/api/users`,
+`/admin/api/users/:sid`, `/admin/media/<media key>`. The page keeps the token in the browser tab only (sessionStorage) and never in a URL.
 
 ## Floor count and floor lines
 

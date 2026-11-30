@@ -37,6 +37,8 @@ export const DEFAULTS = {
   CRM_WEBHOOK_URL: '',
   MAX_RETRIES: '2',
   SESSION_TTL_DAYS: '30',
+  // How long the generation log (admin panel) keeps its records. It outlives sessions on purpose.
+  GENLOG_RETENTION_DAYS: '180',
   PUBLIC_BASE_URL: '',
   DATA_DIR: '',
   TERUCON_WORKERS: '16',

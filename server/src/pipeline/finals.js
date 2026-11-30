@@ -2,6 +2,7 @@
 import { VARIANTS, VARIANT_LABEL, env } from '../config.js';
 import { clientLines, designContext, planFinals } from '../design.js';
 import { log } from '../log.js';
+import { designSummary } from '../genlog.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
 import { maybeRenderReel } from './reel.js';
@@ -78,46 +79,8 @@ export const finalJob = {
     const sess = await rt.store.getSession(sid);
     const cur = getPath(sess || {}, `finals.${variant}`) || {};
     if (cur.plan_hash !== planHash) return;
-    const tag = `final ${sid.slice(0, 8)} ${variant}`;
-    if (cur.queued_at) log.info('%s: started %ss after it was queued', tag, (t0 - Number(cur.queued_at)).toFixed(1));
-    const brief = sess.brief || {};
-    const inputs = await loadPhotoInputs(rt, sess, brief);
-    if (!inputs) { await rt.store.set(sid, { [`finals.${variant}.status`]: 'waiting' }); return; }
-    const spec = cur.spec;
-    const hook = async (status, attempt) => {
-      const s = await rt.store.getSession(sid);
-      if (getPath(s || {}, `finals.${variant}.plan_hash`) !== planHash) return false;
-      await rt.store.set(sid, { [`finals.${variant}.status`]: status, [`finals.${variant}.attempt`]: attempt });
-      await rt.emit(sid, 'final_status', { variant, status, attempt });
-      return true;
-    };
-    const res = await renderOnPhoto(rt, {
-      sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'), hook,
-      maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag,
-    });
-    if (res.stale) return;
-    const s = await rt.store.getSession(sid);
-    if (getPath(s || {}, `finals.${variant}.plan_hash`) !== planHash) return;
-    const key = `s/${sid}/final/${variant}-${planHash}.jpg`;
-    const fullKey = `s/${sid}/hd/${variant}-${planHash}.jpg`;
-    const maskKey = key.replace('.jpg', '-mask.png');
-    // The page shows a display copy (a 4 MP JPEG is ~2 MB, slow on mobile data); the full canvas is the HD file.
-    await rt.media.put(key, res.display);
-    const hasFull = !res.preview && !!res.full && Math.max(res.W, res.H) >= HD_MIN_SIDE;
-    if (hasFull) await rt.media.put(fullKey, res.full);
-    await rt.media.put(maskKey, res.alphaPng); // before the status flips: nothing may point at a file that is not there yet
-    const status = res.preview ? 'preview' : 'ready';
-    await rt.store.set(sid, {
-      [`finals.${variant}.status`]: status, [`finals.${variant}.url_mediakey`]: key,
-      [`finals.${variant}.full_mediakey`]: hasFull ? fullKey : '', [`finals.${variant}.preview`]: res.preview,
-      [`finals.${variant}.metrics`]: jsonable(res.metrics), [`finals.${variant}.reasons`]: res.reasons.slice(0, 12),
-      [`finals.${variant}.alpha_key`]: maskKey,
-    });
-    await rt.emit(sid, 'final_status', { variant, status, attempt: res.attempts || 0 });
-    await rt.emit(sid, 'final_ready', { variant, url_mediakey: key, preview: res.preview, products: spec.products });
-    log.info('%s: %s in %ss%s, %d attempt(s), warnings: %s', tag, status, (now() - t0).toFixed(1),
-      cur.queued_at ? `, ${(now() - Number(cur.queued_at)).toFixed(1)}s after queueing` : '', res.attempts || 0,
-      (res.metrics.warnings || []).join(', ') || 'none');
+    // Everything below is one record in the generation log (admin panel): which design, how long, was the visitor there.
+    await rt.genlog.track({ kind: 'final', sid, item: variant }, (g) => renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }));
   },
   /** A render that threw: say so (and let the next brief change or the page's retry queue it again). */
   async fail(rt, e, sid, variant, planHash) {
@@ -128,6 +91,60 @@ export const finalJob = {
     await rt.emit(sid, 'server_error', { code: 'render_failed', text: `The ${VARIANT_LABEL[variant]} design could not be rendered. Change an answer to try again.`, retryable: true });
   },
 };
+
+/** One final design: render, check, store, announce. `g` records it in the generation log. */
+async function renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }) {
+  const tag = `final ${sid.slice(0, 8)} ${variant}`;
+  if (cur.queued_at) log.info('%s: started %ss after it was queued', tag, (t0 - Number(cur.queued_at)).toFixed(1));
+  const brief = sess.brief || {};
+  const inputs = await loadPhotoInputs(rt, sess, brief);
+  if (!inputs) { await rt.store.set(sid, { [`finals.${variant}.status`]: 'waiting' }); return; }
+  const spec = cur.spec;
+  await g.start({
+    door: sess.door ?? null, label: `${VARIANT_LABEL[variant]} design`, style: variant, design: designSummary(spec),
+    photo_id: (sess.photo || {}).photo_id ?? null, plan_hash: planHash, queued_at: cur.queued_at ? Number(cur.queued_at) : undefined,
+    resolution: env('FINAL_RESOLUTION'), scope: (brief.scope && brief.scope.mode) || null,
+  });
+  const hook = async (status, attempt) => {
+    const s = await rt.store.getSession(sid);
+    if (getPath(s || {}, `finals.${variant}.plan_hash`) !== planHash) return false;
+    await rt.store.set(sid, { [`finals.${variant}.status`]: status, [`finals.${variant}.attempt`]: attempt });
+    await rt.emit(sid, 'final_status', { variant, status, attempt });
+    return true;
+  };
+  const res = await renderOnPhoto(rt, {
+    sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'), hook,
+    maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag, g,
+  });
+  if (res.stale) { await g.drop('the design changed while it was rendering'); return; }
+  const s = await rt.store.getSession(sid);
+  if (getPath(s || {}, `finals.${variant}.plan_hash`) !== planHash) { await g.drop('the design changed while it was rendering'); return; }
+  const key = `s/${sid}/final/${variant}-${planHash}.jpg`;
+  const fullKey = `s/${sid}/hd/${variant}-${planHash}.jpg`;
+  const maskKey = key.replace('.jpg', '-mask.png');
+  // The page shows a display copy (a 4 MP JPEG is ~2 MB, slow on mobile data); the full canvas is the HD file.
+  await rt.media.put(key, res.display);
+  const hasFull = !res.preview && !!res.full && Math.max(res.W, res.H) >= HD_MIN_SIDE;
+  if (hasFull) await rt.media.put(fullKey, res.full);
+  await rt.media.put(maskKey, res.alphaPng); // before the status flips: nothing may point at a file that is not there yet
+  const status = res.preview ? 'preview' : 'ready';
+  await rt.store.set(sid, {
+    [`finals.${variant}.status`]: status, [`finals.${variant}.url_mediakey`]: key,
+    [`finals.${variant}.full_mediakey`]: hasFull ? fullKey : '', [`finals.${variant}.preview`]: res.preview,
+    [`finals.${variant}.metrics`]: jsonable(res.metrics), [`finals.${variant}.reasons`]: res.reasons.slice(0, 12),
+    [`finals.${variant}.alpha_key`]: maskKey,
+  });
+  // Logged BEFORE the page is told, so the first delivery and the first download find their record.
+  await g.finish(status, {
+    media_key: key, preview: res.preview, provider: res.preview ? 'layout draft' : undefined, attempts: res.attempts || 0,
+    reasons: res.reasons.slice(0, 12), warnings: res.metrics.warnings || [], alignment: res.metrics.alignment ?? null, size: [res.W, res.H],
+  });
+  await rt.emit(sid, 'final_status', { variant, status, attempt: res.attempts || 0 });
+  await rt.emit(sid, 'final_ready', { variant, url_mediakey: key, preview: res.preview, products: spec.products });
+  log.info('%s: %s in %ss%s, %d attempt(s), warnings: %s', tag, status, (now() - t0).toFixed(1),
+    cur.queued_at ? `, ${(now() - Number(cur.queued_at)).toFixed(1)}s after queueing` : '', res.attempts || 0,
+    (res.metrics.warnings || []).join(', ') || 'none');
+}
 
 export const estimateJob = {
   session: (sid) => sid,
@@ -149,38 +166,55 @@ export const estimateJob = {
 export const hdJob = {
   session: (sid) => sid,
   async run(rt, sid, variant) {
-    const sess = await rt.store.getSession(sid);
-    const fin = getPath(sess || {}, `finals.${variant}`) || {};
-    if (!['ready', 'preview'].includes(fin.status) || !fin.url_mediakey) {
-      await rt.emit(sid, 'server_error', { code: 'hd_not_ready', text: 'This design is not ready yet.', retryable: true });
-      return;
-    }
-    if (!fin.preview && fin.full_mediakey && await rt.media.stat(fin.full_mediakey)) {
-      // Finals are rendered at full resolution already: the download is that render, at once, with no second render
-      // (which took another minute and could drift from the design the user picked).
-      await rt.store.set(sid, { [`finals.${variant}.hd_mediakey`]: fin.full_mediakey });
-      await rt.emit(sid, 'hd_ready', { variant, url_mediakey: fin.full_mediakey });
-      return;
-    }
-    const [finalJpeg, origJpeg] = await Promise.all([rt.media.get(fin.url_mediakey), rt.media.get(photoKeys(sid, sess.photo.photo_id).orig)]);
-    if (!finalJpeg || !origJpeg) throw new Error('the design or the photo is missing from storage');
-    const maskPng = fin.alpha_key ? await rt.media.get(fin.alpha_key) : null;
-    let gen = null;
-    if (rt.bfl.enabled && !fin.preview) {
-      try {
-        const prep = await rt.vision.run('hdPrepare', { finalJpeg, origJpeg });
-        const prompt = 'Reproduce image 1 at higher resolution with crisp, realistic material detail. Change nothing: same layout, '
-          + 'colours, joints, glass, perspective and lighting. Image 2 is the original photo for the unchanged surroundings. No text or logos.';
-        gen = await rt.bfl.generate(env('BFL_FINAL_PATH'), prompt, [Buffer.from(prep.upJpeg), Buffer.from(prep.origJpeg2)], env('HD_RESOLUTION'), 'auto', 300, `hd ${sid.slice(0, 8)} ${variant}`);
-      } catch (e) { log.warn('hd render failed, using upscale: %s', errMessage(e)); gen = null; }
-    }
-    const res = await rt.vision.run('hdCompose', { finalJpeg, origJpeg, maskPng, gen });
-    const key = `s/${sid}/hd/${variant}-${fin.plan_hash || 'x'}.jpg`;
-    await rt.media.put(key, Buffer.from(res.jpeg));
-    await rt.store.set(sid, { [`finals.${variant}.hd_mediakey`]: key });
-    await rt.emit(sid, 'hd_ready', { variant, url_mediakey: key });
+    await rt.genlog.track({ kind: 'hd', sid, item: variant }, (g) => renderHd(rt, g, sid, variant));
   },
 };
+
+async function renderHd(rt, g, sid, variant) {
+  const sess = await rt.store.getSession(sid);
+  const fin = getPath(sess || {}, `finals.${variant}`) || {};
+  if (!['ready', 'preview'].includes(fin.status) || !fin.url_mediakey) {
+    await rt.emit(sid, 'server_error', { code: 'hd_not_ready', text: 'This design is not ready yet.', retryable: true });
+    return;
+  }
+  await g.start({
+    door: sess.door ?? null, label: `${VARIANT_LABEL[variant]} HD download`, style: variant, design: designSummary(fin.spec),
+    photo_id: (sess.photo || {}).photo_id ?? null, plan_hash: fin.plan_hash ?? null, resolution: env('HD_RESOLUTION'),
+  });
+  if (!fin.preview && fin.full_mediakey && await rt.media.stat(fin.full_mediakey)) {
+    // Finals are rendered at full resolution already: the download is that render, at once, with no second render
+    // (which took another minute and could drift from the design the user picked).
+    await rt.store.set(sid, { [`finals.${variant}.hd_mediakey`]: fin.full_mediakey });
+    await g.finish('ready', { media_key: fin.full_mediakey, provider: 'stored full-size render', attempts: 0 });
+    await rt.emit(sid, 'hd_ready', { variant, url_mediakey: fin.full_mediakey });
+    return;
+  }
+  const [finalJpeg, origJpeg] = await Promise.all([rt.media.get(fin.url_mediakey), rt.media.get(photoKeys(sid, sess.photo.photo_id).orig)]);
+  if (!finalJpeg || !origJpeg) throw new Error('the design or the photo is missing from storage');
+  const maskPng = fin.alpha_key ? await rt.media.get(fin.alpha_key) : null;
+  let gen = null;
+  if (rt.bfl.enabled && !fin.preview) {
+    const tGen = now();
+    try {
+      const prep = await rt.vision.run('hdPrepare', { finalJpeg, origJpeg });
+      const prompt = 'Reproduce image 1 at higher resolution with crisp, realistic material detail. Change nothing: same layout, '
+        + 'colours, joints, glass, perspective and lighting. Image 2 is the original photo for the unchanged surroundings. No text or logos.';
+      g.setPrompt(prompt);
+      gen = await rt.bfl.generate(env('BFL_FINAL_PATH'), prompt, [Buffer.from(prep.upJpeg), Buffer.from(prep.origJpeg2)], env('HD_RESOLUTION'), 'auto', 300, `hd ${sid.slice(0, 8)} ${variant}`);
+      g.call({ provider: 'bfl', model: env('BFL_FINAL_PATH'), seconds: now() - tGen });
+    } catch (e) {
+      log.warn('hd render failed, using upscale: %s', errMessage(e));
+      g.call({ provider: 'bfl', model: env('BFL_FINAL_PATH'), seconds: now() - tGen, outcome: 'error', note: errMessage(e) });
+      gen = null;
+    }
+  }
+  const res = await rt.vision.run('hdCompose', { finalJpeg, origJpeg, maskPng, gen });
+  const key = `s/${sid}/hd/${variant}-${fin.plan_hash || 'x'}.jpg`;
+  await rt.media.put(key, Buffer.from(res.jpeg));
+  await rt.store.set(sid, { [`finals.${variant}.hd_mediakey`]: key });
+  await g.finish('ready', { media_key: key, provider: gen ? undefined : 'upscale (no image model)' });
+  await rt.emit(sid, 'hd_ready', { variant, url_mediakey: key });
+}
 
 export const crmJob = {
   async run(rt, qid, payload) {

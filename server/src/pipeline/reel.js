@@ -5,6 +5,7 @@
 // not shown yet.
 import { env } from '../config.js';
 import { designContext, nicheFor, planReel, reelItems } from '../design.js';
+import { NOOP_GEN, designSummary } from '../genlog.js';
 import { log } from '../log.js';
 import { compileReelPhotoPrompt, compileReelPrompt } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
@@ -134,8 +135,9 @@ async function recode(raw) {
 
 /** An image model edits the uploaded photo directly: no masks or layout draft, so it needs no photo read. Returns a JPEG
  *  or null when every provider fails; the caller then falls back. */
-export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief) {
+export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN) {
   const prompt = compileReelPhotoPrompt(spec, cat, brief);
+  g.setPrompt(prompt);
   let photo = await loadRgb(origBytes, WORK_SIDE);
   if (Math.max(photo.h, photo.w) < REEL_MIN_SIDE) { // small uploads are enlarged first
     const k = REEL_MIN_SIDE / Math.max(photo.h, photo.w);
@@ -149,9 +151,11 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief) 
       try {
         const raw = await rt.bfl.generate(path, prompt, [ref], env('REEL_RESOLUTION'), 'auto', 300, `reel ${tag}`);
         const out = await recode(raw);
+        g.call({ provider: 'bfl', model: path, seconds: now() - t });
         log.info('reel %s: rendered on %s in %ss', tag, path, (now() - t).toFixed(1));
         return out;
       } catch (e) {
+        g.call({ provider: 'bfl', model: path, seconds: now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e) });
         log.warn('reel %s: render %s on %s after %ss: %s', tag, e instanceof RenderError ? 'failed' : 'error', path, (now() - t).toFixed(1), errMessage(e));
       }
     }
@@ -160,8 +164,12 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief) 
     const t = now();
     try {
       const raw = await rt.gemini.editImage(prompt, [ref]);
-      if (raw) { const out = await recode(raw); log.info('reel %s: rendered on Gemini in %ss', tag, (now() - t).toFixed(1)); return out; }
-    } catch (e) { log.warn('reel %s: render on Gemini failed after %ss: %s', tag, (now() - t).toFixed(1), errMessage(e)); }
+      if (raw) { const out = await recode(raw); g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t }); log.info('reel %s: rendered on Gemini in %ss', tag, (now() - t).toFixed(1)); return out; }
+      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t, outcome: 'gemini_empty' });
+    } catch (e) {
+      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t, outcome: 'provider_error', note: errMessage(e) });
+      log.warn('reel %s: render on Gemini failed after %ss: %s', tag, (now() - t).toFixed(1), errMessage(e));
+    }
   }
   return null;
 }
@@ -170,76 +178,102 @@ export const reelJob = {
   session: (sid) => sid,
   quiet: true, // a failed idea ends with reel_failed, not a server_error toast
   async run(rt, sid, rid, usePhoto, pid = null, quick = true) {
-    let sess = await rt.store.getSession(sid);
+    const sess = await rt.store.getSession(sid);
     const item = getPath(sess || {}, `reel.items.${rid}`);
     if (!item) return;
     if (pid && !photoCurrent(sess, pid)) return; // a newer photo replaced this one, or it was rejected
-    const brief = sess.brief || {};
-    const spec = item.spec;
-    const cat = await rt.catalogue();
-    const key = `s/${sid}/reel/${rid}` + (pid ? `-${pid}` : '') + '.jpg';
-    const tag = `${sid.slice(0, 8)} ${spec.variant || ''} ${rid.slice(-6)}`;
-    const t0 = now();
-    let preview = true;
-    let out = null;
-    if (pid && quick) {
-      const data = await rt.media.get(photoKeys(sid, pid).orig);
-      if (data) { out = await renderReelFromPhoto(rt, data, spec, cat, tag, brief); preview = out === null; }
-      if (out === null) {
-        // Every image model failed. Park the item; when the photo read finishes, maybeRenderReel renders it on the
-        // compositor path. Mark first, then look, so the read cannot slip between the two.
-        await rt.store.set(sid, { [`reel.items.${rid}.status`]: 'waiting', [`reel.items.${rid}.waiting_for`]: pid });
-        const s2 = await rt.store.getSession(sid);
-        if (photoCurrent(s2, pid) && (s2.photo || {}).status === 'ready' && await rt.store.claim(sid, `flags.reel_fallback.${pid}.${rid}`)) {
-          await reelJob.run(rt, sid, rid, true, pid, false);
-        }
-        return;
-      }
-    }
-    if (pid && !quick) sess = await rt.store.getSession(sid);
-    if (usePhoto && out === null) {
-      const inputs = await loadPhotoInputs(rt, sess, brief);
-      if (inputs) {
-        const lean = { scope: { mode: 'all' }, existing_windows: 'keep', makeover: 'replace' };
-        const paths = reelModelPaths();
-        const opts = { sess, inputs, brief: lean, spec, resolution: env('REEL_RESOLUTION'), maxAttempts: 1, strictChecks: false, tag: `reel ${tag}` };
-        let res = await renderOnPhoto(rt, { ...opts, path: paths[0] });
-        if (res.preview && rt.bfl.enabled && res.reasons.includes('bfl_rejected') && paths.length > 1) res = await renderOnPhoto(rt, { ...opts, path: paths[1] });
-        out = res.display; preview = res.preview;
-        if (preview) log.info('reel %s kept as preview after %d attempt(s): %s', rid, res.attempts || 0, res.reasons.join(', ') || 'no render');
-      }
-    }
-    if (out === null) {
-      const [, niche] = nicheFor(brief);
-      const floors = Math.trunc(Number((sess.photo || {}).floors) || niche.floors);
-      const prompt = compileReelPrompt(spec, cat, niche, floors, brief);
-      let raw = null;
-      if (rt.bfl.enabled) {
-        for (const path of reelModelPaths()) {
-          try { raw = await rt.bfl.generate(path, prompt, [], env('REEL_RESOLUTION'), '4:3'); break; } catch (e) { log.warn('reel text render failed on %s: %s', path, errMessage(e)); }
-        }
-      }
-      if (!raw && rt.gemini.enabled) raw = await rt.gemini.editImage(prompt, []);
-      if (raw) { out = await recode(raw); preview = false; }
-      else out = Buffer.from((await rt.vision.run('syntheticDraft', { floors, spec, cat })).display);
-    }
-    const now2 = await rt.store.getSession(sid);
-    if (pid && !photoCurrent(now2, pid)) return;
-    if (!(((now2 || {}).reel || {}).order || []).includes(rid)) { log.info('reel %s: the reel was re-planned while this image rendered; dropped', tag); return; }
-    log.info('reel %s: %s in %ss', tag, preview ? 'preview' : 'ready', (now() - t0).toFixed(1));
-    await rt.media.put(key, out);
-    await rt.store.set(sid, {
-      [`reel.items.${rid}.status`]: 'ready', [`reel.items.${rid}.url_mediakey`]: key,
-      [`reel.items.${rid}.preview`]: preview, [`reel.items.${rid}.photo_id`]: pid,
-    });
-    await rt.emit(sid, 'reel_ready', { reel_id: rid, url_mediakey: key, preview, photo_id: pid });
-    if (pid && ((await rt.store.getSession(sid)) || {}).photo?.status === 'rejected') {
-      // The read rejected the photo between the check above and the save: withdraw this image too.
-      await rt.store.set(sid, { [`reel.items.${rid}.status`]: 'queued', [`reel.items.${rid}.url_mediakey`]: '', [`reel.items.${rid}.photo_id`]: null });
-    }
+    // One record in the generation log (admin panel) per run. The fallback run further down is its own record.
+    await rt.genlog.track({ kind: 'reel', sid, item: rid }, (g) => renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item }));
   },
   async fail(rt, e, sid, rid) {
     await rt.store.set(sid, { [`reel.items.${rid}.status`]: 'failed' });
     await rt.emit(sid, 'reel_failed', { reel_id: rid });
   },
 };
+
+async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item }) {
+  const brief = sess.brief || {};
+  const spec = item.spec;
+  const cat = await rt.catalogue();
+  const key = `s/${sid}/reel/${rid}` + (pid ? `-${pid}` : '') + '.jpg';
+  const tag = `${sid.slice(0, 8)} ${spec.variant || ''} ${rid.slice(-6)}`;
+  const t0 = now();
+  await g.start({
+    door: sess.door ?? null, label: item.label || spec.label || 'Inspiration idea', style: item.style ?? spec.variant ?? null, design: designSummary(spec),
+    reel_id: rid, round: item.round ?? null, photo_id: pid, queued_at: item.planned_at ? Number(item.planned_at) : undefined,
+    resolution: env('REEL_RESOLUTION'), mode: pid && quick ? 'photo edit' : pid ? 'layout compositor' : 'text only',
+  });
+  let preview = true;
+  let out = null;
+  if (pid && quick) {
+    const data = await rt.media.get(photoKeys(sid, pid).orig);
+    if (data) { out = await renderReelFromPhoto(rt, data, spec, cat, tag, brief, g); preview = out === null; }
+    if (out === null) {
+      // Every image model failed. Park the item; when the photo read finishes, maybeRenderReel renders it on the
+      // compositor path. Mark first, then look, so the read cannot slip between the two.
+      await g.finish('failed', { note: 'every image model failed on the quick render; the idea is redrawn after the photo read' });
+      await rt.store.set(sid, { [`reel.items.${rid}.status`]: 'waiting', [`reel.items.${rid}.waiting_for`]: pid });
+      const s2 = await rt.store.getSession(sid);
+      if (photoCurrent(s2, pid) && (s2.photo || {}).status === 'ready' && await rt.store.claim(sid, `flags.reel_fallback.${pid}.${rid}`)) {
+        await reelJob.run(rt, sid, rid, true, pid, false);
+      }
+      return;
+    }
+  }
+  if (pid && !quick) sess = await rt.store.getSession(sid);
+  if (usePhoto && out === null) {
+    const inputs = await loadPhotoInputs(rt, sess, brief);
+    if (inputs) {
+      const lean = { scope: { mode: 'all' }, existing_windows: 'keep', makeover: 'replace' };
+      const paths = reelModelPaths();
+      const opts = { sess, inputs, brief: lean, spec, resolution: env('REEL_RESOLUTION'), maxAttempts: 1, strictChecks: false, tag: `reel ${tag}`, g };
+      let res = await renderOnPhoto(rt, { ...opts, path: paths[0] });
+      if (res.preview && rt.bfl.enabled && res.reasons.includes('bfl_rejected') && paths.length > 1) res = await renderOnPhoto(rt, { ...opts, path: paths[1] });
+      out = res.display; preview = res.preview;
+      if (preview) log.info('reel %s kept as preview after %d attempt(s): %s', rid, res.attempts || 0, res.reasons.join(', ') || 'no render');
+    }
+  }
+  if (out === null) {
+    const [, niche] = nicheFor(brief);
+    const floors = Math.trunc(Number((sess.photo || {}).floors) || niche.floors);
+    const prompt = compileReelPrompt(spec, cat, niche, floors, brief);
+    g.setPrompt(prompt);
+    let raw = null;
+    if (rt.bfl.enabled) {
+      for (const path of reelModelPaths()) {
+        const t = now();
+        try { raw = await rt.bfl.generate(path, prompt, [], env('REEL_RESOLUTION'), '4:3'); g.call({ provider: 'bfl', model: path, seconds: now() - t }); break; } catch (e) {
+          g.call({ provider: 'bfl', model: path, seconds: now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e) });
+          log.warn('reel text render failed on %s: %s', path, errMessage(e));
+        }
+      }
+    }
+    if (!raw && rt.gemini.enabled) {
+      const t = now();
+      raw = await rt.gemini.editImage(prompt, []);
+      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t, outcome: raw ? 'ok' : 'gemini_empty' });
+    }
+    if (raw) { out = await recode(raw); preview = false; }
+    else out = Buffer.from((await rt.vision.run('syntheticDraft', { floors, spec, cat })).display);
+  }
+  const now2 = await rt.store.getSession(sid);
+  if (pid && !photoCurrent(now2, pid)) { await g.drop('the photo was replaced while this idea rendered'); return; }
+  if (!(((now2 || {}).reel || {}).order || []).includes(rid)) {
+    log.info('reel %s: the reel was re-planned while this image rendered; dropped', tag);
+    await g.drop('the ideas were re-planned while this one rendered');
+    return;
+  }
+  log.info('reel %s: %s in %ss', tag, preview ? 'preview' : 'ready', (now() - t0).toFixed(1));
+  await rt.media.put(key, out);
+  await rt.store.set(sid, {
+    [`reel.items.${rid}.status`]: 'ready', [`reel.items.${rid}.url_mediakey`]: key,
+    [`reel.items.${rid}.preview`]: preview, [`reel.items.${rid}.photo_id`]: pid,
+  });
+  // Logged BEFORE the page is told, so the first delivery and the first download find their record.
+  await g.finish(preview ? 'preview' : 'ready', { media_key: key, preview, provider: preview ? 'layout draft' : undefined });
+  await rt.emit(sid, 'reel_ready', { reel_id: rid, url_mediakey: key, preview, photo_id: pid });
+  if (pid && ((await rt.store.getSession(sid)) || {}).photo?.status === 'rejected') {
+    // The read rejected the photo between the check above and the save: withdraw this image too.
+    await rt.store.set(sid, { [`reel.items.${rid}.status`]: 'queued', [`reel.items.${rid}.url_mediakey`]: '', [`reel.items.${rid}.photo_id`]: null });
+  }
+}

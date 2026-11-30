@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Store } from './base.js';
+import { Store, genMatches } from './base.js';
 import { getPath, newId, now, setPath } from '../util.js';
 
 const clone = (x) => (x === undefined ? undefined : structuredClone(x));
@@ -14,12 +14,13 @@ export class MemoryStore extends Store {
     this.events = new Map();
     this.briefs = new Map();
     this.quotes = [];
+    this.generations = [];
     this.catalogue = null;
   }
 
-  async createSession(door) {
+  async createSession(door, client = null) {
     const sid = crypto.randomUUID().replace(/-/g, '');
-    const doc = { _id: sid, door, created: now(), seq: 0, brief_version: 0, client_rev: 0 };
+    const doc = { _id: sid, door, created: now(), seq: 0, brief_version: 0, client_rev: 0, ...(client ? { client } : {}) };
     this.sessions.set(sid, doc);
     this.events.set(sid, []);
     this.briefs.set(sid, []);
@@ -82,6 +83,57 @@ export class MemoryStore extends Store {
 
   async listQuotes(limit = 100) {
     return this.quotes.slice(-limit).reverse().map(clone);
+  }
+
+  // ---- generation log
+  async addGeneration(doc) { this.generations.push(clone(doc)); }
+
+  async updateGeneration(id, set) {
+    const g = this.generations.find((x) => x._id === id);
+    if (g) Object.assign(g, clone(set));
+  }
+
+  async getGeneration(id) {
+    const g = this.generations.find((x) => x._id === id);
+    return g ? clone(g) : null;
+  }
+
+  async markGeneration(key, field, ts) {
+    for (let i = this.generations.length - 1; i >= 0; i--) {
+      const g = this.generations[i];
+      if (g.media_key === key && g[field] == null) { g[field] = ts; return true; }
+    }
+    return false;
+  }
+
+  async listGenerations(f = {}) {
+    const rows = this.generations.filter((g) => genMatches(g, f)).sort((a, b) => b.started_at - a.started_at).slice(0, f.limit || 100);
+    return rows.map((g) => {
+      if (Array.isArray(f.fields)) return clone(Object.fromEntries(['_id', ...f.fields].filter((k) => k in g).map((k) => [k, g[k]])));
+      const c = clone(g); if (f.slim) delete c.prompt; return c;
+    });
+  }
+
+  async interruptGenerations(before, ts) {
+    let n = 0;
+    for (const g of this.generations) {
+      if (g.status === 'running' && g.started_at < before) { Object.assign(g, { status: 'interrupted', finished_at: ts, note: 'the server restarted while this was running' }); n++; }
+    }
+    return n;
+  }
+
+  async listSessions({ before = null, limit = 50 } = {}) {
+    return [...this.sessions.values()].filter((d) => before == null || d.created < before)
+      .sort((a, b) => b.created - a.created).slice(0, limit)
+      .map((d) => clone({ _id: d._id, door: d.door, created: d.created, client: d.client, photo: d.photo && { status: d.photo.status, w: d.photo.w, h: d.photo.h, floors: d.photo.floors },
+        reel: d.reel && { order: d.reel.order }, finals: d.finals && Object.fromEntries(Object.entries(d.finals).map(([k, f]) => [k, { status: f.status }])) }));
+  }
+
+  async countSessions(since) { return [...this.sessions.values()].filter((d) => d.created >= since).length; }
+
+  async quotesForSessions(sids) {
+    const want = new Set(sids);
+    return this.quotes.filter((q) => want.has(q.sid)).map(clone);
   }
 
   async getCatalogue() { return clone(this.catalogue); }

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Terucon Facade Studio · Admin</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+<noscript><p class="noscript">The admin panel needs JavaScript.</p></noscript>
+
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="login-card" autocomplete="off">
+    <h1>Facade Studio admin</h1>
+    <p class="muted">Enter the server's <code>ADMIN_TOKEN</code>. It stays in this tab only and is sent to this server, nowhere else.</p>
+    <label for="token">Admin token</label>
+    <input id="token" type="password" spellcheck="false" autocapitalize="off" autocomplete="off" required>
+    <p id="loginError" class="error" role="alert" hidden></p>
+    <button class="btn primary" type="submit">Open the panel</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="bar">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><strong>Facade Studio</strong><span class="muted">Admin</span></div>
+    <div class="bar-right">
+      <span id="storeBadge" class="badge" title=""></span>
+      <label class="switch"><input id="auto" type="checkbox" checked><span>Live</span></label>
+      <button id="reload" class="btn ghost" type="button">Refresh</button>
+      <button id="logout" class="btn ghost" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <main class="page">
+    <section aria-labelledby="ovh">
+      <div class="row between">
+        <h2 id="ovh">Overview</h2>
+        <div class="seg" role="group" aria-label="Time window" id="windowSeg">
+          <button type="button" data-h="1">1 h</button>
+          <button type="button" data-h="24" class="on">24 h</button>
+          <button type="button" data-h="168">7 d</button>
+          <button type="button" data-h="720">30 d</button>
+        </div>
+      </div>
+      <div id="cards" class="cards" aria-live="polite"></div>
+    </section>
+
+    <section>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-gen" aria-controls="pane-gen" aria-selected="true">Generations</button>
+        <button role="tab" id="tab-users" aria-controls="pane-users" aria-selected="false">Visitors</button>
+      </div>
+
+      <div id="pane-gen" role="tabpanel" aria-labelledby="tab-gen">
+        <form id="filters" class="filters">
+          <label>Type
+            <select id="fKind"><option value="">All</option><option value="reel">Ideas (first look)</option><option value="final">Final designs</option><option value="hd">HD downloads</option></select>
+          </label>
+          <label>Result
+            <select id="fStatus"><option value="">All</option><option value="ready">Ready</option><option value="preview">Draft (no AI image)</option><option value="failed">Failed</option><option value="running">Running</option><option value="dropped">Superseded</option><option value="interrupted">Interrupted</option></select>
+          </label>
+          <label>Did they see it?
+            <select id="fView"><option value="">Any</option><option value="seen">Seen</option><option value="seen_live">Seen live</option><option value="seen_later">Seen after coming back</option><option value="unseen">Not seen (any reason)</option><option value="left">Left, never saw it</option><option value="delivered">Page open, image not opened</option></select>
+          </label>
+          <label>Visitor
+            <input id="fSid" type="search" placeholder="Visitor id or name" spellcheck="false">
+          </label>
+          <button id="csv" class="btn ghost" type="button">Export CSV</button>
+        </form>
+        <div class="table-wrap">
+          <table id="genTable">
+            <thead><tr>
+              <th scope="col">When</th><th scope="col">Visitor</th><th scope="col">Generation</th><th scope="col">Model</th>
+              <th scope="col" class="num">Time taken</th><th scope="col">Result</th><th scope="col">Did they see it?</th>
+            </tr></thead>
+            <tbody id="genBody"></tbody>
+          </table>
+        </div>
+        <div id="genState" class="state" aria-live="polite"></div>
+        <div class="center"><button id="genMore" class="btn" type="button" hidden>Load older</button></div>
+      </div>
+
+      <div id="pane-users" role="tabpanel" aria-labelledby="tab-users" hidden>
+        <p class="muted small">Every visit that started a session (kept for the session lifetime, 30 days by default). A visitor has no account: a session is one browser, and a quotation request adds their name and phone.</p>
+        <div class="table-wrap">
+          <table id="userTable">
+            <thead><tr>
+              <th scope="col">Visitor</th><th scope="col">Started</th><th scope="col">Device</th><th scope="col" class="num">Generations</th>
+              <th scope="col" class="num">Seen</th><th scope="col" class="num">Render time</th><th scope="col">Last activity</th>
+            </tr></thead>
+            <tbody id="userBody"></tbody>
+          </table>
+        </div>
+        <div id="userState" class="state" aria-live="polite"></div>
+        <div class="center"><button id="userMore" class="btn" type="button" hidden>Load older</button></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="scrim" class="scrim" hidden></div>
+<aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1" hidden>
+  <header class="drawer-head">
+    <button id="drawerBack" class="btn ghost" type="button" hidden>← Back</button>
+    <h2 id="drawerTitle"></h2>
+    <button id="drawerClose" class="btn ghost" type="button" aria-label="Close">✕</button>
+  </header>
+  <div id="drawerBody" class="drawer-body"></div>
+</aside>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/admin/assets/admin.js" type="module"></script>
+</body>
+</html>
