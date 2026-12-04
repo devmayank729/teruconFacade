@@ -60,4 +60,8 @@ Only `providers/bfl.js` (the counters) and one line in `app.js` that shows them 
 
 ### D0.6 Production genlog report is read-only
 
-`MongoStore.init()` builds indexes and can run `collMod` on the TTL indexes, which are writes. `scripts/genlog-report.mjs` never calls `init()`; it only calls `listGenerations()`. The user runs it, or names an env file and says it is OK for the assistant to run it. A connection string is never pasted into chat.
+`MongoStore.init()` builds indexes and can run `collMod` on the TTL indexes, which are writes. `scripts/genlog-report.mjs` never calls `init()`; it only calls `listGenerations()`, which in `store/mongo.js` is a plain `find().sort().limit().toArray()` and does not touch the index path (only `init()` calls `ensureIndexes()`). `test/genlog-report.test.js` runs the real `MongoStore` through the script against a recording client and fails on any call other than `find`, `sort`, `limit`, `toArray` and `close`. The user runs it, or names an env file and says it is OK for the assistant to run it. A connection string is never pasted into chat.
+
+### D0.7 Sensitivity setting for BFL render times
+
+`loadtest.mjs --bfl-latency-scale 2.5` multiplies the fake BFL render times (idea 30 +/- 10 s, final 62 +/- 20 s, Klein 10 +/- 2.5 s). `docs/architecture.md` (section 5) puts real renders at 30-100 s, so this setting is probably nearer production than the defaults. Today's code only fails at 10 sessions in this setting (see `baseline.md`). Whether the Phase 1 gate must pass at this setting too is the user's decision.

@@ -89,8 +89,8 @@ export async function readRows(store, { since = null, until = null, maxRows = 20
   return rows;
 }
 
-/** A store for reading only. Never init()s it (see the note at the top). */
-export function openStore({ uri, db, StoreClass = MongoStore }) { return new StoreClass(uri, db); }
+/** A store for reading only. Never init()s it (see the note at the top). `client` lets a test pass a recording MongoClient. */
+export function openStore({ uri, db, StoreClass = MongoStore, client = null }) { return new StoreClass(uri, db, client); }
 
 /** Records from a JSON export (an array, or one JSON object per line), filtered to the time range. */
 export function rowsFromJson(text, { since = null, until = null } = {}) {

@@ -36,6 +36,7 @@ Times are seconds. "First idea" and "four ideas" count from the upload. "Four fi
 | 5 | 5/5 | 10.2 / 10.2 | 14.7 / 16.2 | 35.5 / 51.3 | 66.4 / 85.8 | 103 | 41.7% | 2.8 / 24.1 | 0 | 0 | 0 |
 | 10 | 10/10 | 14.3 / 22.9 | 16.2 / 26.8 | 61.5 / 72.3 | 99.6 / 112.7 | 360 | 66.7% | 10.5 / 52.8 | 0 | 0 | 0 |
 | 20 | 20/20 | 20.3 / 31.9 | 33.6 / 97.6 | 111.7 / 131.9 | 159.3 / 175.4 | 962 | 75.1% | 16.9 / 87.2 | 4 | 2 | 2 |
+| 1, BFL render times x2.5 | 1/1 | 20.8 / 20.8 | 40.3 / 40.3 | 66.9 / 66.9 | 98.0 / 98.0 | 12 | 0.0% | 0 / 0 | 0 | 0 | 0 |
 | 10, BFL render times x2.5 | 10/10 | 29.7 / 60.4 | 40.3 / 156.5 | 160.3 / 215.8 | 200.4 / 251.2 | 689 | 82.6% | 21.5 / 88.8 | 16 | 11 | 5 |
 
 "429 share" = BFL answers of 429 divided by submissions, from the fake's own count; the app's counters agree in every run. "Gave up" = calls that ended as `bfl_busy` after the 90 s busy budget. "Ideas on Klein" = ideas delivered by `/v1/flux-3-image-klein` because the full model gave up, so they look different from the others.
@@ -45,7 +46,7 @@ Times are seconds. "First idea" and "four ideas" count from the upload. "Four fi
 1. **The rate-limit storm is reproduced.** With 5 sessions 42% of submissions are answered 429; with 10 sessions 67% (target after Phase 1: at most 1%). Each 429 is a wasted round trip and a sleep of about 1.3 s or more, so a task waits on average 10.5 s (up to 53 s) just to be accepted.
 2. **At 10 sessions nothing fails yet in the lab; it only waits.** Everything finishes, with 0 `bfl_busy`. Compared with one user, the first idea is 5.6 s slower at p50 and 14 s slower at p90, the four finals take 26 s longer at p50, and the whole session takes about 33 s longer.
 3. **Failures start at 20 sessions**, or at 10 sessions when BFL renders are slower (last row: 16 calls gave up, 11 of 80 ideas came out on Klein, 5 finals needed a retry). The plan says real renders hold a slot for 30-100 s (`docs/architecture.md`, section 5), so the slow-BFL row may be closer to production than the 12 s / 25 s row. Production genlog data would settle it.
-4. **So the Phase 1 gate "0 `bfl_busy` at 10 sessions" is already met by today's code in the fast-BFL lab.** The gate numbers that today's code does not meet at 10 sessions are the 429 share (67% against 1%), the time to first idea, and fairness. Run the Phase 1 gate on both the standard and the x2.5 setting (`--bfl-latency-scale 2.5`).
+4. **So the Phase 1 gate "0 `bfl_busy` at 10 sessions" is already met by today's code in the fast-BFL lab, and so is the first-idea target.** Against the single-user time (8.7 s), the first idea at 10 sessions is 14.2 s slower at p90; the allowance in section 1 of the plan (one render time + 10 s, about 22 s here) is not exceeded. What today's code fails at 10 sessions is the 429 share (67% against 1%) and the waits (four finals +26 s at p50). In the x2.5 setting the single-user first idea is 20.8 s, and the 10-session p90 is 39.6 s slower (allowance about 40 s: at the edge), with 16 `bfl_busy` and 11 ideas on Klein. **Decision for you:** whether the Phase 1 gate is run at the standard setting only, or also at `--bfl-latency-scale 2.5` (recommended: it is the setting where today's code visibly fails, so passing it proves more).
 5. **The render queue saturates.** At 10 sessions the 64-slot render pool is full and 10 more jobs wait; at 20 sessions 61 wait, and the p90 queue wait before a job even starts is 47 s (ideas) and 45 s (finals). That is the first-in-first-out queue with no priorities that section 2 of the plan describes.
 
 ## 4. Counters on the app side
@@ -63,6 +64,6 @@ Times are seconds. "First idea" and "four ideas" count from the upload. "Four fi
 
 ## 6. After the Phase 0 changes
 
-`cd server && npm test`: **117 tests, 116 passed, 0 failed, 1 skipped** (the same MongoDB test), 209 s. The 15 new tests cover the counters (`bfl-stats.test.js`), the fakes (`fake-providers.test.js`) and the report (`genlog-report.test.js`).
+`cd server && npm test`: **117 tests, 116 passed, 0 failed, 1 skipped** (the same MongoDB test), about 210 s. The 15 new tests cover the counters (`bfl-stats.test.js`), the fakes (`fake-providers.test.js`) and the report (`genlog-report.test.js`).
 
 The only changes in `server/src/` are the BFL counters (`providers/bfl.js`, +66 lines) and the one line in `app.js` that shows them in `/health?deep=1`.

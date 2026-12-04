@@ -86,14 +86,36 @@ test('a JSON export (array or JSON lines) is filtered by time', () => {
   assert.equal(rowsFromJson(JSON.stringify(a))[0].started_at, 30, 'newest first');
 });
 
-test('read-only by construction: the store is never init()ed and the script never calls a write method', async () => {
-  let initCalled = false;
-  class Spy { constructor(uri, db) { this.uri = uri; this.db = db; } async init() { initCalled = true; } async ensureIndexes() { initCalled = true; } }
-  const st = openStore({ uri: 'mongodb://x', db: 'd', StoreClass: Spy });
-  assert.equal(st.uri, 'mongodb://x');
-  assert.equal(initCalled, false);
+/** A MongoClient stand-in that records every call made on the client, the db, each collection and each cursor. */
+function recordingClient(rows) {
+  const calls = [];
+  const cursor = (coll) => new Proxy({}, {
+    get: (_, m) => (m === 'then' ? undefined : (...a) => { calls.push(`${coll}.cursor.${String(m)}`); return m === 'toArray' ? Promise.resolve(rows) : cursor(coll); }),
+  });
+  const collection = (name) => new Proxy({}, {
+    get: (_, m) => (m === 'then' ? undefined : (...a) => { calls.push(`${name}.${String(m)}`); return m === 'find' ? cursor(name) : Promise.resolve(null); }),
+  });
+  const db = new Proxy({}, { get: (_, m) => (m === 'collection' ? (n) => { calls.push(`db.collection(${n})`); return collection(n); } : (...a) => { calls.push(`db.${String(m)}`); return Promise.resolve(null); }) });
+  const client = new Proxy({}, { get: (_, m) => (m === 'db' ? () => db : (...a) => { calls.push(`client.${String(m)}`); return Promise.resolve(null); }) });
+  return { client, calls };
+}
+
+test('read-only by construction: the real MongoStore, read through the script, only runs find / sort / limit / toArray and close', async () => {
+  const stored = [row({ started_at: 30 }), row({ started_at: 20 })];
+  const { client, calls } = recordingClient(stored);
+  const store = openStore({ uri: 'mongodb://example.invalid', db: 'd', client });
+  assert.equal(store.constructor.name, 'MongoStore');
+  assert.equal(store.indexed, null, 'no index work was started');
+  const rows = await readRows(store, { since: 10 });
+  await store.close();
+  assert.equal(rows.length, 2);
+  const allowed = new Set(['db.collection(sessions)', 'db.collection(events)', 'db.collection(briefs)', 'db.collection(quotes)', 'db.collection(meta)', 'db.collection(generations)',
+    'generations.find', 'generations.cursor.sort', 'generations.cursor.limit', 'generations.cursor.toArray', 'client.close']);
+  const outside = calls.filter((c) => !allowed.has(c));
+  assert.deepEqual(outside, [], `calls outside the read-only set: ${outside.join(', ')}`);
+  assert.ok(calls.includes('generations.find') && calls.includes('generations.cursor.toArray'));
+  assert.equal(store.indexed, null);
+  // And the report script itself has no path that calls init() / ensureIndexes() (the store is only ever opened with openStore).
   const src = fs.readFileSync(fileURLToPath(new URL('../scripts/genlog-report.mjs', import.meta.url)), 'utf8');
-  // strip comments, then look for anything that could write
-  const code = src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
-  assert.doesNotMatch(code, /\.init\(|ensureIndexes|ttlIndex|createIndex|collMod|addGeneration|updateGeneration|insert|\.set\(|delete/);
+  assert.doesNotMatch(src.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('/**') && !l.trim().startsWith('*')).join('\n'), /\.init\(|ensureIndexes/);
 });
