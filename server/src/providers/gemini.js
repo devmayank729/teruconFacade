@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import { env } from '../config.js';
+import { LaneBusy } from '../errors.js';
 import { log } from '../log.js';
 import { b64, clamp, errMessage, now, sleep } from '../util.js';
 import { SYSTEM_INFO } from '../catalogue.js';
@@ -134,11 +135,13 @@ export class Gemini {
 
   _url(model) { return this.vertex ? `${this.vbase}/${model}:generateContent` : `${this.base}/models/${model}:generateContent`; }
 
-  async _post(varName, parts, cfg, timeout = 90) {
+  /** `opts.busyMode === 'throw'` (the render broker's mode): a 429 / RESOURCE_EXHAUSTED throws LaneBusy at once, so the broker
+   *  puts the call back in line, instead of this client sleeping and retrying on its own. Other errors keep the short retries. */
+  async _post(varName, parts, cfg, timeout = 90, opts = {}) {
     const body = { contents: [{ role: 'user', parts }], generationConfig: cfg };
     const tried = [];
     for (const model of this._models(varName)) {
-      const res = await this._postOne(model, body, timeout);
+      const res = await this._postOne(model, body, timeout, opts.busyMode === 'throw');
       if (res === 'missing') { tried.push(model); continue; }
       if (res !== null) resolved.set(`${this.vertex}:${varName}`, model);
       return res;
@@ -147,7 +150,7 @@ export class Gemini {
     return null;
   }
 
-  async _postOne(model, body, timeout) {
+  async _postOne(model, body, timeout, throwOnBusy = false) {
     let last = null, refreshed = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       let headers;
@@ -167,6 +170,7 @@ export class Gemini {
           log.info('gemini model %s not available here (HTTP %s); trying the next one', model, r.status);
           return 'missing';
         }
+        if (r.status === 429 && throwOnBusy) throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);
         if ([429, 500, 502, 503, 504].includes(r.status)) {
           last = `HTTP ${r.status}`;
           await sleep(1500 * (attempt + 1));
@@ -178,6 +182,7 @@ export class Gemini {
         }
         return await r.json();
       } catch (e) {
+        if (e instanceof LaneBusy) throw e;
         last = errMessage(e);
         await sleep(1000 * (attempt + 1));
       }
@@ -192,10 +197,10 @@ export class Gemini {
     return { inlineData: { mimeType: mime, data: b64(buf) } };
   }
 
-  async askJson(prompt, images, schema, timeout = 60) {
+  async askJson(prompt, images, schema, timeout = 60, opts = {}) {
     if (!this.enabled) return null;
     const parts = [...images.map(Gemini.part), { text: prompt }];
-    const res = await this._post('GEMINI_TEXT_MODEL', parts, { responseMimeType: 'application/json', responseSchema: schema, temperature: 0 }, timeout);
+    const res = await this._post('GEMINI_TEXT_MODEL', parts, { responseMimeType: 'application/json', responseSchema: schema, temperature: 0 }, timeout, opts);
     try {
       const text = res.candidates[0].content.parts.map((p) => p.text || '').join('');
       const out = JSON.parse(text);
@@ -204,10 +209,10 @@ export class Gemini {
   }
 
   /** Nano Banana fallback renderer. Returns image bytes or null. */
-  async editImage(prompt, images, timeout = 150) {
+  async editImage(prompt, images, timeout = 150, opts = {}) {
     if (!this.enabled) return null;
     const parts = [...images.map(Gemini.part), { text: prompt }];
-    const res = await this._post('GEMINI_IMAGE_MODEL', parts, { responseModalities: ['TEXT', 'IMAGE'] }, timeout);
+    const res = await this._post('GEMINI_IMAGE_MODEL', parts, { responseModalities: ['TEXT', 'IMAGE'] }, timeout, opts);
     try {
       for (const p of res.candidates[0].content.parts) {
         const d = p.inlineData || p.inline_data;
@@ -228,7 +233,7 @@ export class Gemini {
    *  against the slab lines in the photo. The counting rule: every storey with a slab above it counts, finished or
    *  not; a stilt level is the ground floor; rebar, scaffolding, a stair room, tanks, parapets, a plinth and a basement
    *  never count. */
-  async sceneFacts(img) {
+  async sceneFacts(img, opts = {}) {
     const box = { type: 'ARRAY', items: { type: 'INTEGER' } };
     const schema = {
       type: 'OBJECT', properties: {
@@ -268,7 +273,7 @@ export class Gemini {
       + 'issues: problems that would hurt a redesign, each with a one-sentence text for the user. '
       + 'Use an empty list when there are none.';
     const t0 = now();
-    let out = await this.askJson(prompt, [img], schema);
+    let out = await this.askJson(prompt, [img], schema, 60, opts);
     if (!out && this.enabled && now() - t0 < 20) {
       // A fast failure (a model refusing the storey schema, an unparsable answer), not a timeout: ask the old flat
       // question once, so the early "not a building front" check and a floor count are never lost to the new schema.
@@ -280,7 +285,7 @@ export class Gemini {
         },
         required: ['is_building_exterior', 'floors', 'floors_confidence', 'issues'],
       };
-      out = await this.askJson(prompt.replace(/storeys: [\s\S]*?floors: the number of counted storeys/, 'floors: the number of storeys of the main building by these rules: every storey with a slab above it counts, finished or not; an open stilt level is the ground floor; rebar, scaffolding, a stair room, water tanks, parapets, a plinth and a basement do not count'), [img], flat);
+      out = await this.askJson(prompt.replace(/storeys: [\s\S]*?floors: the number of counted storeys/, 'floors: the number of storeys of the main building by these rules: every storey with a slab above it counts, finished or not; an open stilt level is the ground floor; rebar, scaffolding, a stair room, water tanks, parapets, a plinth and a basement do not count'), [img], flat, 60, opts);
     }
     return Gemini.cleanSceneFacts(out || {});
   }
@@ -314,7 +319,7 @@ export class Gemini {
     return out;
   }
 
-  async readReference(img) {
+  async readReference(img, opts = {}) {
     const schema = {
       type: 'OBJECT', properties: {
         palette: { type: 'ARRAY', items: { type: 'STRING' } },
@@ -332,14 +337,14 @@ export class Gemini {
       + '(acp = aluminium composite panels, hpl = high pressure laminate, pustone = PU stone panels, '
       + 'grc = glass reinforced concrete). sub: for glass one of curtain, semi-structural, structural, spider; '
       + 'otherwise a short note. pattern: dominant line direction.';
-    return this.askJson(prompt, [img], schema);
+    return this.askJson(prompt, [img], schema, 60, opts);
   }
 
   /** true when the edited picture shows readable lettering the original did not have; null when the check failed. */
-  async newLettering(photo, finalImg) {
+  async newLettering(photo, finalImg, opts = {}) {
     const schema = { type: 'OBJECT', properties: { new_text: { type: 'BOOLEAN' } }, required: ['new_text'] };
     const out = await this.askJson('Image 1 is the original photo and image 2 is an edited version. Does image 2 contain '
-      + 'readable letters, words, numbers, logos or signage that are not present in image 1?', [photo, finalImg], schema);
+      + 'readable letters, words, numbers, logos or signage that are not present in image 1?', [photo, finalImg], schema, 60, opts);
     return out ? !!out.new_text : null;
   }
 }

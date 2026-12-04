@@ -1,15 +1,10 @@
 // Black Forest Labs FLUX client (the photoreal renders).
 import { env } from '../config.js';
+import { LaneBusy, RenderError } from '../errors.js';
 import { log } from '../log.js';
 import { b64, errMessage, now, sleep } from '../util.js';
 
-export class RenderError extends Error {
-  constructor(code, text = '') {
-    super(`${code}: ${text}`);
-    this.code = code;
-    this.text = text;
-  }
-}
+export { RenderError };
 
 const MAX_RESULT_BYTES = 80 * 1024 * 1024;
 const CONNECT_ERRORS = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
@@ -37,6 +32,8 @@ class BFLStats {
     this.since = now();
     this.submissions = 0; this.accepted = 0; this.ok = 0;
     this.http429 = 0; this.http5xx = 0; this.http4xx = 0; this.net_errors = 0; this.busy_giveups = 0;
+    this.busy_handed_back = 0;       // 429s passed to the broker (busyMode "throw") instead of being waited out here
+    this.reported_n = 0; this.reported_cost = 0; // the `cost` BFL returned on submit, when it does
     this.failed = {};
     this.by_path = {};
     this.t = { accepted: new Timing(), queued: new Timing(), render: new Timing(), unsplit: new Timing(), download: new Timing() };
@@ -48,6 +45,7 @@ class BFLStats {
     return {
       since: this.since, submissions: this.submissions, accepted: this.accepted, ok: this.ok,
       http429: this.http429, http5xx: this.http5xx, http4xx: this.http4xx, net_errors: this.net_errors, busy_giveups: this.busy_giveups,
+      busy_handed_back: this.busy_handed_back, reported_cost: { n: this.reported_n, sum: r2(this.reported_cost) },
       rate_429: this.submissions ? r2(this.http429 / this.submissions) : null,
       failed: { ...this.failed }, by_path: JSON.parse(JSON.stringify(this.by_path)),
       accepted_s: this.t.accepted.toJSON(), queued_s: this.t.queued.toJSON(), render_s: this.t.render.toJSON(),
@@ -88,14 +86,20 @@ export class BFL {
 
   /** resolution "match_input" keeps the first reference's exact size (an edit that keeps the photo's geometry).
    *  Every call logs where its time went: how long BFL took to accept it (and the busy answers first), the wait in BFL's
-   *  queue, the render itself and the download, so slow runs can be traced from the log. Returns a Buffer. */
-  async generate(path, prompt, refs, resolution, aspect = 'auto', timeout = 300, tag = '') {
+   *  queue, the render itself and the download, so slow runs can be traced from the log. Returns a Buffer.
+   *
+   *  `opts.busyMode`: by default a 429 (or 5xx) is waited out here, with back-off, for up to BFL_BUSY_WAIT_S, then the call
+   *  fails with `bfl_busy`. With 'throw' (the render broker's mode) a 429 throws LaneBusy at once so the broker can put the
+   *  job back in line; 5xx and connection errors are still retried here, and when those run out the call fails with
+   *  `bfl_unavailable` (not `bfl_busy`: the account was not the problem). */
+  async generate(path, prompt, refs, resolution, aspect = 'auto', timeout = 300, tag = '', opts = {}) {
     try {
-      const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag);
+      const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag, opts.busyMode === 'throw');
       this.stats.ok++;
       this.stats.path(path).ok++;
       return buf;
     } catch (e) {
+      if (e instanceof LaneBusy) { this.stats.busy_handed_back++; throw e; } // not a failure: the broker retries it
       const code = e instanceof RenderError ? e.code : 'provider_error';
       this.stats.failed[code] = (this.stats.failed[code] || 0) + 1;
       if (code === 'bfl_busy') this.stats.busy_giveups++;
@@ -103,7 +107,7 @@ export class BFL {
     }
   }
 
-  async #generate(path, prompt, refs, resolution, aspect, timeout, tag) {
+  async #generate(path, prompt, refs, resolution, aspect, timeout, tag, throwOnBusy) {
     const bs = this.stats, ps = bs.path(path);
     const t0 = now();
     const body = {
@@ -133,6 +137,10 @@ export class BFL {
         throw new RenderError('bfl_unreachable', errMessage(e));
       }
       if (r.status === 429) { bs.http429++; ps.http429++; } else if (r.status >= 500) bs.http5xx++; else if (r.status >= 400) bs.http4xx++;
+      if (r.status === 429 && throwOnBusy) {
+        await r.arrayBuffer().catch(() => {});
+        throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);
+      }
       if (r.status === 429 || r.status >= 500) {
         busy++;
         const hint = Number(r.headers.get('retry-after')) || 0;
@@ -167,9 +175,12 @@ export class BFL {
     }
     if (!job) {
       log.warn('BFL %s: not accepted after %d busy answers and %ds%s', path, busy, Math.round(now() - t0), suffix);
+      if (throwOnBusy) throw new RenderError('bfl_unavailable', 'BFL kept answering with server errors'); // 429s never get here in this mode
       throw new RenderError('bfl_busy', 'BFL did not accept the request');
     }
     const tAcc = now();
+    const reported = Number(job.cost);
+    if (Number.isFinite(reported)) { bs.reported_n++; bs.reported_cost += reported; }
     bs.accepted++;
     bs.t.accepted.add(tAcc - t0);
     const poll = job.polling_url || `${this.base}/v1/get_result?id=${job.id}`;
@@ -198,8 +209,9 @@ export class BFL {
         bs.t.download.add(now() - tReady);
         if (tWork !== null) { bs.t.queued.add(tWork - tAcc); bs.t.render.add(tReady - tWork); } else bs.t.unsplit.add(tReady - tAcc);
         const queued = tWork !== null && tWork > tAcc + 0.6 ? `, queued at BFL ${(tWork - tAcc).toFixed(1)}s` : '';
-        log.info('BFL %s%s: accepted in %ss (%d busy), ready %ss later%s, download %ss; %ss in all', path, suffix,
-          (tAcc - t0).toFixed(1), busy, (tReady - tAcc).toFixed(1), queued, (now() - tReady).toFixed(1), (now() - t0).toFixed(1));
+        log.info('BFL %s%s: accepted in %ss (%d busy), ready %ss later%s, download %ss; %ss in all%s', path, suffix,
+          (tAcc - t0).toFixed(1), busy, (tReady - tAcc).toFixed(1), queued, (now() - tReady).toFixed(1), (now() - t0).toFixed(1),
+          Number.isFinite(reported) ? `; BFL reported cost ${reported}` : '');
         return buf;
       }
       if (['Error', 'Failed', 'Content Moderated', 'Request Moderated', 'Task not found'].includes(st)) {
