@@ -45,8 +45,10 @@ All four settings are off by default (`PROMPT_VERSION=v2`, `ALPHA_INWARD=0`, `RE
 
 ### To run the gate
 
-1. Put 10 or more photos in `bench/photos/` (gitignored): finished and under-construction buildings, straight-on and corner views, narrow shopfronts and full fronts, some with trees, poles or scaffolding in front.
-2. From `server/`: `node scripts/compare.mjs` shows what it will render and cost, without calling anything. `--yes` runs it (about $4.00 for 10 photos × 2 designs, cap $5; each rejected attempt adds about $0.10).
+1. Put 10 or more photos (jpg, png or webp) in `bench/photos/` (gitignored): finished and under-construction buildings, straight-on and corner views, narrow shopfronts and full fronts, some with trees, poles or scaffolding in front. A spare or two helps: the photo read may reject one.
+2. From `server/`: `node scripts/compare.mjs --max-usd 9` lists the photos and the cost without calling anything. Add `--yes` to run it, only on the user's "go". 10 photos: 40 design renders (about $4.00) and 40 idea renders (about $1.92); each rejected attempt adds one.
 3. `node scripts/compare.mjs --vote <run folder>` opens the voting page. A second voter adds `--voter designer`.
 
-Pass: B wins or ties on at least 16 of 20 pairs, no B image is ticked for invented floors or openings, and `npm test` is green.
+**Pass rule** (the user's, 2026-12-04): v3 wins or ties on at least 80% of voted pairs, judged separately for designs (16 or more voted) and for ideas (16 or more voted). The plan's other line still applies: no B image ticked for invented floors or openings. `npm test` green.
+
+**If it passes:** `PROMPT_VERSION=v3`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=1` and `REEL_CHECK=1` become the defaults in one commit, the result is recorded here, and `v3/perf-design` is merged into `main` (not pushed). **If it fails:** stop and show which pairs lost and why.

@@ -59,7 +59,7 @@ export async function renderOnPhoto(rt, o) {
   }
   const refs = [Buffer.from(prep.canvasJpeg), ...swatches];
   const remove = (Array.isArray(brief.remove) ? brief.remove : []).map((x) => String(x).toLowerCase());
-  const result = { preview: true, attempts: 0, metrics: {}, reasons: [] };
+  const result = { preview: true, attempts: 0, metrics: {}, reasons: [], scope: prep.scope };
   let rejected = false; // a reel idea whose first try the check turned down
   let providers = [];
   if (rt.bfl.enabled) providers.push(['bfl', 0], ['bfl', 1]);

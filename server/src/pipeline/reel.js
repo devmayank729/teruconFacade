@@ -172,9 +172,11 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
 /** An image model edits the uploaded photo directly: no masks or layout draft, so it needs no photo read. Returns a JPEG,
  *  null when every provider fails (the caller then falls back), STALE_REEL when the idea is no longer wanted, or
  *  REEL_REJECTED (REEL_CHECK only). A render that ran out of budget or patience (session_budget, lane_timeout) does not try
- *  another model: that would be the same lane, or a different look chosen only because we were busy. */
-export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null) {
-  const version = promptVersion();
+ *  another model: that would be the same lane, or a different look chosen only because we were busy.
+ *  The settings come from the environment unless given (the comparison script passes both sides explicitly); `onAttempt({ out,
+ *  ok, reason, check })` sees every checked draw. */
+export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null,
+  { version = promptVersion(), check = envOn('REEL_CHECK'), onAttempt = null } = {}) {
   const prompt = compileReelPhotoPrompt(spec, cat, brief, { version });
   g.setPrompt(prompt, version);
   let photo = await loadRgb(origBytes, WORK_SIDE);
@@ -228,15 +230,20 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
 
   // The image to show. With REEL_CHECK a draw the check turns down gets exactly one more, on the same model with the stricter
   // prompt; anything but a showable image from that try rejects the idea.
+  const checked = async (draw) => {
+    const hit = await checkIdea(rt, { g, ctx, tag, photo: ref, edited: draw.out, spec, cat });
+    onAttempt?.({ out: draw.out, ok: !hit, reason: hit?.reason ?? null, check: hit?.answer ?? null });
+    return hit;
+  };
   const accept = async (first, again) => {
-    if (!envOn('REEL_CHECK')) return first.out;
-    let hit = await checkIdea(rt, { g, ctx, tag, photo: ref, edited: first.out, spec, cat });
+    if (!check) return first.out;
+    let hit = await checked(first);
     if (!hit) return first.out;
     Object.assign(first.entry, { outcome: hit.reason, check: hit.answer });
     const second = await again(compileReelPhotoPrompt(spec, cat, brief, { version, attempt: 1 }));
     if (second === STALE_REEL) return STALE_REEL;
     if (!second.out) return REEL_REJECTED;
-    hit = await checkIdea(rt, { g, ctx, tag, photo: ref, edited: second.out, spec, cat });
+    hit = await checked(second);
     if (!hit) return second.out;
     Object.assign(second.entry, { outcome: hit.reason, check: hit.answer });
     return REEL_REJECTED;

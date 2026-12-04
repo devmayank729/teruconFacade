@@ -82,6 +82,7 @@ export async function startFakeProviders(opts = {}) {
   // true / false, or "true for the next N checks"
   const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
   const editPrompts = []; // the text of every edit check, for tests
+  const bflPrompts = []; // the prompt of every accepted BFL render
   const draw = ([mean, spread]) => Math.max(0.05, mean + (rand() * 2 - 1) * spread) * timeScale;
 
   const stats = {
@@ -124,6 +125,7 @@ export async function startFakeProviders(opts = {}) {
     const kind = classifyPrompt(b.prompt);
     tasks.set(id, { path, acceptedAt: t, pendingUntil: t + pend, readyAt: t + total, ref: (b.images || [])[0] || null, kind });
     stats.bfl.accepted++;
+    bflPrompts.push(b.prompt);
     bump(stats.bfl.byKind, kind);
     stats.bfl.peakActive = Math.max(stats.bfl.peakActive, active(t));
     sweep(t);
@@ -273,7 +275,7 @@ export async function startFakeProviders(opts = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
 
   return {
-    base, stats, timeScale, editPrompts,
+    base, stats, timeScale, editPrompts, bflPrompts,
     /** Settings that point the app at these fakes (apply with Object.assign(process.env, fake.env())). */
     env: () => ({
       BFL_API_KEY: 'bfl-fake-key', BFL_BASE: base, GEMINI_API_KEY: 'gem-fake-key', GEMINI_BASE: base,

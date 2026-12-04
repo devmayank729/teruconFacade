@@ -158,3 +158,11 @@ The stall rule was added after a real miss: on the first full pass the lid was c
 6. **Page:** besides the placeholder condition, the empty reel needed its own sentence; the existing one asks to add a photo.
 7. **The genlog `note()` method did not persist fields** noted after a record started (it had no callers). Fixed; `unchecked` relies on it.
 8. **Comparison script:** `--settings FILE` instead of `--env-file` (node takes that flag itself). The cap counts the price estimate of every render, retries and failures included. Gemini checks and photo reads are not counted.
+
+### D5.3 The user's answers, 2026-12-04, and how the comparison implements them
+
+1. Glazing: the voting page shows the list of intended changes above each pair (once, the same for both pictures). It is the text the check is given. The check is unchanged.
+2. Ideas are compared too: the first 2 of each photo's first round, drawn as the app draws a first idea (straight on the photo). They are planned from purpose and budget only, which is all production knows at upload. B = prompt v3 and the idea check.
+3. Cap $9 for this run (`--max-usd 9`; the default stays 5). Pass: 80% of voted pairs, designs and ideas apart, 16 or more voted each.
+
+**Not covered by the answers, chosen here and shown in the dry run so it can be changed before the run:** an idea the check turns down twice leaves B with nothing to show. That pair is not voted; it counts as a loss for B in the 80% (not toward the 16 voted) and is listed. An idea pair whose two sides came from different models (a fallback after an error) is drawn again once, then left out.
