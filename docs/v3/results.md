@@ -23,6 +23,10 @@ All times in seconds, p50 / p90. "Line" is the 1-session first idea at the same 
 
 429s per session: 0 in every session of every run (recorded per session in each JSON file). No lane time-out and no budget stop in any run.
 
+**The 429 lines passed without being tested.** The broker holds BFL to 22 calls and the fake only answers 429 above 24, so no gate run ever saw one. What happens on a 429 (requeue, lower the limit, no failed idea) is shown only by `test/broker-e2e.test.js` (fake limit 3, broker 6). This matters while BFL's real limit is unconfirmed.
+
+The ×1 reference was rerun at `1d9b15e`; the other five files were made at `ee7ae1f`. No `server/src` file changed between them. Tests: `npm test` 165 passed, 0 failed, 1 skipped (needs a real MongoDB), 166 in all.
+
 Files: `load-2026-12-04-p1-{std,slow}-{1,10,20}.json`. Re-judge with `node scripts/gate-phase1.mjs --date 2026-12-04` (from `server/`; exit code 1).
 
 ### Today's code against the broker, same lab
@@ -55,13 +59,15 @@ At 20 sessions ×2.5 there is no baseline run. With the broker everything finish
 
 Designs and "More ideas" take about twice as long, because everything but first ideas is held to 10 slots even when no new visitor is arriving.
 
-The R=12 file (`load-2026-12-04-p1r12-slow-20.json`) reports 10 of 20 sessions complete and wrong "more4" and "session" figures. That was a bug in the load test, not in the app: the server closes an event stream after 900 s and expects the browser to reconnect, and the harness did not. The server log shows all 240 renders finished (last one about 955 s after the first started). The "More ideas" times above are the server's own "ready in" seconds; for the 10 sessions the harness did record, they match to 0.1 s. First idea, four ideas and four designs were all recorded before 900 s. The harness now reconnects (checked by forcing a 4 s stream lifetime: 0 of 2 sessions complete before the fix, 2 of 2 after). R=12 was not rerun.
+The R=12 file (`load-2026-12-04-p1r12-slow-20.json`) reports 10 of 20 sessions complete and wrong "more4" and "session" figures. That was a bug in the load test, not in the app: the server closes an event stream after 900 s and expects the browser to reconnect, and the harness did not. The server log shows all 240 renders finished (last one about 955 s after the first started). The "More ideas" times above are the server's own "ready in" seconds; for the 10 sessions the harness did record, they match to 0.1 s. First idea, four ideas and four designs were all recorded before 900 s. The harness now reconnects (checked by forcing a 4 s stream lifetime: 0 of 2 sessions complete before the fix, 2 of 2 after). An event replayed after a reconnect is timed when it is read again, up to 3 s late; that only touches runs longer than 900 s. R=12 was not rerun.
 
 R=8, 10, 14 and 16 were not run for real; the simulation is in `decisions.md` D1.3.
 
 ### Proposed instead (simulated only, **not built**): hold the reserve only while new visitors are arriving
 
-Hold R slots for N seconds after the latest new session's first idea, then release them. Virtual-clock simulation of 20 sessions ×2.5, round-1 ideas only, 30 seeds per row; reproduce with `LOG_LEVEL=ERROR node docs/v3/sim-window-reserve.mjs`.
+Hold R slots for N seconds after the latest new session's first idea, then release them. The proposal is **R=16 for 5 s**. Both tables are a virtual-clock simulation on the real broker at BFL ×2.5; reproduce with `LOG_LEVEL=ERROR node docs/v3/sim-window-reserve.mjs`.
+
+The burst (20 sessions, round-1 ideas only, 30 seeds):
 
 | Variant | Arrive over 5 s: first-idea p90 (draws over 60.8) | Median idea of round 1 | Arrive over 20 s: p90 (draws over) |
 |---|---|---|---|
@@ -69,9 +75,30 @@ Hold R slots for N seconds after the latest new session's first idea, then relea
 | Static R=12 | 54.2 (1 / 30) | 99.8 | 43.5 (0) |
 | Static R=16 | 44.9 (0 / 30) | 140.0 | 38.9 (0) |
 | R=14 for 10 s | 52.7 (0 / 30) | 67.3 | 40.9 (0) |
-| R=16 for 10 s | 44.9 (0 / 30) | 67.8 | 38.9 (0) |
+| **R=16 for 5 s** | **44.9 (0 / 30)** | **67.8** | 38.9 (0) |
 
-Two things follow. The miss comes from the burst: with the same 20 sessions spread over 20 s, no reserve is needed. And a short window gives the first-idea benefit of a static reserve at almost no cost to the other ideas. The simulation leaves out designs, "More ideas" and app overhead; the real runs came out about 4 to 6 s above it at 20 sessions, so it needs a real gate run before it is believed.
+Steady visitors (40 sessions with designs and "More ideas", 10 seeds; times in seconds). One visitor is about 490 slot-seconds of work, so 22 slots keep up with one every 22 s or so; "every 15 s" is overload.
+
+| New visitor every | Variant | First idea p90 | Four designs p50 / p90 |
+|---|---|---|---|
+| 15 s | No reserve | 40.8 | 160.6 / 217.4 |
+| | Static R=12 | 39.1 | 794.8 / 924.7 |
+| | **R=16 for 5 s** | 40.6 | 168.4 / 226.9 |
+| | R=16 for 10 s | 40.9 | 211.7 / 276.5 |
+| 25 s | No reserve | 39.5 | 76.4 / 82.0 |
+| | Static R=12 | 39.4 | 548.6 / 640.8 |
+| | **R=16 for 5 s** | 39.5 | 76.6 / 82.2 |
+| 40 s | No reserve | 39.4 | 76.6 / 81.6 |
+| | Static R=12 | 38.7 | 103.5 / 115.9 |
+| | **R=16 for 5 s** | 39.7 | 76.6 / 81.6 |
+
+Three things follow.
+
+- With visitors arriving steadily, first ideas are inside the line with no reserve at all. The miss comes from many uploads within a few seconds: 20 over 20 s already pass.
+- A static reserve is much worse in steady traffic than the single burst run suggested: at one visitor every 25 s, R=12 makes designs about 7 times slower.
+- A 5 s window gets the burst benefit of static R=16 and leaves steady traffic almost unchanged. If visitors kept arriving less than 5 s apart for a long stretch, the window would stay on and behave like the static reserve for that stretch.
+
+Limits of the simulation: no app overhead and no photo-read variation. The real 20-session ×2.5 runs came out about 4 to 6 s above it (at ×1 it matched), which is why the proposal is R=16 and not R=14. It needs the real gate before it is believed.
 
 ### What went wrong on the way
 
