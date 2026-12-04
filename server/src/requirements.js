@@ -1,0 +1,74 @@
+// What the customer asked for, in one place (v3 plan, Phase 4): which cladding systems may be used, whether new glazing is
+// asked for, which wall slots may change, and what must stay as it is. Pure: reads the brief, the photo read and the reel
+// reactions. Used by the strict product filter (STRICT_SYSTEMS), the art director and the scoped prompts (SCOPED_PROMPTS).
+import { budgetTier, cleanNote, designContext, nicheFor } from './design.js';
+import { floorPhrase, ZONE_WORDS } from './prompts.js';
+
+/** With no system picked, a niche's systems at least this likely are allowed. */
+export const NICHE_WEIGHT = 0.5;
+const SLOTS = ['base', 'ground', 'accent'];
+const ZONE_SLOTS = { upper: 'base', ground: 'ground', parapet: 'accent', entrance: 'accent', columns: 'accent', balcony: 'accent' };
+
+const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const obj = (x) => (isObj(x) ? x : {});
+const arr = (x) => (Array.isArray(x) ? x : []);
+const lc = (x) => String(x ?? '').toLowerCase();
+
+/** { allowedSystems, wallSystems, glazing, slots, keepWalls, tier, niche, avoid, looks, colours, notes, liked, disliked, keep }.
+ *
+ *  - Systems the customer picked are the only ones allowed; with none picked, the niche's likely ones.
+ *  - `glazing`: 'replace' = new glass was asked for (new windows, the glass system, a glass share or a glass look); otherwise
+ *    'none' when the customer picked other systems, 'keep' when they picked nothing. Glass is allowed only with 'replace'.
+ *  - `slots`: the wall slots that may change. Only glass picked = none (the walls stay as they are).
+ *  - `wallSystems`: what the solver may use for the wall products (for glass only: the niche's, which are then not applied). */
+export function requirementsFrom(brief, photoSummary, cat, ctx = designContext(brief || {}, cat)) {
+  brief = obj(brief);
+  const [nicheKey, niche] = nicheFor(brief);
+  const known = new Set(arr(cat && cat.systems).map((s) => s.key));
+  const picked = arr(brief.systems).filter(isObj).map((x) => x.key).filter((k) => k && (!known.size || known.has(k)));
+  const walls = picked.filter((k) => k !== 'glass');
+  const keepWalls = picked.length > 0 && walls.length === 0;
+  const windows = brief.existing_windows || 'keep';
+  const asked = windows === 'replace' || picked.includes('glass') || !!obj(brief.glass).share || arr(brief.looks).some((l) => lc(l).includes('glass'));
+  const glazing = asked ? 'replace' : picked.length ? 'none' : 'keep';
+  const wallSystems = walls.length ? [...new Set(walls)] : Object.entries(niche.systems).filter(([k, w]) => w >= NICHE_WEIGHT && k !== 'glass').map(([k]) => k);
+  const allowedSystems = [...(keepWalls ? [] : wallSystems), ...(asked ? ['glass'] : [])];
+
+  const scope = obj(brief.scope);
+  const mode = scope.mode || 'all';
+  const floors = [...new Set(arr(scope.floors).map((i) => Math.trunc(Number(i))).filter(Number.isFinite))].sort((a, b) => a - b);
+  const zones = arr(scope.zones).filter((z) => z in ZONE_SLOTS);
+  let slots = [...SLOTS];
+  if (mode === 'floors' && floors.length && !floors.includes(0)) slots = slots.filter((s) => s !== 'ground');
+  if (mode === 'zones' && zones.length) slots = slots.filter((s) => zones.some((z) => ZONE_SLOTS[z] === s));
+  if (brief.makeover === 'accent') slots = ['accent'];
+  if (keepWalls) slots = [];
+
+  // What must not change, in words the prompt can use.
+  const keep = [];
+  const floorValue = isObj(brief.floors) ? brief.floors.value : brief.floors;
+  const total = Math.trunc(Number(obj(photoSummary).floors) || Number(floorValue) || 0);
+  if (mode === 'floors' && floors.length && total) {
+    const rest = Array.from({ length: total }, (_, i) => i).filter((i) => !floors.includes(i));
+    if (rest.length) keep.push(floorPhrase(rest));
+  }
+  if (mode === 'zones' && zones.length) keep.push(`every part of the building except ${zones.map((z) => ZONE_WORDS[z]).join(', ')}`);
+  if (keepWalls) keep.push('the existing walls and their finish');
+  else if (brief.makeover === 'accent') keep.push('the existing wall finish and colour');
+  if (!asked && windows === 'keep') keep.push('every window and door as it is');
+  else keep.push('the position and size of every window and door opening');
+  keep.push('the neighbouring buildings, sky, trees and street');
+
+  return {
+    allowedSystems, wallSystems, glazing, slots, keepWalls, tier: budgetTier(brief), niche: nicheKey,
+    avoid: [...(ctx.dislikes || [])], looks: arr(brief.looks).map(String), colours: obj(brief.colours), notes: cleanNote(brief.notes),
+    liked: [...(ctx.likes || [])], disliked: [...(ctx.nots || [])], keep,
+  };
+}
+
+/** designContext(), and with `strict` (STRICT_SYSTEMS) the requirements the solver then holds to. */
+export function planContext(brief, cat, session = null, strict = false) {
+  const ctx = designContext(brief, cat, session);
+  if (strict) ctx.req = requirementsFrom(brief, obj((session || {}).photo).summary, cat, ctx);
+  return ctx;
+}
