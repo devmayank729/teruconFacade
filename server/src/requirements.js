@@ -16,9 +16,11 @@ const lc = (x) => String(x ?? '').toLowerCase();
 
 /** { allowedSystems, wallSystems, moveSystems, glazing, slots, keepWalls, tier, niche, avoid, looks, colours, notes, liked, disliked, keep }.
  *
- *  - Systems the customer picked are the only ones allowed; with none picked, the niche's likely ones.
- *  - `glazing`: 'replace' = new glass was asked for (new windows, the glass system, a glass share or a glass look); otherwise
- *    'none' when the customer picked other systems, 'keep' when they picked nothing. Glass is allowed only with 'replace'.
+ *  - Cladding systems the customer picked are the only ones allowed; with none picked, the niche's likely ones.
+ *  - `glazing`: 'replace' = new glass was asked for (new windows, the glass system, a glass share or a glass look); 'usual' =
+ *    nothing was said, so the building type's usual glazing applies (the niche's glass_share); 'none' = the customer answered
+ *    "keep them as they are" about the windows, the one thing that blocks new glass. The page sends `existing_windows` only
+ *    once that question was answered. Which cladding systems were picked says nothing about glass.
  *  - `slots`: the wall slots that may change. Only glass picked = none (the walls stay as they are).
  *  - `wallSystems`: what the solver may use for the wall products (for glass only: the niche's, which are then not applied). */
 export function requirementsFrom(brief, photoSummary, cat, ctx = designContext(brief || {}, cat)) {
@@ -28,11 +30,14 @@ export function requirementsFrom(brief, photoSummary, cat, ctx = designContext(b
   const picked = arr(brief.systems).filter(isObj).map((x) => x.key).filter((k) => k && (!known.size || known.has(k)));
   const walls = picked.filter((k) => k !== 'glass');
   const keepWalls = picked.length > 0 && walls.length === 0;
-  const windows = brief.existing_windows || 'keep';
+  const windows = brief.existing_windows || null; // null: not answered
   const asked = windows === 'replace' || picked.includes('glass') || !!obj(brief.glass).share || arr(brief.looks).some((l) => lc(l).includes('glass'));
-  const glazing = asked ? 'replace' : picked.length ? 'none' : 'keep';
+  // "Keep them as they are" blocks new glass, even next to a glass pick. Not when glass is all that was picked: with the walls
+  // kept too there would be nothing left to design.
+  const refused = windows === 'keep' && !keepWalls;
+  const glazing = refused ? 'none' : asked ? 'replace' : 'usual';
   const wallSystems = walls.length ? [...new Set(walls)] : Object.entries(niche.systems).filter(([k, w]) => w >= NICHE_WEIGHT && k !== 'glass').map(([k]) => k);
-  const allowedSystems = [...(keepWalls ? [] : wallSystems), ...(asked ? ['glass'] : [])];
+  const allowedSystems = [...(keepWalls ? [] : wallSystems), ...(glazing === 'none' ? [] : ['glass'])];
   // The systems a design move may be built on: those sold within the price tier (one step above the budget). When none of the
   // allowed systems is, the customer's system wins over the budget.
   const maxTier = budgetTier(brief) + 1;
@@ -60,7 +65,7 @@ export function requirementsFrom(brief, photoSummary, cat, ctx = designContext(b
   if (mode === 'zones' && zones.length) keep.push(`every part of the building except ${zones.map((z) => ZONE_WORDS[z]).join(', ')}`);
   if (keepWalls) keep.push('the existing walls and their finish');
   else if (brief.makeover === 'accent') keep.push('the existing wall finish and colour');
-  if (!asked && windows === 'keep') keep.push('every window and door as it is');
+  if (glazing === 'none') keep.push('every window and door as it is');
   else keep.push('the position and size of every window and door opening');
   keep.push('the neighbouring buildings, sky, trees and street');
 

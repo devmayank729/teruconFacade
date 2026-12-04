@@ -931,7 +931,7 @@ class Component extends DCLogic {
   }
   fresh() { return { door: null, step: 0, maxStep: 0, photo: null, issues: [], ref: null, refPal: [], refInspo: null, refState: '', transfer: ['vibe', 'materials', 'palette'], avoid: [], notes: '',
     btype: null, bsub: null, floors: 4, sides: 1, scope: 'all', owned: [], zones: [], zones3: ['entire'], strokes: 0, remove: [], treat: null, looks: [], systems: [], assign: {}, spec: {}, swatch: {}, brands: {},
-    glass: null, glassSub: null, windows: 'keep', contrast: null, palette: null, c1: null, c2: null, c3: null, slot: 'c1', ral: '', finish: null, pattern: null, hlEntrance: false, hlTop: false,
+    glass: null, glassSub: null, windows: 'keep', windowsAnswered: false, contrast: null, palette: null, c1: null, c2: null, c3: null, slot: 'c1', ral: '', finish: null, pattern: null, hlEntrance: false, hlTop: false,
     budget: 45, budgetUnsure: false, dims: { width: '', height: '' }, tb: {}, city: '', metalBase: 'al', contact: { name: '', phone: '', email: '' }, disclaimer: false, variant: 0, variantPicked: false, view: 'after', done: false,
     sessionId: null, token: '', clientRev: 0, photoId: null, photoState: '', photoRead: null, floorsTouched: false, maskId: null, maskTool: 'brush',
     reel: [], queue: {}, referenceId: null, refRead: null, finals: {}, serverEst: null, hdBusy: false }; }
@@ -1474,7 +1474,8 @@ class Component extends DCLogic {
       systems: sys.map(x => ({ key: x.key, sub: x.sub || null })),
       zone_assignment: s.door === 'expert' && s.systems.length > 1 ? this.assignMap(s.systems.map(x => x.key)) : null,
       glass: this.hasGlass() ? { share: s.glass, appearance: g.appearance, tint: g.colour, contrast: s.contrast } : null,
-      existing_windows: s.windows,
+      // sent only once answered: the pre-selected "keep" is not an answer, "keep" tapped is (it blocks new glazing)
+      existing_windows: s.windowsAnswered || s.windows !== 'keep' ? s.windows : null,
       specs: sys.reduce((o, x) => { o[x.key] = sp(x.key); return o; }, {}),
       swatches: s.swatch,
       colours: { palette: s.palette, primary: col(s.c1) || pc(0), secondary: col(s.c2) || pc(1), tertiary: col(s.c3), ral: s.ral || null },
@@ -1539,7 +1540,7 @@ class Component extends DCLogic {
     return [B(Object.assign({ key: 'glook', isSeg: true, part: P[0], min: 140, options: this.seg(GLASS_LOOK, g.appearance, v => this.setSpec('glass', 'appearance', v)) }, head || {})),
       B({ key: 'gtint', isChips: true, part: P[1], options: this.chips(VIS.glass[0].o, v => g.colour === v, v => this.setSpec('glass', 'colour', v)) })];
   }
-  windowsB(part) { const s = this.state; return B({ key: 'windows', isSeg: true, part: part || 'Your existing windows', min: 170, options: this.seg(WINDOWS, s.windows, v => this.set('windows', v)) }); }
+  windowsB(part) { const s = this.state; return B({ key: 'windows', isSeg: true, part: part || 'Your existing windows', min: 170, options: this.seg(WINDOWS, s.windows, v => this.setState({ windows: v, windowsAnswered: true })) }); }
   avoidB(qid) { const s = this.state; return B(Object.assign({ key: 'avoid', isChips: true, options: this.chips(AVOID, x => s.avoid.indexOf(x) >= 0, x => this.toggleIn('avoid', x), true) }, H(qid, 'Anything you want us to avoid?', 'Tap your deal-breakers. They shape all four designs.', 'Optional'))); }
   notesB() { const s = this.state; return B({ key: 'notes', isText: true, part: 'Notes', value: s.notes, ph: 'Anything else? e.g. keep the ground floor simple', aria: 'Notes', onChange: e => this.set('notes', e.target.value) }); }
   // Card and lightbox frames take the photo's own shape, so a portrait house is never cropped to 3:2.

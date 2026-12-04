@@ -67,7 +67,7 @@ export function reelRows(spec, cat) {
     }
   }
   const g = spec.glass;
-  if (g.pattern !== 'none' && (!spec.scoped || spec.scoped.glazing === 'replace')) {
+  if (g.pattern !== 'none' && (!spec.scoped || spec.scoped.glazing !== 'none')) {
     const gp = byid.get(g.product) || { name: 'tinted glass' };
     rows.push({ id: 'glazing', desc: `${g.pattern} glazing in ${gp.name.toLowerCase()}, ${g.system} system` });
   }
@@ -215,7 +215,7 @@ export function allowedChanges(spec, cat, scope = {}, remove = null) {
   const mt = moveText(spec, cat);
   if (mt) out.push(`The design idea, which may add depth to the wall such as bands, fins, frames, pilasters or a screen. ${mt}`);
   const pattern = (spec.glass || {}).pattern;
-  if (pattern && pattern !== 'none' && (!spec.scoped || spec.scoped.glazing === 'replace')) out.push(`New glazing as listed (${GLASS_WHERE[pattern] || pattern}), also where it replaces wall`);
+  if (pattern && pattern !== 'none' && (!spec.scoped || spec.scoped.glazing !== 'none')) out.push(`New glazing as listed (${GLASS_WHERE[pattern] || pattern}), also where it replaces wall`);
   if (spec.existing_windows === 'replace') out.push('New glass and frames in the existing windows');
   else if (spec.existing_windows === 'frame') out.push('New frames around the existing windows');
   const gone = ['scaffolding, poles, nets, sheeting, loose cables, debris and stains',

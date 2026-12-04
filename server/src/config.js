@@ -54,7 +54,7 @@ export const DEFAULTS = {
   REEL_CHECK: '0',                 // 1 = ideas are checked for text and added structure; one retry, else the idea fails
   BENCH_MAX_USD: '5',              // a paid script (scripts/compare.mjs) refuses a render that would pass this estimate
   // Phase 4 (design brain v2). Off until the Phase 4 gate.
-  STRICT_SYSTEMS: '0',             // 1 = only the customer's systems (else the niche's likely ones) in every slot; glass only if asked
+  STRICT_SYSTEMS: '0',             // 1 = only the customer's cladding systems (else the niche's likely ones) in every slot; no new glass if they kept the windows
   ART_DIRECTOR: '0',               // 1 = one Gemini call chooses among the solver's candidates for the four designs
   ART_DIRECTOR_REEL: '0',          // 1 = the same for the ideas (planning then runs as a job before the first idea)
   ART_DIRECTOR_TIMEOUT_S: '4',     // after this the solver's picks are used (logged as art_director_fallback)

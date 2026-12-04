@@ -607,7 +607,7 @@ brief() {
     systems: sys.map(x => ({ key: x.key, sub: x.sub || null })),
     zone_assignment: s.door === 'expert' && s.systems.length > 1 ? this.assignMap(s.systems.map(x => x.key)) : null,
     glass: this.hasGlass() ? { share: s.glass, appearance: g.appearance, tint: g.colour, contrast: s.contrast } : null,
-    existing_windows: s.windows,
+    existing_windows: s.windowsAnswered || s.windows !== 'keep' ? s.windows : null, // null = the windows question was not answered
     specs: sys.reduce((o, x) => { o[x.key] = sp(x.key); return o; }, {}),
     swatches: s.swatch,
     colours: {

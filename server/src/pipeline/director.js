@@ -34,6 +34,11 @@ export function candidateRows(pool, cat) {
   return { rows, ids };
 }
 
+const GLAZING_WORDS = {
+  replace: 'new glass was asked for', usual: 'nothing was said, the usual glazing for this building use is fine',
+  none: 'the windows stay as they are, no new glass',
+};
+
 function requirementLines(req, cat) {
   const name = new Map(catalogueProducts(cat).map((p) => [p.id, p.name]));
   const names = (list) => list.map((id) => name.get(id) || id).join(', ');
@@ -41,7 +46,7 @@ function requirementLines(req, cat) {
   return [
     `Building use: ${req.niche}`,
     `Allowed systems: ${req.allowedSystems.join(', ')}`,
-    `Glazing: ${req.glazing === 'replace' ? 'new glass was asked for' : 'the windows stay'}`,
+    `Glazing: ${GLAZING_WORDS[req.glazing]}`,
     `Wall parts that may change: ${req.slots.map((s) => slot[s]).join(', ') || 'none'}`,
     `Budget tier: ${req.tier} of 3`,
     req.looks.length && `Looks asked for: ${req.looks.join(', ')}`,

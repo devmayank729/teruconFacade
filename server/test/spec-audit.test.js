@@ -17,7 +17,7 @@ const PURPOSES = [['retail', 'Showroom'], ['commercial', 'Office'], ['hotel', 'R
 const SYSTEMS = [null, ['acp'], ['stone'], ['wood', 'aluminium'], ['glass'], ['acp', 'glass'], ['terracotta'], ['metal'], ['hpl', 'grc'], ['pustone']];
 const SCOPES = [{ mode: 'all' }, { mode: 'floors', floors: [1, 2] }, { mode: 'floors', floors: [0, 1] }, { mode: 'zones', zones: ['entrance'] }, { mode: 'mask' }];
 const MAKEOVERS = ['replace', 'overclad', 'accent', null];
-const WINDOWS = ['keep', 'frame', 'replace'];
+const WINDOWS = [null, 'keep', 'frame', 'replace']; // null: the question was not answered
 const pick = (list, i, step) => list[(i * step) % list.length];
 
 /** 50 briefs whose purpose, systems, budget, scope, makeover and windows cycle at different rates. */
@@ -49,7 +49,8 @@ function audit(spec, req, where) {
       if (!inTier(p) && catalogueProducts(cat).some((q) => req.wallSystems.includes(q.system) && inTier(q))) bad.push(`${where} ${slot}: ${id} is tier ${p.tier}, budget ${req.tier}`);
     }
   } else if (!spec.keep_walls) bad.push(`${where}: only glass was picked, but the walls would be reclad`);
-  if (spec.glass.pattern !== 'none' && req.glazing !== 'replace') bad.push(`${where}: new glazing (${spec.glass.pattern}) that nobody asked for`);
+  if (spec.glass.pattern !== 'none' && req.glazing === 'none') bad.push(`${where}: new glazing (${spec.glass.pattern}) although the windows were kept`);
+  if (spec.glass.pattern !== 'none' && req.glazing === 'usual' && req.niche === 'industrial') bad.push(`${where}: an industrial building got glazing (${spec.glass.pattern}) nobody asked for`);
   if (!byid.has(spec.glass.product)) bad.push(`${where}: glass ${spec.glass.product} is not in the catalogue`);
   return bad;
 }
@@ -127,7 +128,7 @@ test('scoped prompts name only the parts in scope, the glazing only when asked, 
       const shown = scopedSpec(spec, ctx.req);
       for (const version of ['v2', 'v3']) {
         for (const text of [compileFinalPrompt(shown, cat, { mode: 'all' }, 0, null, null, brief, { version }), compileReelPhotoPrompt(shown, cat, brief, { version })]) {
-          for (const id of rowIds(text)) assert.ok(id === 'glazing' ? ctx.req.glazing === 'replace' : ctx.req.slots.includes(id), `brief ${i}: ${id} is out of scope`);
+          for (const id of rowIds(text)) assert.ok(id === 'glazing' ? ctx.req.glazing !== 'none' : ctx.req.slots.includes(id), `brief ${i}: ${id} is out of scope`);
           assert.match(text, /\nKeep exactly as in (image 1|ref_image_0): .*neighbouring buildings/, `brief ${i}`);
         }
       }

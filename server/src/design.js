@@ -427,8 +427,9 @@ export function buildSpec(variant, base, ground, accent, brief, cat, ctx, score 
     direction = !brief.pattern ? ctx.reference.pattern : direction;
   }
   const joint = !ctx.dislikes.has('joints') ? style.joint_mm : Math.max(3, Math.floor(style.joint_mm / 2));
-  // STRICT_SYSTEMS: no new glazing pattern unless glass was asked for.
-  const pattern = share !== 'min' && !(ctx.req && ctx.req.glazing !== 'replace') ? style.glass_pattern : 'none';
+  // With the requirements in the context (STRICT_SYSTEMS): no new glazing pattern when the customer kept the windows. With no
+  // answer the niche's glass_share decides, as always ('min' = none).
+  const pattern = share !== 'min' && !(ctx.req && ctx.req.glazing === 'none') ? style.glass_pattern : 'none';
   const hl = obj(brief.highlight);
   const entranceAccent = !!hl.entrance || ctx.niche.highlight_entrance || variant === 'premium';
   const crownAccent = !!hl.crown || variant === 'modern' || variant === 'premium';
