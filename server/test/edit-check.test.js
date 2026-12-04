@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeProviders } from './helpers/fake-providers.js';
-import { checkReasons } from '../src/pipeline/check.js';
+import { checkReasons, runCheck } from '../src/pipeline/check.js';
+import { setLogSink } from '../src/log.js';
 
 const photo = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'facade4_14m.jpg'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -257,6 +258,27 @@ test('REEL_CHECK off: ideas are not checked', async () => {
   const items = await ideasSettled(await uploader());
   assert.ok(items.every((i) => i.status === 'ready'));
   assert.equal(since(c).checks, 0);
+});
+
+test('every check logs how long it took; one given up on also logs how its call ended, and a late failure is handled', async () => {
+  const stub = (ms, answer) => ({
+    gemini: { enabled: true, checkEdit: () => new Promise((ok, fail) => setTimeout(() => (answer instanceof Error ? fail(answer) : ok(answer)), ms)) },
+    viaBroker: (opts, fn) => fn(undefined),
+  });
+  const ask = (rtStub, item, limitS) => runCheck(rtStub, { sid: 's', item, priority: 1, limitS, photo: null, edited: null, allowed: '' });
+  const lines = [];
+  setLogSink((line) => lines.push(line));
+  try {
+    assert.deepEqual(await ask(stub(5, { new_text: false }), 'quick', 5), { new_text: false });
+    assert.equal(await ask(stub(60, new Error('late boom')), 'fails', 0.02), null);
+    assert.equal(await ask(stub(60, { new_text: false }), 'slow', 0.02), null);
+    await sleep(150);
+  } finally { setLogSink((line) => process.stderr.write(line + '\n')); }
+  const text = lines.join('\n');
+  assert.match(text, /structure check quick: answered after \d+\.\ds \(limit 5 s\)/);
+  assert.match(text, /structure check fails: no answer within 0\.02 s/);
+  assert.match(text, /structure check fails: the call given up on ended after \d+\.\ds: late boom/);
+  assert.match(text, /structure check slow: the call given up on ended after \d+\.\ds: an answer/);
 });
 
 // Last on purpose: the call that was given up on keeps retrying inside the Gemini client for a few seconds, and the fake would

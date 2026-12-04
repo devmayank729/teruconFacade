@@ -153,7 +153,7 @@ The stall rule was added after a real miss: on the first full pass the lid was c
 1. **Inward edge: the zone is shrunk by 2 × feather, not 1 ×.** Cutting at 1 × leaves a step of about 16% at the zone edge, at 2 × about 2%. Parts of a zone thinner than about 4 × feather (14 px on a 2k canvas) keep the photo.
 2. **Listed glazing counts as intended, even where it replaces wall.** The designs' glazing patterns (ribbon window bands, glazed bays, one glazed panel, a double-height glazed entrance) add glass on purpose, and today's rules line allows it ("no new openings except the listed glass"). The check is told so; otherwise most designs would be rejected. It is therefore **blind to extra glass that looks like the listed pattern**. v3's opening says to keep every window where it is, so the two pull against each other. **For the user to decide** if new glazing should count as invented openings.
 3. **`FINAL_STRUCTURE_CHECK` is a setting the plan does not name** (its rule: every behaviour change behind a setting).
-4. **No answer from the check = the image is shown** and its record marked `unchecked` (approved; it relaxes "never show an image with invented structure"). Limit 15 s for an idea, waiting for a lane slot included; 60 s for a design. A call we stopped waiting for keeps retrying inside the Gemini client for a few seconds and holds one lane slot.
+4. **No answer from the check = the image is shown** and its record marked `unchecked` (approved; it relaxes "never show an image with invented structure"). Limit 30 s for an idea (15 s before D5.5), waiting for a lane slot included; 60 s for a design. A call we stopped waiting for keeps retrying inside the Gemini client for a few seconds and holds one lane slot.
 5. **A turned-down idea** gets one try on the same model at priority 1 with the stricter prompt, else `reel_failed`: no other model, no redraw after the photo read, no layout draft. At most 2 renders and 2 checks an idea. An unanswered check on the second try shows it (item 4).
 6. **Page:** besides the placeholder condition, the empty reel needed its own sentence; the existing one asks to add a photo.
 7. **The genlog `note()` method did not persist fields** noted after a record started (it had no callers). Fixed; `unchecked` relies on it.
@@ -177,3 +177,12 @@ The first run is not voted (`results.md`). One clean run follows these changes.
    - **Open, for the user:** the user also listed changes to neighbouring buildings or the background as a hard fail. `changed_outside_area` still rejects nothing, because it was true 3 of 3 on both pictures the user called good.
 4. **Script:** the different-models guard works now (it never fired). It stays on ideas, as in D5.3: a design B reaches another model when the check turns down both BFL tries, which is what the app would show. Each design side's model is noted in `results.json`. An idea with no picture on either side is left out, not drawn again and not counted against B.
    - **Open, for the user:** whether design pairs drawn on two models should be left out too.
+
+### D5.5 The user's answers, 2026-12-05, before the clean run
+
+1. Changes to neighbours or the background stay a warning (`changed_outside_area` rejects nothing).
+2. The four allowances the user had not listed are fine, the parapet included: a parapet on completed floors is normal finishing; a whole extra storey still fails.
+3. Idea check limit **30 s for this run**, and every check's duration logged. `CHECK_LIMIT_S` is 30, so the bench tests what would ship; it runs only with `REEL_CHECK=1`, which is off. **To confirm before the settings are switched on:** keep 30 s.
+4. Design pairs drawn by two different image models are kept.
+5. No separate BFL test: the paid run is stopped if BFL refuses an idea on photo 1. If a kind ends below 14 voted pairs, that is noted and the user adds photos.
+

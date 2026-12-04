@@ -142,7 +142,7 @@ export const STALE_REEL = Symbol('stale reel');
 /** What it returns when the check (REEL_CHECK) turned the idea down and one stricter try gave nothing better: the idea ends as
  *  failed, with no other model, no redraw after the photo read and no layout draft. */
 export const REEL_REJECTED = Symbol('reel rejected by the check');
-const CHECK_LIMIT_S = 15; // a first idea does not wait longer than this for its check
+const CHECK_LIMIT_S = 30; // a first idea does not wait longer than this for its check
 
 /** Ask the check about one drawn idea. null = show it (clean, or no answer: the record is then marked unchecked), otherwise
  *  { reason, answer } for the call that drew it. */
