@@ -169,7 +169,47 @@ test('an idea that cannot be checked is drawn again once, then left out', async 
   assert.equal(fake.stats.bfl.accepted - at, 8, 'two takes of A and B, for the design and for the idea');
 });
 
-test('the pass mark: designs and ideas apart, 80% with 16 or more voted, B showing nothing counts against, invented B images fail', () => {
+test('an idea pair drawn by two different image models is drawn again once, then left out; a design pair is kept, with both models noted', async () => {
+  // BFL refuses B's idea prompt only (v3's part list, on the prompt that completes a building), and B's first design try.
+  let designTries = 0;
+  fake.set({ structure: false, bflRefuse: (p) => p.includes('Re-clad only the parts listed below') && (p.includes('Show the building completed') || designTries++ < 2) });
+  const at = fake.stats.gemini.image;
+  const r = await run(['--yes', '--n', '1', '--ideas', '1']);
+  fake.set({ bflRefuse: null });
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.equal(fake.stats.gemini.image - at, 3, "B's design once, and B's idea in each of two takes");
+  assert.deepEqual(r.results.pairs.map((p) => p.id), ['p01-modern']);
+  const [design] = r.results.pairs;
+  assert.equal(design.A.model, '/v1/flux-3-image');
+  assert.match(design.B.model, /^gemini-/, 'noted for the report; the pair is still voted on');
+  assert.equal(r.results.skipped.length, 1);
+  const [left] = r.results.skipped;
+  assert.deepEqual([left.kind, left.why, left.models[0]], ['idea', 'different_models', '/v1/flux-3-image']);
+  assert.match(left.models[1], /^gemini-/);
+  assert.match(r.lines.join('\n'), /p01-idea1: different models .*drawing the pair again/);
+});
+
+test('an idea with no picture on either side is left out without a redraw and the run goes on; a design with none stops it', async () => {
+  const idea = (p) => p.includes('Show the building completed');
+  fake.set({ structure: false, bflRefuse: idea, geminiNoImage: idea });
+  const at = { bfl: fake.stats.bfl.accepted, image: fake.stats.gemini.image };
+  const r = await run(['--yes', '--n', '1']);
+  fake.set({ bflRefuse: null, geminiNoImage: null });
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.equal(r.results.stopped, undefined);
+  assert.deepEqual(r.results.skipped, [{ photo: 1, kind: 'idea', idea: 1, why: 'neither_side' }, { photo: 1, kind: 'idea', idea: 2, why: 'neither_side' }]);
+  assert.deepEqual(r.results.no_image, [], "not counted against B");
+  assert.deepEqual(r.results.pairs.map((p) => p.id), ['p01-modern']);
+  assert.equal(fake.stats.bfl.accepted - at.bfl, 2 + 8, 'the design pair, then both BFL models once for each side of each idea');
+  assert.equal(fake.stats.gemini.image - at.image, 4, 'once a side: no second take');
+
+  fake.set({ bflRefuse: () => true, geminiNoImage: () => true });
+  const down = await run(['--yes', '--n', '1']);
+  fake.set({ bflRefuse: null, geminiNoImage: null });
+  assert.deepEqual([down.code, down.results.stopped, down.results.pairs.length, down.results.skipped.length], [1, 'no_images', 0, 0]);
+});
+
+test('the pass mark: designs and ideas apart,80% with 14 or more voted, B showing nothing counts against, invented B images fail', () => {
   const votes = (kind, b, ties, a, extra = {}) => Object.fromEntries([...Array(b).fill('B'), ...Array(ties).fill('tie'), ...Array(a).fill('A')]
     .map((winner, i) => [`${kind}${i}`, { kind, winner, invented: { A: false, B: false }, ...extra }]));
   const both = { ...votes('design', 12, 1, 3), ...votes('idea', 16, 0, 0) };
@@ -177,8 +217,9 @@ test('the pass mark: designs and ideas apart, 80% with 16 or more voted, B showi
   assert.deepEqual([s.designs.voted, s.designs.b_wins_or_ties_share, s.designs.pass, s.ideas.pass, s.pass], [16, 0.813, true, true, true]);
   s = voteSummary({ ...votes('design', 12, 0, 4), ...votes('idea', 16, 0, 0) });
   assert.deepEqual([s.designs.b_wins_or_ties_share, s.designs.pass, s.ideas.pass, s.pass], [0.75, false, true, false], 'one kind failing fails the gate');
-  s = voteSummary({ ...votes('design', 15, 0, 0), ...votes('idea', 20, 0, 0) });
-  assert.equal(s.designs.pass, false, '15 voted is not enough, however good');
+  s = voteSummary({ ...votes('design', 13, 0, 0), ...votes('idea', 20, 0, 0) });
+  assert.equal(s.designs.pass, false, '13 voted is not enough, however good');
+  assert.equal(voteSummary(votes('design', 14, 0, 0)).designs.pass, true, '14 is');
   const lost = (n) => ({ no_image: Array.from({ length: n }, (_, i) => ({ id: `x${i}`, kind: 'idea' })) });
   s = voteSummary({ ...votes('design', 16, 0, 0), ...votes('idea', 16, 0, 0) }, lost(4));
   assert.deepEqual([s.ideas.b_showed_nothing, s.ideas.b_wins_or_ties_share, s.ideas.pass], [4, 0.8, true]);
@@ -217,7 +258,7 @@ test('votes on left and right are saved as A and B, without photo names or image
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.match(path.basename(file), /^compare-\d{4}-\d{2}-\d{2}-votes\.json$/);
     assert.deepEqual([saved.votes['p01-modern'].kind, saved.votes['p01-modern'].winner, saved.votes['p01-idea1'].kind, saved.votes['p01-idea1'].idea], ['design', 'B', 'idea', 1]);
-    assert.deepEqual([saved.summary.designs.b_wins, saved.summary.ideas.b_wins, saved.summary.pass], [1, 1, false], 'one pair each is far below 16');
+    assert.deepEqual([saved.summary.designs.b_wins, saved.summary.ideas.b_wins, saved.summary.pass], [1, 1, false], 'one pair each is far below 14');
     assert.ok(!/a-office|b-shop|base64|\.jpg/.test(JSON.stringify(saved)), 'no photo names and no images');
     assert.deepEqual((await (await fetch(`${url}/state`)).json()).todo, []);
   } finally { server.close(); }

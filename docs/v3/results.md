@@ -35,21 +35,47 @@ Files: `load-2026-12-04-p1-{std,slow}-{1,10,20}.json` (`p1-std-1` is the rerun).
 - `render_queue` events are stored (a database write each): about 100 per session in the 20-session ×2.5 run.
 - BFL's reply (limit, Klein pool, `Retry-After`, poll states) and the production latency numbers.
 
-## Phase 5: realism and no invented geometry. Code complete 2026-12-04, **gate not run**
+## Phase 5: realism and no invented geometry. Code complete 2026-12-04, **gate not decided**
 
 All four settings are off by default (`PROMPT_VERSION=v2`, `ALPHA_INWARD=0`, `REEL_CHECK=0`, `FINAL_STRUCTURE_CHECK=0`), so nothing changes in production until the gate passes. Choices and deviations: `decisions.md` D5.
 
-- `npm test`: 195 passed, 0 failed, 1 skipped (needs a real MongoDB), 196 in all.
+- `npm test`: 201 passed, 0 failed, 1 skipped (needs a real MongoDB), 202 in all (2026-12-05).
 - Smoke run with all four on (3 sessions, fake providers, 0.2 × time, nothing written): 3 of 3 sessions complete; 36 checks (8 ideas and 4 designs each); none turned down, none unchecked. The fakes say nothing about how often the real check rejects, or how long it takes.
-- No paid call has been made.
+- No paid call had been made on 2026-12-04; the ones since are below.
+
+### First run, 2026-12-05: stopped by the script, not voted (the user's decision)
+
+`bench-out/compare-2026-12-04T19-11-10` (UTC in the name). 5 of the 8 photos, cap $9, estimate $2.75.
+
+- The script stopped during photo 3: the first idea got no picture on either side, and it took that for a dead image model. Photos 4 and 5 were never read.
+- BFL refused all 28 idea renders it was asked for ("Protected Content", `bfl_request_moderated`; 14 on each of its two models), v2 and v3 alike, and no design render.
+- It left 5 design and 3 idea pairs; 1 idea pair was left out (its check timed out twice).
+
+### Watermark test, 2026-12-05 (estimate $0.19)
+
+One bench photo, today's (v2) idea prompt: with "and any watermark, caption or logo overlaid on the photo" BFL refused 2 of 2; without it, it drew 2 of 2. The phrase is removed on `main` (`38eb113`, not pushed) and here (`85ce754`). v3's idea prompt without the phrase has **not** been sent to BFL.
+
+### Check change, 2026-12-05 (`e89a560`)
+
+The saved pictures of the first run, 3 asks each, Gemini only. The table counts passes.
+
+| Picture | The user's verdict | Old wording | New wording |
+|---|---|---|---|
+| Photo 1, rejected try 1 | good | 0 of 3 | 3 of 3 |
+| Photo 2, rejected try 1 | good | 2 of 3 | 3 of 3 |
+| Photo 2, rejected try 2 | none | 1 of 3 | 3 of 3 |
+| Photo 2, rejected try 3 | bad | 1 of 3 | 0 of 3 |
+| The 4 designs the run showed, together | none | 9 of 12 | 8 of 12 |
+
+Time per ask, direct (no broker): old wording over 15 s in 15 of 24 (median 16 s, longest 51 s); new 12 of 24 (median 14 s, longest 32 s). An idea waits 15 s for its check (`CHECK_LIMIT_S`), then is shown unchecked.
 
 ### To run the gate
 
 1. Put 10 or more photos (jpg, png or webp) in `bench/photos/` (gitignored): finished and under-construction buildings, straight-on and corner views, narrow shopfronts and full fronts, some with trees, poles or scaffolding in front. A spare or two helps: the photo read may reject one.
-2. From `server/`: `node scripts/compare.mjs --max-usd 9` lists the photos and the cost without calling anything. Add `--yes` to run it, only on the user's "go". 10 photos: 40 design renders (about $4.00) and 40 idea renders (about $1.92); each rejected attempt adds one.
+2. From `server/`: `node scripts/compare.mjs --max-usd 8` lists the photos and the cost without calling anything. Add `--yes` to run it, only on the user's "go". 8 photos: 32 design renders and 32 idea renders; each rejected attempt adds one.
 3. `node scripts/compare.mjs --vote <run folder>` opens the voting page. A second voter adds `--voter designer`.
 
-**Pass rule** (the user's, 2026-12-04): v3 wins or ties on at least 80% of voted pairs, judged separately for designs (16 or more voted) and for ideas (16 or more voted). The plan's other line still applies: no B image ticked for invented floors or openings. `npm test` green.
+**Pass rule** (the user's, 2026-12-04): v3 wins or ties on at least 80% of voted pairs, judged separately for designs (16 or more voted) and for ideas (16 or more voted); **14 each from 2026-12-05** (the user's). The plan's other line still applies: no B image ticked for invented floors or openings. `npm test` green.
 
 **If it passes:** `PROMPT_VERSION=v3`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=1` and `REEL_CHECK=1` become the defaults in one commit, the result is recorded here, and `v3/perf-design` is merged into `main` (not pushed). **If it fails:** stop and show which pairs lost and why.
 

@@ -167,6 +167,17 @@ The stall rule was added after a real miss: on the first full pass the lid was c
 
 **Not covered by the answers, chosen here and shown in the dry run so it can be changed before the run:** an idea the check turns down twice leaves B with nothing to show. That pair is not voted; it counts as a loss for B in the 80% (not toward the 16 voted) and is listed. An idea pair whose two sides came from different models (a fallback after an error) is drawn again once, then left out.
 
+### D5.4 The user's decisions, 2026-12-05, after the first run
+
+The first run is not voted (`results.md`). One clean run follows these changes.
+
+1. **Pass mark and run:** B wins or ties on at least 80% of voted pairs, designs and ideas apart, at least **14** voted each (was 16). Cap $8 (`--max-usd 8`; the default stays 5). All 8 photos in `bench/photos/`, designs `modern` and `contemporary` and the first 2 ideas.
+2. **Watermark phrase:** "and any watermark, caption or logo overlaid on the photo" is out of the idea prompt, v2 and v3 (hotfix on `main`, merged here).
+3. **Check:** completing a building under construction is intended (closing open floor plates and bays with the design's cladding or glazing, finishing a top floor whose slab or columns exist, removing scaffolding). Still rejected: a storey above the existing top slab or columns, a wider or taller outline, new projecting balconies or boxes. The wording also allows what the user did not list: a parapet on existing floors; the depth of new cladding, fins or frames; removing vehicles, wires or debris; a soft edge where the building meets its surroundings.
+   - **Open, for the user:** the user also listed changes to neighbouring buildings or the background as a hard fail. `changed_outside_area` still rejects nothing, because it was true 3 of 3 on both pictures the user called good.
+4. **Script:** the different-models guard works now (it never fired). It stays on ideas, as in D5.3: a design B reaches another model when the check turns down both BFL tries, which is what the app would show. Each design side's model is noted in `results.json`. An idea with no picture on either side is left out, not drawn again and not counted against B.
+   - **Open, for the user:** whether design pairs drawn on two models should be left out too.
+
 ## Phase 4
 
 The user approved the plan on 2026-12-04: branch `v3/phase4`; Premium loses its extra price step; glass-only customers keep their walls; a slot with no allowed product takes the base wall's.
