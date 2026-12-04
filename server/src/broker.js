@@ -251,7 +251,7 @@ export class RenderBroker extends EventEmitter {
         try { stale = !!(await job.stale()); } catch (e) { log.warn('broker %s: stale check failed (%s); running the job', lane.name, errMessage(e)); }
       }
       if (stale) throw new StaleJob();
-      if (this.sessionMaxUsd > 0 && job.estUsd > 0 && this.spent(job.sid) + job.estUsd > this.sessionMaxUsd) {
+      if (this.sessionMaxUsd > 0 && job.estUsd > 0 && this.spent(job.sid) + job.estUsd > this.sessionMaxUsd + 1e-9) {
         throw new BrokerReject('session_budget', `this session has used its $${this.sessionMaxUsd.toFixed(2)} render allowance`);
       }
       if (!job.started) {
