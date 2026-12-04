@@ -39,7 +39,7 @@ export async function renderOnPhoto(rt, o) {
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
     priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion(),
-    onAttempt = null } = o;
+    onAttempt = null, scoped = envOn('SCOPED_PROMPTS') } = o;
   const check = o.edit !== undefined ? o.edit : (strictChecks && envOn('FINAL_STRUCTURE_CHECK') ? { limitS: 60, priority: PRIORITY.SOON } : null);
   const tJob = now();
   const cat = await rt.catalogue();
@@ -49,7 +49,7 @@ export async function renderOnPhoto(rt, o) {
   log.info('render %s: %dx%d canvas from a %dx%d photo, scope %s, %d%% of the building renders (%ss)', tag, prep.W, prep.H,
     prep.w, prep.h, prep.scope.mode, Math.round(100 * prep.share), ms(tJob));
   // SCOPED_PROMPTS: what the prompt, the swatches and the check name is only what the brief puts in scope.
-  const shown = envOn('SCOPED_PROMPTS') ? scopedFor(spec, sess.brief || brief, sess, cat) : spec;
+  const shown = scoped ? scopedFor(spec, sess.brief || brief, sess, cat) : spec;
   const swatches = [], swatchRows = [];
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   for (const [slot, where] of [['base', 'main walls'], ['ground', 'ground floor'], ['accent', 'accents']]) {
