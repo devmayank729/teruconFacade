@@ -1,0 +1,39 @@
+// Errors shared by the provider adapters, the render broker and the pipeline.
+// They live here so that providers/bfl.js, providers/gemini.js and broker.js can all use them without importing each other.
+
+/** A render that ended for a reason the pipeline reacts to (a code such as bfl_rejected, geometry_drift, gemini_empty). */
+export class RenderError extends Error {
+  constructor(code, text = '') {
+    super(`${code}: ${text}`);
+    this.code = code;
+    this.text = text;
+  }
+}
+
+/** Thrown by a provider adapter, in `busyMode: 'throw'`, when the provider answered "too many requests". The broker puts
+ *  the job back in line instead of failing it. Never a failed attempt. */
+export class LaneBusy extends Error {
+  constructor(retryAfterS = 1) {
+    super('lane busy');
+    this.retryAfterS = Number.isFinite(retryAfterS) && retryAfterS > 0 ? retryAfterS : 0;
+  }
+}
+
+/** The broker did not run the job and the provider was not called. `code`:
+ *    session_budget  this session already used up SESSION_MAX_USD
+ *    lane_timeout    the job waited longer than BROKER_MAX_WAIT_S for a slot
+ *    broker_closed   the server is shutting down
+ *  A RenderError, so every `catch` that records `e.code` as the outcome of a call handles it without changes. */
+export class BrokerReject extends RenderError {}
+
+/** The plan or the photo changed while the job waited: the job was dropped and the provider was not called. */
+export class StaleJob extends Error {
+  constructor() {
+    super('stale');
+    this.stale = true;
+  }
+}
+
+/** "no provider" outcomes: the render must not move on to another model, because that model would be the same lane or a
+ *  different look chosen only because we were busy. The idea is parked, or the labelled layout draft is shown. */
+export const isNoProvider = (e) => e instanceof BrokerReject;
