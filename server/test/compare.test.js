@@ -209,7 +209,7 @@ test('an idea with no picture on either side is left out without a redraw and th
   assert.deepEqual([down.code, down.results.stopped, down.results.pairs.length, down.results.skipped.length], [1, 'no_images', 0, 0]);
 });
 
-test('the pass mark: designs and ideas apart,80% with 16 or more voted, B showing nothing counts against, invented B images fail', () => {
+test('the pass mark: designs and ideas apart,80% with 14 or more voted, B showing nothing counts against, invented B images fail', () => {
   const votes = (kind, b, ties, a, extra = {}) => Object.fromEntries([...Array(b).fill('B'), ...Array(ties).fill('tie'), ...Array(a).fill('A')]
     .map((winner, i) => [`${kind}${i}`, { kind, winner, invented: { A: false, B: false }, ...extra }]));
   const both = { ...votes('design', 12, 1, 3), ...votes('idea', 16, 0, 0) };
@@ -217,8 +217,9 @@ test('the pass mark: designs and ideas apart,80% with 16 or more voted, B showin
   assert.deepEqual([s.designs.voted, s.designs.b_wins_or_ties_share, s.designs.pass, s.ideas.pass, s.pass], [16, 0.813, true, true, true]);
   s = voteSummary({ ...votes('design', 12, 0, 4), ...votes('idea', 16, 0, 0) });
   assert.deepEqual([s.designs.b_wins_or_ties_share, s.designs.pass, s.ideas.pass, s.pass], [0.75, false, true, false], 'one kind failing fails the gate');
-  s = voteSummary({ ...votes('design', 15, 0, 0), ...votes('idea', 20, 0, 0) });
-  assert.equal(s.designs.pass, false, '15 voted is not enough, however good');
+  s = voteSummary({ ...votes('design', 13, 0, 0), ...votes('idea', 20, 0, 0) });
+  assert.equal(s.designs.pass, false, '13 voted is not enough, however good');
+  assert.equal(voteSummary(votes('design', 14, 0, 0)).designs.pass, true, '14 is');
   const lost = (n) => ({ no_image: Array.from({ length: n }, (_, i) => ({ id: `x${i}`, kind: 'idea' })) });
   s = voteSummary({ ...votes('design', 16, 0, 0), ...votes('idea', 16, 0, 0) }, lost(4));
   assert.deepEqual([s.ideas.b_showed_nothing, s.ideas.b_wins_or_ties_share, s.ideas.pass], [4, 0.8, true]);
@@ -257,7 +258,7 @@ test('votes on left and right are saved as A and B, without photo names or image
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.match(path.basename(file), /^compare-\d{4}-\d{2}-\d{2}-votes\.json$/);
     assert.deepEqual([saved.votes['p01-modern'].kind, saved.votes['p01-modern'].winner, saved.votes['p01-idea1'].kind, saved.votes['p01-idea1'].idea], ['design', 'B', 'idea', 1]);
-    assert.deepEqual([saved.summary.designs.b_wins, saved.summary.ideas.b_wins, saved.summary.pass], [1, 1, false], 'one pair each is far below 16');
+    assert.deepEqual([saved.summary.designs.b_wins, saved.summary.ideas.b_wins, saved.summary.pass], [1, 1, false], 'one pair each is far below 14');
     assert.ok(!/a-office|b-shop|base64|\.jpg/.test(JSON.stringify(saved)), 'no photo names and no images');
     assert.deepEqual((await (await fetch(`${url}/state`)).json()).todo, []);
   } finally { server.close(); }

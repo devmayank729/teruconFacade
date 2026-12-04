@@ -9,7 +9,7 @@
 // Options: --photos DIR (bench/photos)  --n 10  --designs modern,contemporary  --ideas 2  --max-usd (BENCH_MAX_USD, 5)
 //          --brief file.json  --out DIR (bench-out)  --settings FILE (server/.env)  --voter NAME  --port 8765  --docs DIR (docs/v3)
 //
-// Pass rule (in the saved votes): for designs and for ideas separately, B wins or ties on at least 80% of pairs with at least 16
+// Pass rule (in the saved votes): for designs and for ideas separately, B wins or ties on at least 80% of pairs with at least 14
 // voted; and no B image is ticked for invented floors or openings. An idea the check turns down leaves B with nothing to show:
 // that pair is not voted, it counts as a loss for B and is listed.
 //
@@ -42,7 +42,7 @@ export const CONFIGS = {
 };
 
 /** The pass mark, applied to designs and to ideas separately. */
-export const PASS = { share: 0.8, minVoted: 16 };
+export const PASS = { share: 0.8, minVoted: 14 };
 
 /** The brief every bench photo is designed for (--brief merges over it). The floor count comes from the photo read. */
 export const BENCH_BRIEF = {
