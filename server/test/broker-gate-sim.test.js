@@ -37,6 +37,9 @@ async function simulate({ sessions, scale, reserve = 0, seed, limit = 22 }) {
   return { p90: p(first, 0.9), roundOneMedian: p(all, 0.5), roundOneMax: all[all.length - 1], peak, violations: watch.violations.length, counter: broker.stats().priority_violations, jobs: all.length };
 }
 
+// Measured first idea of the 1-session load test at each setting (docs/v3): the reference the gate adds its slack to.
+const ONE_SESSION_FIRST_IDEA_S = { 1: 8.7, 2.5: 20.8 };
+
 const SEEDS = Array.from({ length: 30 }, (_, i) => i + 1);
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[s.length >> 1]; };
 async function many(cfg) { return Promise.all(SEEDS.map((seed) => simulate({ ...cfg, seed }))); }
@@ -54,9 +57,9 @@ test('whatever the load: never more than 22 in flight, never a P1 start while a 
 
 test('predicted first-idea p90 against the gate allowance (1-session time + one render time + 10 s)', async () => {
   const rows = [];
-  for (const [sessions, scale, reserve] of [[10, 1, 0], [20, 1, 0], [10, 2.5, 0], [20, 2.5, 0], [20, 2.5, 8], [20, 2.5, 12], [20, 2.5, 16]]) {
+  for (const [sessions, scale, reserve] of [[10, 1, 0], [20, 1, 0], [10, 2.5, 0], [20, 2.5, 0], [20, 2.5, 8], [20, 2.5, 10], [20, 2.5, 12], [20, 2.5, 14], [20, 2.5, 16]]) {
     const rs = await many({ sessions, scale, reserve });
-    const allow = 8.7 * scale + 12 * scale + 10; // the real 1-session first ideas were 8.7 s and 20.8 s: 12 s render at x1, 30 s at x2.5
+    const allow = ONE_SESSION_FIRST_IDEA_S[scale] + 12 * scale + 10; // one render time: 12 s at x1, 30 s at x2.5
     const p90s = rs.map((r) => r.p90);
     rows.push({ sessions, scale, reserve, median_p90: median(p90s), worst_p90: Math.max(...p90s), allowance: allow, seeds_over: p90s.filter((x) => x > allow).length, round1_median: median(rs.map((r) => r.roundOneMedian)) });
   }

@@ -109,21 +109,26 @@ Each is small and easy to turn back. Say so if you want any of them different.
 
 ### D1.3 The 20-session, ×2.5 first-idea line may fail with no reserve
 
-`test/broker-gate-sim.test.js` replays the load test's arrival pattern on the real broker with a virtual clock (22 slots, 12 ± 4 s renders × the scale, 4 ideas per session, 30 random seeds; `PRINT_SIM=1` prints it). Allowance = the 1-session first idea at that setting (8.7 s × scale as measured in Phase 0) + one render time + 10 s. It is a prediction: it leaves out finals, the photo read and app overhead.
+`test/broker-gate-sim.test.js` replays the load test's arrival pattern on the real broker with a virtual clock (22 slots, 12 ± 4 s renders × the scale, 4 ideas per session, 30 random seeds; `PRINT_SIM=1` prints it). Allowance = the measured 1-session first idea at that setting (8.7 s at ×1, 20.8 s at ×2.5) + one render time + 10 s. It is a prediction: it leaves out finals, the photo read and app overhead.
 
 | Sessions | Scale | `BFL_P0_RESERVE` | First-idea p90, median of seeds | Worst seed | Allowance | Seeds over | Median time of an idea of round 1 |
 |---|---|---|---|---|---|---|---|
 | 10 | 1 | 0 | 20.9 | 23.5 | 30.7 | 0 / 30 | 16 |
 | 20 | 1 | 0 | 23.6 | 25.7 | 30.7 | 0 / 30 | 26 |
-| 10 | 2.5 | 0 | 56.3 | 61.5 | 61.8 | 0 / 30 | 39.5 |
-| 20 | 2.5 | 0 | 61.5 | 68.5 | 61.8 | **12 / 30** | 66 |
-| 20 | 2.5 | 8 | 56.9 | 64.1 | 61.8 | 3 / 30 | 83 |
-| 20 | 2.5 | 12 | 54.2 | 61.1 | 61.8 | 0 / 30 | 100 |
-| 20 | 2.5 | 16 | 44.9 | 57.3 | 61.8 | 0 / 30 | 140 |
+| 10 | 2.5 | 0 | 56.3 | 61.5 | 60.8 | 2 / 30 | 39.5 |
+| 20 | 2.5 | 0 | 61.5 | 68.5 | 60.8 | **19 / 30** | 66 |
+| 20 | 2.5 | 8 | 56.9 | 64.1 | 60.8 | 4 / 30 | 83 |
+| 20 | 2.5 | 10 | 56.2 | 62.4 | 60.8 | 4 / 30 | 89 |
+| 20 | 2.5 | 12 | 54.2 | 61.1 | 60.8 | 1 / 30 | 100 |
+| 20 | 2.5 | 14 | 52.7 | 59.6 | 60.8 | 0 / 30 | 115 |
+| 20 | 2.5 | 16 | 44.9 | 57.3 | 60.8 | 0 / 30 | 140 |
+
+(An earlier version of this table used 61.8 s as the ×2.5 allowance, from the Phase 0 reference scaled by 2.5; the broker-on 1-session reference measured 20.8 s, so the line is 60.8 s.)
 
 Why: strict priority only helps a first idea that is already waiting. The first sessions' other three ideas take free slots the moment they arrive, so the last sessions' first ideas wait for a slot to free (about 21 s onward at ×2.5). `BFL_P0_RESERVE` holds back the last R slots from everything but first ideas; the price is that the other ideas of every session finish later. **The gate runs with the reserve at 0 first and is reported as it comes out.** The default for production is for the user to choose with the real numbers in front of them.
 
 ### D1.4 How the gate runs are made
 
-Six runs, one at a time, nothing else running, each under `caffeinate -i` (a stall during a run corrupts first-idea p90 with nothing to flag it; the event-loop delay in each result file is the check). `loadtest.mjs --broker 1 --label p1-{std,slow}-{1,10,20}` with `--bfl-latency-scale 2.5` for `slow`; `scripts/gate-phase1.mjs` then reads the files, rejects any made with the broker off, a time scale other than 1, the wrong latency scale or the wrong number of sessions, and prints PASS or FAIL per line. The 1-session references are re-run with the broker on (the Phase 0 ones are not accepted).
+Runs go one at a time with nothing else running, **with the laptop lid open**. `loadtest.mjs --broker 1 --label p1-{std,slow}-{1,10,20}` with `--bfl-latency-scale 2.5` for `slow`; `scripts/gate-phase1.mjs` then reads the files, rejects any made with the broker off, a time scale other than 1, the wrong latency scale, the wrong number of sessions or **an event-loop stall above 1 s**, and prints PASS or FAIL per line (exit code 1 on FAIL). The 1-session references are re-run with the broker on (the Phase 0 ones are not accepted).
 
+The stall rule was added after a real miss: on the first full pass the lid was closed during the 1-session ×1 run (`pmset -g log`: Clamshell Sleep, then maintenance sleeps of up to 408 s). `caffeinate -i` does not prevent that. The run reported a 135 s first idea and a 406 s event-loop delay, and the gate accepted it as the reference, so the ×1 lines "passed" against a 157 s allowance. The file is kept as `load-2026-12-04-p1-std-1-slept.json` (the gate does not read it); the run was repeated.

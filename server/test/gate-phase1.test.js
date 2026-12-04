@@ -14,7 +14,7 @@ function report(setting, n, over = {}) {
       first_idea_s: { n, p50: first, p90: first, max: first },
       broker: { priority_violations_counter: 0, priority_violations_events: 0, busy_429: 0 },
     },
-    bfl_fake: { submissions: 12 * n, http429: 0 }, bfl_app: { busy_giveups: 0 },
+    bfl_fake: { submissions: 12 * n, http429: 0 }, bfl_app: { busy_giveups: 0 }, event_loop_delay_ms: { max: 80 },
     sessions: Array.from({ length: n }, () => ({ complete: true, counts: { busy_429: 0 } })),
     ...over,
   };
@@ -79,6 +79,19 @@ test('a file made with the wrong settings is rejected, not judged', () => {
   const r = evaluate(g);
   assert.equal(r.pass, false);
   assert.ok(r.runs.filter((x) => x.setting === 'std' && x.n > 1).every((x) => /reference is unusable/.test(x.problem)));
+});
+
+test('a run in which the process stalled (the machine slept) is rejected, as a reference too', () => {
+  const f = full();
+  f.std[1].event_loop_delay_ms.max = 406142.8; // a real case: a closed lid during the 1-session run gave a 135 s first idea
+  f.std[1].summary.first_idea_s.p90 = 135.4;
+  assert.match(invalid(f.std[1], 'std', 1), /stalled for 406\.1 s/);
+  const r = evaluate(f);
+  assert.equal(r.pass, false);
+  assert.ok(r.runs.filter((x) => x.setting === 'std' && x.n > 1).every((x) => /reference is unusable/.test(x.problem)), 'nothing is judged against it');
+  const g = report('std', 10);
+  delete g.event_loop_delay_ms;
+  assert.match(invalid(g, 'std', 10), /not recorded/);
 });
 
 test('a missing file fails the gate', () => {

@@ -228,7 +228,7 @@ function printTable(rec, summary, bflFake, bflApp, g, lag, meta) {
   }
   if (meta.broker) {
     const b = summary.broker;
-    L.push(`render broker: ${b.busy_429} x 429 handed back (${b.sessions_with_429} session(s)), limit at the end ${b.effective_limit_end}; priority violations: counter ${b.priority_violations_counter}, events ${b.priority_violations_events}; lane time-outs ${summary.lane_timeouts}, budget stops ${summary.session_budget_stops}; ideas on Klein or Gemini ${summary.ideas_on_klein_or_gemini}; queue notices ${summary.queue_events}`);
+    L.push(`render broker (P0 reserve ${meta.bfl_p0_reserve}): ${b.busy_429} x 429 handed back (${b.sessions_with_429} session(s)), limit at the end ${b.effective_limit_end}; priority violations: counter ${b.priority_violations_counter}, events ${b.priority_violations_events}; lane time-outs ${summary.lane_timeouts}, budget stops ${summary.session_budget_stops}; ideas on Klein or Gemini ${summary.ideas_on_klein_or_gemini}; queue notices ${summary.queue_events}`);
   }
   L.push(`GPU (fake): ${meta.gpu.requests} reads, ${meta.gpu.containersStarted} container(s) started, ${meta.gpu.cacheMisses} cache miss(es)`);
   L.push(`event loop delay: p99 ${r1(lag.p99)} ms, max ${r1(lag.max)} ms (a large value means the harness itself is slowing the numbers)`);
@@ -266,7 +266,7 @@ export async function main(argv = process.argv.slice(2)) {
   const app = await start({ port: 0, settings: false, background: false });
   const base = `http://127.0.0.1:${app.port}`;
   const rt = app.rt;
-  const meta = { date: day, label, sessions: args.sessions, time_scale: args.timeScale, vision_threads: rt.vision.size, spread_s: args.spread, think_s: args.thinkS, bfl_latency_scale: args.bflScale, broker: rt.broker ? 1 : 0, more_ideas: args.more, node: process.version, host: `${os.platform()} ${os.arch()}, ${os.availableParallelism()} cores`, git: gitInfo() };
+  const meta = { date: day, label, sessions: args.sessions, time_scale: args.timeScale, vision_threads: rt.vision.size, spread_s: args.spread, think_s: args.thinkS, bfl_latency_scale: args.bflScale, broker: rt.broker ? 1 : 0, bfl_p0_reserve: rt.broker ? rt.broker.stats().lanes.bfl.reserve : null, more_ideas: args.more, node: process.version, host: `${os.platform()} ${os.arch()}, ${os.availableParallelism()} cores`, git: gitInfo() };
   console.log(`Running ${args.sessions} session(s) at TIME_SCALE ${args.timeScale} against the in-process app on ${base} ...`);
 
   const watch = rt.broker ? watchPriorityOrder(rt.broker) : null; // independent of the broker's own violation counter

@@ -6,6 +6,8 @@
 // Files: load-<date>-<prefix>-<setting>-<n>.json with setting std (standard fake render times) or slow (--bfl-latency-scale 2.5,
 // the MAIN setting) and n = 1, 10 or 20 sessions. The 1-session runs are the references. A file made with the wrong settings
 // (broker off, a smoke-scale time scale, a different latency scale, another number of sessions) is rejected, not judged.
+// So is a run in which the process stalled (event-loop delay above 1 s: the machine slept or was starved), whose timings mean
+// nothing. `caffeinate -i` does NOT stop a laptop sleeping when its lid is closed.
 //
 // Per 10- and 20-session run:
 //   - all sessions complete (4 ideas, 4 more ideas, 4 finals)
@@ -23,6 +25,7 @@ export const SETTINGS = { std: { scale: 1, render_s: 12, label: 'standard render
 export const SESSIONS = [1, 10, 20];
 export const MAX_429_SHARE = 0.01;
 export const FIRST_IDEA_SLACK_S = 10;
+export const MAX_STALL_MS = 1000; // clean runs measure at most about 150 ms
 
 const r1 = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : null);
 const check = (name, pass, detail) => ({ name, pass: !!pass, detail });
@@ -37,6 +40,9 @@ export function invalid(report, setting, n) {
   if (m.bfl_latency_scale !== want.scale) return `BFL latency scale ${m.bfl_latency_scale}, this is the ${setting} setting (${want.scale})`;
   if (m.sessions !== n) return `${m.sessions} session(s), expected ${n}`;
   if (m.more_ideas === false) return 'ran with --no-more';
+  const stall = report.event_loop_delay_ms ? report.event_loop_delay_ms.max : undefined;
+  if (!Number.isFinite(stall)) return 'the event-loop delay was not recorded';
+  if (stall > MAX_STALL_MS) return `the process stalled for ${r1(stall / 1000)} s during the run (machine asleep or starved): run it again`;
   return null;
 }
 
