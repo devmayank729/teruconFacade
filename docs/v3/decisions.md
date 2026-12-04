@@ -65,3 +65,9 @@ Only `providers/bfl.js` (the counters) and one line in `app.js` that shows them 
 ### D0.7 Sensitivity setting for BFL render times
 
 `loadtest.mjs --bfl-latency-scale 2.5` multiplies the fake BFL render times (idea 30 +/- 10 s, final 62 +/- 20 s, Klein 10 +/- 2.5 s). `docs/architecture.md` (section 5) puts real renders at 30-100 s, so this setting is probably nearer production than the defaults. Today's code only fails at 10 sessions in this setting (see `baseline.md`). Whether the Phase 1 gate must pass at this setting too is the user's decision.
+
+## Pending from the user (set 4 December 2026, after the Phase 0 gate)
+
+- **Production genlog.** The user runs `scripts/genlog-report.mjs` themselves. When the numbers are in the conversation: replace the placeholder latencies in `test/helpers/fake-providers.js` (`DEFAULT_LATENCY`) with the measured p50 / p90 per model, rerun the baseline at 1 and 10 sessions labelled `baseline-measured`, and note it in `baseline.md` and here. Until then the placeholders in D0.3 stand.
+- **BFL answers.** The user is emailing BFL about the account limit, whether Klein shares the 24-task pool, `Retry-After`, and the poll states. Until BFL replies, keep the cautious assumptions in D0.2 (Klein shares the pool; `Retry-After: 1` is sent; `Pending` then a started state with `progress` then `Ready`).
+- **Phase 1 gate** is changed in `implementation.md` to run at both latency settings, with `--bfl-latency-scale 2.5` as the main one, and to record 429s per session.
