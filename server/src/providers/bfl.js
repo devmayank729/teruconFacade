@@ -16,12 +16,56 @@ const CONNECT_ERRORS = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 function errCode(e) { return e?.cause?.code || e?.code; }
 
+const r2 = (n) => Math.round(n * 100) / 100;
+
+/** Running total of a duration: how many, the sum and the longest. */
+class Timing {
+  n = 0; sum = 0; max = 0;
+  add(s) { if (Number.isFinite(s) && s >= 0) { this.n++; this.sum += s; this.max = Math.max(this.max, s); } }
+  toJSON() { return { n: this.n, avg: this.n ? r2(this.sum / this.n) : null, max: r2(this.max), sum: r2(this.sum) }; }
+}
+
+/** What the BFL account saw from this process since it started (read-only, shown in /health?deep=1 for the admin).
+ *  `submissions` counts every POST sent, retries included, so `rate_429` = http429 / submissions is the share of BFL's
+ *  answers that were "too many requests". Times are seconds: accepted = generate() start until BFL took the task (busy
+ *  answers and their waits included); queued = accepted until BFL started it; render = started until ready. A task whose
+ *  polls never showed a started state is booked in `unsplit` (queue and render cannot be told apart). */
+class BFLStats {
+  constructor() { this.reset(); }
+
+  reset() {
+    this.since = now();
+    this.submissions = 0; this.accepted = 0; this.ok = 0;
+    this.http429 = 0; this.http5xx = 0; this.http4xx = 0; this.net_errors = 0; this.busy_giveups = 0;
+    this.failed = {};
+    this.by_path = {};
+    this.t = { accepted: new Timing(), queued: new Timing(), render: new Timing(), unsplit: new Timing(), download: new Timing() };
+  }
+
+  path(p) { return this.by_path[p] || (this.by_path[p] = { submissions: 0, ok: 0, http429: 0 }); }
+
+  snapshot() {
+    return {
+      since: this.since, submissions: this.submissions, accepted: this.accepted, ok: this.ok,
+      http429: this.http429, http5xx: this.http5xx, http4xx: this.http4xx, net_errors: this.net_errors, busy_giveups: this.busy_giveups,
+      rate_429: this.submissions ? r2(this.http429 / this.submissions) : null,
+      failed: { ...this.failed }, by_path: JSON.parse(JSON.stringify(this.by_path)),
+      accepted_s: this.t.accepted.toJSON(), queued_s: this.t.queued.toJSON(), render_s: this.t.render.toJSON(),
+      unsplit_s: this.t.unsplit.toJSON(), download_s: this.t.download.toJSON(),
+    };
+  }
+}
+
 export class BFL {
   constructor() {
     this.key = env('BFL_API_KEY');
     this.base = env('BFL_BASE').replace(/\/+$/, '');
     this.refused = new Map(); // path -> optional body fields that endpoint rejects
+    this.stats = new BFLStats();
   }
+
+  /** The counters so far (see BFLStats). */
+  snapshot() { return this.stats.snapshot(); }
 
   get enabled() { return !!this.key; }
 
@@ -46,6 +90,21 @@ export class BFL {
    *  Every call logs where its time went: how long BFL took to accept it (and the busy answers first), the wait in BFL's
    *  queue, the render itself and the download, so slow runs can be traced from the log. Returns a Buffer. */
   async generate(path, prompt, refs, resolution, aspect = 'auto', timeout = 300, tag = '') {
+    try {
+      const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag);
+      this.stats.ok++;
+      this.stats.path(path).ok++;
+      return buf;
+    } catch (e) {
+      const code = e instanceof RenderError ? e.code : 'provider_error';
+      this.stats.failed[code] = (this.stats.failed[code] || 0) + 1;
+      if (code === 'bfl_busy') this.stats.busy_giveups++;
+      throw e;
+    }
+  }
+
+  async #generate(path, prompt, refs, resolution, aspect, timeout, tag) {
+    const bs = this.stats, ps = bs.path(path);
     const t0 = now();
     const body = {
       prompt, aspect_ratio: refs.length ? aspect : (aspect !== 'auto' ? aspect : '4:3'),
@@ -64,13 +123,16 @@ export class BFL {
     const busyBudget = Number(env('BFL_BUSY_WAIT_S')) || 90;
     for (let attempt = 0; attempt < 12; attempt++) {
       let r;
+      bs.submissions++; ps.submissions++;
       try {
         r = await fetch(this.base + path, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(90000) });
       } catch (e) {
+        bs.net_errors++;
         // Retry only when the request certainly never reached BFL (so a retry cannot bill twice).
         if (CONNECT_ERRORS.has(errCode(e)) && ++netTries < 3) { await sleep(1000 * netTries); continue; }
         throw new RenderError('bfl_unreachable', errMessage(e));
       }
+      if (r.status === 429) { bs.http429++; ps.http429++; } else if (r.status >= 500) bs.http5xx++; else if (r.status >= 400) bs.http4xx++;
       if (r.status === 429 || r.status >= 500) {
         busy++;
         const hint = Number(r.headers.get('retry-after')) || 0;
@@ -108,6 +170,8 @@ export class BFL {
       throw new RenderError('bfl_busy', 'BFL did not accept the request');
     }
     const tAcc = now();
+    bs.accepted++;
+    bs.t.accepted.add(tAcc - t0);
     const poll = job.polling_url || `${this.base}/v1/get_result?id=${job.id}`;
     if (!this.trustedHost(poll)) throw new RenderError('bfl_bad_url', 'polling URL is not a BFL address');
     const deadline = now() + timeout;
@@ -131,6 +195,8 @@ export class BFL {
         if (len > MAX_RESULT_BYTES) throw new RenderError('bfl_download', 'result is too large');
         const buf = Buffer.from(await img.arrayBuffer());
         if (buf.length > MAX_RESULT_BYTES) throw new RenderError('bfl_download', 'result is too large');
+        bs.t.download.add(now() - tReady);
+        if (tWork !== null) { bs.t.queued.add(tWork - tAcc); bs.t.render.add(tReady - tWork); } else bs.t.unsplit.add(tReady - tAcc);
         const queued = tWork !== null && tWork > tAcc + 0.6 ? `, queued at BFL ${(tWork - tAcc).toFixed(1)}s` : '';
         log.info('BFL %s%s: accepted in %ss (%d busy), ready %ss later%s, download %ss; %ss in all', path, suffix,
           (tAcc - t0).toFixed(1), busy, (tReady - tAcc).toFixed(1), queued, (now() - tReady).toFixed(1), (now() - t0).toFixed(1));

@@ -225,6 +225,7 @@ export function createApp(rt) {
       perception: Object.keys(rt.lastModels).length ? rt.lastModels : 'not used yet',
       vision: rt.vision.stats, queues: { jobs: { running: rt.jobs.running, waiting: rt.jobs.pending }, renders: { running: rt.renders.running, waiting: rt.renders.pending } },
     });
+    if (req.query.deep === '1' && typeof rt.bfl.snapshot === 'function') out.bfl_stats = rt.bfl.snapshot();
     if (req.query.deep === '1' && remote) {
       try { out.perception = await remoteStatus(); } catch (e) { out.perception = `unavailable: ${e.name}`; }
     }
