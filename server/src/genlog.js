@@ -147,6 +147,7 @@ class Gen {
     this.done = false;
     this.calls = [];
     this.prompt = null;
+    this.noted = {};
     this.pending = Promise.resolve();
     this.brokered = false; // some call went through the render broker: record its wait and cost separately
     this.brokerWaitS = 0;
@@ -164,8 +165,8 @@ class Gen {
     await this.o.safe('start', () => this.o.store.addGeneration({ ...this.doc, started_date: new Date(), calls: [] }));
   }
 
-  /** Add fields to the record; written with the next state change. */
-  note(fields) { Object.assign(this.doc, fields); }
+  /** Add fields to the record; written when it starts (noted before) or finishes (noted after). */
+  note(fields) { Object.assign(this.doc, fields); Object.assign(this.noted, fields); }
 
   /** The job got its first render slot from the broker (its onStart). From here on `wait_s` is the time from queueing to this
    *  moment and `run_s` the time after it, as they were before the broker: with the broker on a job starts (g.start) the moment
@@ -207,7 +208,7 @@ class Gen {
     const d = this.doc;
     const ok = [...this.calls].reverse().find((c) => c.outcome === 'ok');
     const set = clean({
-      ...fields, status, finished_at: t,
+      ...this.noted, ...fields, status, finished_at: t,
       run_s: round(t - (d.run_started_at ?? d.started_at), 2),
       ...(d.run_started_at ? { run_started_at: d.run_started_at, wait_s: d.wait_s } : {}),
       ...(this.brokered ? { broker_wait_s: round(this.brokerWaitS, 2), provider_s: round(this.providerS, 2), usd_est: round(this.usd, 4) } : {}),

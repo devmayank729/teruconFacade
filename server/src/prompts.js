@@ -3,7 +3,7 @@
 import { catalogueProducts, catalogueSystem, SYSTEM_INFO } from './catalogue.js';
 import { env } from './config.js';
 import { STYLE_PRESETS, clientLines, moveText } from './design.js';
-import { layoutFor, moduleOf } from './vision/compose.js';
+import { GLASS_WHERE, layoutFor, moduleOf } from './vision/compose.js';
 import { pyJson } from './util.js';
 
 const dumps = (o) => pyJson(o, { sortKeys: false, ascii: false });
@@ -192,4 +192,28 @@ export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2'
     // a second try, after the check found added structure or text in the first
     ...(attempt >= 1 ? ['Be strict: the camera, perspective, building outline and every opening stay exactly where they are in the photo.'] : []),
   ].join('\n');
+}
+
+/** What a render was asked to do, in words, for the check call (gemini.checkEdit): everything named here is intended and is not
+ *  "added structure". Built from what the spec already has: the scope, the materials, the design idea, the listed glazing (the
+ *  render rules allow it where it replaces wall), the window treatment and what was to be removed. */
+export function allowedChanges(spec, cat, scope = {}, remove = null) {
+  const sel = [...new Set((scope.floors || []).map((i) => Math.trunc(Number(i))))].sort((a, b) => a - b);
+  const zones = (scope.zones || []).filter((z) => z in ZONE_WORDS).map((z) => ZONE_WORDS[z]);
+  let where = 'the visible facade of the main building';
+  if (scope.mode === 'floors' && sel.length) where = `${floorPhrase(sel)} of the main building`;
+  else if (scope.mode === 'zones' && zones.length) where = `${zones.join(', ')} of the main building`;
+  else if (scope.mode === 'mask') where = 'one marked part of the main building';
+  const groundIn = scope.mode !== 'floors' || sel.includes(0);
+  const out = [`New cladding, finishes and colours on ${where}`, `Materials: ${finalRows(spec, cat, groundIn).map((r) => r.desc).join('; ')}`];
+  const mt = moveText(spec, cat);
+  if (mt) out.push(`The design idea, which may add depth to the wall such as bands, fins, frames, pilasters or a screen. ${mt}`);
+  const pattern = (spec.glass || {}).pattern;
+  if (pattern && pattern !== 'none') out.push(`New glazing as listed (${GLASS_WHERE[pattern] || pattern}), also where it replaces wall`);
+  if (spec.existing_windows === 'replace') out.push('New glass and frames in the existing windows');
+  else if (spec.existing_windows === 'frame') out.push('New frames around the existing windows');
+  const gone = ['scaffolding, poles, nets, sheeting, loose cables, debris and stains',
+    ...(remove || []).filter((r) => r in REMOVE_WORDS).map((r) => REMOVE_WORDS[r])];
+  out.push(`Removing ${gone.join(', ')}`);
+  return out.map((x) => x.replace(/\.$/, '')).join('.\n') + '.';
 }

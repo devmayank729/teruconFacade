@@ -347,4 +347,27 @@ export class Gemini {
       + 'readable letters, words, numbers, logos or signage that are not present in image 1?', [photo, finalImg], schema, 60, opts);
     return out ? !!out.new_text : null;
   }
+
+  /** Did an edit invent text or structure? One call: image 1 is the photo, image 2 the edit; `allowed` says what was asked
+   *  for, so intended changes are not reported. Returns the answers, or null when the question could not be answered. */
+  async checkEdit(photo, edited, allowed, { timeout = 60, ...opts } = {}) {
+    const yes = { type: 'BOOLEAN' };
+    const properties = { new_text: yes, added_floors_or_balconies: yes, added_or_moved_openings: yes, changed_outside_area: yes, looks_photographic: { type: 'INTEGER' } };
+    const out = await this.askJson('Image 1 is the original photo of a building. Image 2 is an edited version showing a renovation.\n'
+      + `What was asked for. These changes are intended and must not be reported:\n${allowed}\n`
+      + 'Compare image 2 with image 1 and answer:\n'
+      + '- new_text: does image 2 contain readable letters, words, numbers, logos or signage that are not in image 1?\n'
+      + '- added_floors_or_balconies: does the building in image 2 have a storey or a balcony that it does not have in image 1?\n'
+      + '- added_or_moved_openings: apart from the intended changes, is there a window or door that is new, gone, moved or resized?\n'
+      + '- changed_outside_area: did anything change that was not part of the asked work (neighbouring buildings, sky, trees, street)?\n'
+      + '- looks_photographic: from 1 (clearly a drawing or a computer render) to 5 (could be a real photograph).',
+    [photo, edited], { type: 'OBJECT', properties, required: Object.keys(properties) }, timeout, opts);
+    // A reply without the three deciding answers is no answer: never read a missing field as "all clear".
+    if (!out || ['new_text', 'added_floors_or_balconies', 'added_or_moved_openings'].some((k) => typeof out[k] !== 'boolean')) return null;
+    const score = Math.round(Number(out.looks_photographic));
+    return {
+      new_text: out.new_text, added_floors_or_balconies: out.added_floors_or_balconies, added_or_moved_openings: out.added_or_moved_openings,
+      changed_outside_area: out.changed_outside_area === true, looks_photographic: Number.isFinite(score) ? Math.min(5, Math.max(1, score)) : null,
+    };
+  }
 }

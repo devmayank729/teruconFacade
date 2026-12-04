@@ -62,6 +62,8 @@ export function classifyPrompt(prompt = '') {
  *   latency     overrides for DEFAULT_LATENCY (merged per group)
  *   facts       what Gemini's scene-facts call returns (default FACADE4_FACTS)
  *   lettering   what the lettering check answers (new_text), changeable with fake.set({ lettering })
+ *   structure   the edit check's "added floors or balconies": true, false, or a number of times to answer true (fake.set)
+ *   checkDown   true = the edit check answers HTTP 500
  *   gpu         { response, maxInputs = 2, targetInputs = 1, maxContainers = 10, scaledownS = 300, failFirst = 0 }
  *               `response` = { npz, summary, outline } (base64 strings for npz and outline) to serve for every photo
  *               instead of the primed cache
@@ -76,12 +78,15 @@ export async function startFakeProviders(opts = {}) {
     gpu: { ...DEFAULT_LATENCY.gpu, ...(opts.latency?.gpu || {}) },
   };
   const gpuOpt = { maxInputs: 2, targetInputs: 1, maxContainers: 10, scaledownS: 300, failFirst: 0, ...(opts.gpu || {}) };
-  const state = { lettering: !!opts.lettering, facts: opts.facts || FACADE4_FACTS };
+  const state = { lettering: !!opts.lettering, facts: opts.facts || FACADE4_FACTS, structure: opts.structure || false, checkDown: !!opts.checkDown };
+  // true / false, or "true for the next N checks"
+  const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
+  const editPrompts = []; // the text of every edit check, for tests
   const draw = ([mean, spread]) => Math.max(0.05, mean + (rand() * 2 - 1) * spread) * timeScale;
 
   const stats = {
     bfl: { submissions: 0, accepted: 0, http429: 0, http422: 0, peakActive: 0, byPath: {}, byKind: {} },
-    gemini: { facts: 0, check: 0, image: 0, palette: 0, artDirector: 0, other: 0 },
+    gemini: { facts: 0, check: 0, editCheck: 0, image: 0, palette: 0, artDirector: 0, other: 0 },
     gpu: { requests: 0, cacheMisses: 0, containersStarted: 0, peakConcurrent: 0, warmPings: 0, failed: 0 },
   };
   const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
@@ -158,6 +163,14 @@ export async function startFakeProviders(opts = {}) {
       return send(res, 200, { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/jpeg', data: img.toString('base64') } }] } }] });
     }
     if ('is_building_exterior' in props) { stats.gemini.facts++; await sleep(draw(lat.gemini.facts) * 1000); return reply(state.facts); }
+    if ('added_floors_or_balconies' in props) {
+      stats.gemini.check++;
+      stats.gemini.editCheck++;
+      editPrompts.push((b.contents?.[0]?.parts || []).map((x) => x.text || '').join(''));
+      await sleep(draw(lat.gemini.check) * 1000);
+      if (state.checkDown) return send(res, 500, { error: { code: 500, message: 'internal' } });
+      return reply({ new_text: state.lettering, added_floors_or_balconies: structureNow(), added_or_moved_openings: false, changed_outside_area: false, looks_photographic: 4 });
+    }
     if ('new_text' in props) { stats.gemini.check++; await sleep(draw(lat.gemini.check) * 1000); return reply({ new_text: state.lettering }); }
     if ('palette' in props) {
       stats.gemini.palette++;
@@ -260,7 +273,7 @@ export async function startFakeProviders(opts = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
 
   return {
-    base, stats, timeScale,
+    base, stats, timeScale, editPrompts,
     /** Settings that point the app at these fakes (apply with Object.assign(process.env, fake.env())). */
     env: () => ({
       BFL_API_KEY: 'bfl-fake-key', BFL_BASE: base, GEMINI_API_KEY: 'gem-fake-key', GEMINI_BASE: base,

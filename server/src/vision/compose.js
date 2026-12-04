@@ -360,7 +360,7 @@ export function layoutFor(spec, prod) {
 }
 
 const WHERE = { base: 'upper floors', ground: 'ground floor', accent: 'accents (parapet, entrance, columns)' };
-const GLASS_WHERE = {
+export const GLASS_WHERE = {
   ribbon: 'ribbon window bands', bays: 'vertical glazed bays', panel: 'one glazed panel',
   portal: 'double-height glazed entrance', none: 'replaced windows',
 };

@@ -5,7 +5,8 @@ import { envOn } from '../config.js';
 import { StaleJob, isNoProvider } from '../errors.js';
 import { log } from '../log.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
-import { compileFinalPrompt, promptVersion } from '../prompts.js';
+import { allowedChanges, compileFinalPrompt, promptVersion } from '../prompts.js';
+import { checkReasons, runCheck } from './check.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, now, pyRound } from '../util.js';
 import { NOOP_GEN } from '../genlog.js';
@@ -13,7 +14,8 @@ import { MAX_SWATCHES, photoKeys } from './common.js';
 
 export const THRESHOLDS = { ncc_min: 0.35, delta_e_max: 10.0, grid_overlap_min: 0.3 };
 // Only these force a re-render (a whole new image). Colour and glazing-grid findings are warnings in the metrics.
-export const HARD_REASONS = ['geometry_drift', 'lettering'];
+// `structure_added` (added floors, balconies or openings) is only ever found by the check of FINAL_STRUCTURE_CHECK / REEL_CHECK.
+export const HARD_REASONS = ['geometry_drift', 'lettering', 'structure_added'];
 export const isHardReason = (r) => HARD_REASONS.includes(r);
 
 const ms = (t) => (now() - t).toFixed(1);
@@ -25,12 +27,17 @@ const ms = (t) => (now() - t).toFixed(1);
  *  With the broker: `priority` is the first attempt's (later attempts are PRIORITY.SOON, so a retry does not go to the back of
  *  the line), `isStale()` is a read-only "the plan changed" check run when a slot is picked, and `kind`/`item` name the job for
  *  the page's queue notice. Out of render budget or out of waiting patience (`session_budget`, `lane_timeout`) the render
- *  stops spending and ends as the labelled layout draft. */
+ *  stops spending and ends as the labelled layout draft.
+ *  `edit` = { limitS, priority, rejectRetry } asks the one check call of Phase 5 (text AND invented structure) instead of the
+ *  lettering check. With `rejectRetry` (reel ideas) a hit gets exactly one more try on the same model, with the stricter
+ *  prompt; if that gives no clean image the result is { rejected: true } and no layout draft. An image shown without an answer
+ *  (Gemini down or slow) is marked `unchecked`. */
 export async function renderOnPhoto(rt, o) {
   // `inputs.brief` builds the photo context (the user's width, floors and painted mask); `brief` decides the render zone and
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
     priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion() } = o;
+  const check = o.edit !== undefined ? o.edit : (strictChecks && envOn('FINAL_STRUCTURE_CHECK') ? { limitS: 60, priority: PRIORITY.SOON } : null);
   const tJob = now();
   const cat = await rt.catalogue();
   const origJpeg = await rt.media.get(photoKeys(sess._id, sess.photo.photo_id).orig);
@@ -51,6 +58,7 @@ export async function renderOnPhoto(rt, o) {
   const refs = [Buffer.from(prep.canvasJpeg), ...swatches];
   const remove = (Array.isArray(brief.remove) ? brief.remove : []).map((x) => String(x).toLowerCase());
   const result = { preview: true, attempts: 0, metrics: {}, reasons: [] };
+  let rejected = false; // a reel idea whose first try the check turned down
   let providers = [];
   if (rt.bfl.enabled) providers.push(['bfl', 0], ['bfl', 1]);
   if (rt.gemini.enabled) providers.push(['gemini', 1]);
@@ -64,7 +72,7 @@ export async function renderOnPhoto(rt, o) {
     const model = prov === 'bfl' ? path : rt.gemini.imageModel;
     const meta = {};
     const q = {
-      lane: prov, sid: sess._id, priority: n === 0 ? priority : Math.min(priority, PRIORITY.SOON), kind, item, stale: isStale, meta, g,
+      lane: prov, sid: sess._id, priority: n === 0 ? priority : (rejected ? PRIORITY.SOON : Math.min(priority, PRIORITY.SOON)), kind, item, stale: isStale, meta, g,
       onStart: hook ? () => hook(n === 0 ? 'rendering' : 'retrying', n) : null,
       estUsd: prov === 'bfl' ? bflPriceUsd(path, 'match_input', (prep.W * prep.H) / 1e6) : geminiPriceUsd('image'),
     };
@@ -93,7 +101,7 @@ export async function renderOnPhoto(rt, o) {
       log.info('render %s attempt %d: plan changed while rendering, dropped', tag, n);
       return { stale: true };
     }
-    const wantSmall = strictChecks && rt.gemini.enabled;
+    const wantSmall = (strictChecks || !!check) && rt.gemini.enabled;
     const fin = await rt.vision.run('finishRender', { ...base, gen: raw, wantSmall, alphaInward });
     if (fin.badImage) {
       log.warn('render %s attempt %d (%s): the provider returned an image that cannot be read', tag, n, prov);
@@ -106,7 +114,21 @@ export async function renderOnPhoto(rt, o) {
     const reasons = [];
     const metrics = { alignment: pyRound(fin.ncc, 3) };
     if (fin.ncc < THRESHOLDS.ncc_min) reasons.push('geometry_drift');
-    if (wantSmall && fin.small && !reasons.includes('geometry_drift')) {
+    const drifted = reasons.includes('geometry_drift'); // not shown whatever a check would say
+    let hit = false, unchecked = false;
+    if (check && !drifted) {
+      const answer = wantSmall && fin.small ? await runCheck(rt, {
+        sid: sess._id, item, priority: check.priority, limitS: check.limitS,
+        photo: Buffer.from(fin.small.photo), edited: Buffer.from(fin.small.final), allowed: allowedChanges(spec, cat, prep.scope, remove),
+      }) : null;
+      if (answer) {
+        call.check = metrics.check = answer;
+        metrics.new_lettering = answer.new_text;
+        const found = checkReasons(answer);
+        hit = found.length > 0;
+        reasons.push(...found);
+      } else unchecked = true;
+    } else if (wantSmall && fin.small && !drifted) {
       let lt = null;
       try {
         lt = await rt.viaBroker({ lane: 'gemini', sid: sess._id, priority: PRIORITY.SOON, kind: 'check', item, stale: null },
@@ -125,8 +147,17 @@ export async function renderOnPhoto(rt, o) {
     result.metrics = metrics;
     result.reasons.push(...reasons);
     if (ok) {
-      return { ...result, preview: false, display: Buffer.from(fin.display), full: Buffer.from(fin.full), alphaPng: Buffer.from(fin.alphaPng), W: fin.W, H: fin.H };
+      if (unchecked) { g.note({ unchecked: true }); log.warn('render %s: shown without a structure check', tag); }
+      return { ...result, ...(unchecked ? { unchecked: true } : {}), preview: false, display: Buffer.from(fin.display), full: Buffer.from(fin.full), alphaPng: Buffer.from(fin.alphaPng), W: fin.W, H: fin.H };
     }
+    if (hit && check.rejectRetry && !rejected) { // exactly one more try, same model, stricter prompt
+      rejected = true;
+      providers.splice(n + 1, providers.length, [prov, 1]);
+    }
+  }
+  if (rejected) {
+    log.warn('render %s: rejected by the check and the second try gave no clean image (%s)', tag, result.reasons.join(', '));
+    return { ...result, rejected: true, preview: true, display: null, full: null };
   }
   // Every renderer failed or drifted: the labelled true-scale layout draft, on the work-size photo.
   const d = await rt.vision.run('draftRender', { ...base, spec, cat });

@@ -51,7 +51,7 @@ const KIND = { reel: 'First idea', final: 'Final design', hd: 'HD download' };
 const DOOR = { D1: 'Inspiration photo', D2: 'Guided', D3: 'Expert' };
 const doorName = (d) => DOOR[d] || (d ? `Option ${d}` : 'unknown');
 const CALL_RESULT = {
-  ok: ['worked', 'ok'], geometry_drift: ['rejected: it changed the building’s shape', 'bad'], lettering: ['rejected: it added unwanted text', 'bad'], bad_image: ['returned an unreadable image', 'bad'],
+  ok: ['worked', 'ok'], geometry_drift: ['rejected: it changed the building’s shape', 'bad'], lettering: ['rejected: it added unwanted text', 'bad'], structure_added: ['rejected: it added floors, balconies or windows', 'bad'], bad_image: ['returned an unreadable image', 'bad'],
   provider_error: ['service error', 'bad'], gemini_empty: ['returned nothing', 'bad'], bfl_rejected: ['refused the request', 'bad'], bfl_unreachable: ['could not be reached', 'bad'], dropped: ['cancelled (the design changed)', ''], error: ['service error', 'bad'],
 };
 
