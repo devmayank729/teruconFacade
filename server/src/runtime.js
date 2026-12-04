@@ -113,12 +113,20 @@ export class Runtime {
         st.at = now();
         this.emit(sid, 'render_queue', { items }).catch(() => {});
       }
-      if (!items.length) this.queueWatch.delete(sid);
+      if (!items.length) {
+        const remaining = st.at + QUEUE_EVENT_EVERY_S - now();
+        if (remaining > 0) {
+          st.cleanup = true;
+          st.timer = setTimeout(() => this.queueWatch.delete(sid), remaining * 1000);
+          st.timer.unref?.();
+        } else this.queueWatch.delete(sid);
+      }
     };
     const touch = (sid) => {
       let st = this.queueWatch.get(sid);
       if (!st) this.queueWatch.set(sid, st = { sent: '[]', at: 0, timer: null });
-      if (st.timer) return;
+      if (st.timer && !st.cleanup) return;
+      if (st.timer) { clearTimeout(st.timer); st.timer = null; st.cleanup = false; }
       const wait = Math.max(0.05, st.at + QUEUE_EVENT_EVERY_S - now());
       st.timer = setTimeout(() => send(sid), wait * 1000);
       st.timer.unref?.();
