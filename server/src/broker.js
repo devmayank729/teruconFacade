@@ -37,6 +37,7 @@ const MAX_SPEND_ENTRIES = 5000;
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const r2 = (n) => Math.round(n * 100) / 100;
+const r4 = (n) => Math.round(n * 1e4) / 1e4; // dollars: $0.009 must not become $0.01
 
 class Lane {
   constructor(name, { limit = 22, min = 8, reserve = 0, defaultRunS = 30 } = {}) {
@@ -337,7 +338,7 @@ export class RenderBroker extends EventEmitter {
   }
 
   _finishMeta(job, runS) {
-    Object.assign(job.meta, { wait_s: r2(job.waitS), run_s: r2(runS), requeues: job.requeues, usd_est: r2(job.charged) });
+    Object.assign(job.meta, { wait_s: r2(job.waitS), run_s: r2(runS), requeues: job.requeues, usd_est: r4(job.charged) });
   }
 
   // ----------------------------------------------------------------------------------------------------- spending
@@ -363,7 +364,7 @@ export class RenderBroker extends EventEmitter {
   }
 
   /** 429s answered to each session's calls (bounded to the most recent sessions). */
-  sessionStats() { return Object.fromEntries([...this.sessions].map(([sid, s]) => [sid, { ...s, spent_usd: r2(this.spent(sid)) }])); }
+  sessionStats() { return Object.fromEntries([...this.sessions].map(([sid, s]) => [sid, { ...s, spent_usd: r4(this.spent(sid)) }])); }
 
   _avgRun(lane, kind) { return lane.runAvg.get(kind) ?? lane.allRunAvg ?? lane.defaultRunS; }
 

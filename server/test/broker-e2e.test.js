@@ -107,8 +107,12 @@ test('BROKER=1: BFL answers 429, the broker requeues, and every idea and design 
   const done = rows.filter((g) => g.run_started_at);
   assert.ok(done.length > 0, 'records know when they got a slot');
   for (const g of done) {
-    assert.ok(g.broker_wait_s >= 0 && g.provider_s > 0 && g.usd_est > 0, `broker fields on ${g.kind}: ${JSON.stringify({ w: g.broker_wait_s, p: g.provider_s, u: g.usd_est })}`);
+    assert.ok(g.broker_wait_s >= 0 && g.provider_s > 0, `broker fields on ${g.kind}: ${JSON.stringify({ w: g.broker_wait_s, p: g.provider_s, u: g.usd_est })}`);
     assert.ok(g.run_s <= g.total_s + 0.01);
+    // The estimate uses BFL's price list: an idea is one 1k image ($0.048); a design is a 2304 x 1728 canvas (3.98 MP, the 2k tier,
+    // $0.10) once per attempt. 429s are refunded, so they never add to it.
+    if (g.kind === 'reel') assert.equal(g.usd_est, 0.048, 'an idea costs one 1k image');
+    if (g.kind === 'final') assert.ok([0.1, 0.2, 0.3].includes(Math.round(g.usd_est * 1000) / 1000), `a design costs $0.10 per attempt, got ${g.usd_est}`);
   }
   const per = rt.broker.sessionStats();
   for (const p of people) assert.ok(per[p.sid] && per[p.sid].picks > 0);

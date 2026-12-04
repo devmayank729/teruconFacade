@@ -238,6 +238,16 @@ test('a burst of 429s sent under the same limit lowers it once; the limit never 
   await Promise.all(all);
 });
 
+test('the dollar estimate keeps its fractions of a cent', async () => {
+  const { clock, broker } = setup();
+  const meta = {};
+  const p = job(broker, { item: 'k', estUsd: 0.009, sid: 'K', meta }, takes(clock, 1));
+  await clock.advance(2);
+  await p;
+  assert.equal(meta.usd_est, 0.009);
+  assert.equal(broker.sessionStats().K.spent_usd, 0.009);
+});
+
 test('a 429 is refunded: it does not count toward the session budget', async () => {
   const { clock, broker } = setup({ sessionMaxUsd: 0.15 });
   let n = 0;

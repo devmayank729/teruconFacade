@@ -71,3 +71,57 @@ Only `providers/bfl.js` (the counters) and one line in `app.js` that shows them 
 - **Production genlog.** The user runs `scripts/genlog-report.mjs` themselves. When the numbers are in the conversation: replace the placeholder latencies in `test/helpers/fake-providers.js` (`DEFAULT_LATENCY`) with the measured p50 / p90 per model, rerun the baseline at 1 and 10 sessions labelled `baseline-measured`, and note it in `baseline.md` and here. Until then the placeholders in D0.3 stand.
 - **BFL answers.** The user is emailing BFL about the account limit, whether Klein shares the 24-task pool, `Retry-After`, and the poll states. Until BFL replies, keep the cautious assumptions in D0.2 (Klein shares the pool; `Retry-After: 1` is sent; `Pending` then a started state with `progress` then `Ready`).
 - **Phase 1 gate** is changed in `implementation.md` to run at both latency settings, with `--bfl-latency-scale 2.5` as the main one, and to record 429s per session.
+
+## Phase 1
+
+### D1.1 External facts, read 2026-12-04
+
+| Fact | Value | Source |
+|---|---|---|
+| FLUX 3 Image, per image | 768: $0.041 · 1k: $0.048 · 1.5k: $0.07 · 2k: $0.10 · 4k: $0.607 | https://bfl.ai/pricing |
+| FLUX 3 Image Klein, per image | 768: $0.008 · 1k: $0.009 · 1.5k: $0.011 · 2k: $0.014 · 4k: $0.036 | https://bfl.ai/pricing |
+| Billing basis | Per image, by the tier chosen in the request, "regardless of the resolution at which the image is processed internally". Reference images and prompts are free. Failed, rejected and moderated requests are not charged. Sizes are rounded to multiples of 16. | https://bfl.ai/pricing (FAQ) |
+| Tier sizes | 768² ≈ 0.6 MP, 1K ≈ 1 MP, 1.5K ≈ 2 MP, 2K ≈ 4 MP, 4K ≈ 16 MP (rounded; the real areas are the squares 768, 1024, 1536, 2048, 4096) | https://bfl.ai/pricing |
+| `match_input` billing | **Not stated.** The page does not mention `match_input`. Assumed: the smallest tier with at least as many pixels as the output (the plan's rule), 2% slack. The app's own final canvas is 2304 × 1728 = 3.98 MP, so a final is 2k = $0.10 | |
+| Accepted `resolution` values | **Not stated** as API values on the pages read | |
+| Cost field in the submit response | **Not stated** (only `id` and `polling_url`). The adapter counts and logs a `cost` if one is ever returned (`bfl_stats.reported_cost`) so the assumption above can be checked on the first production day | https://docs.bfl.ai/quick_start/generating_images |
+| `Retry-After` on a BFL 429 | **Not stated** (D0.2 still holds); the broker takes the header when present | |
+| Gemini "too many requests" | `429 RESOURCE_EXHAUSTED`. No `Retry-After` or `retryDelay` is documented | https://aistudio.google.com/docs/rate-limits (ai.google.dev redirects there) |
+| Gemini image price, default model `gemini-nano-banana-2.1`, Standard | $0.0336 per 1K image, $0.0504 per 2K image ($30 per 1M image tokens) | https://aistudio.google.com/docs/pricing |
+
+### D1.2 Where the code differs from the plan text, and what I added
+
+Each is small and easy to turn back. Say so if you want any of them different.
+
+1. **Back-off after a 429 grows.** The plan says the job waits "`retryAfterS`, at least 1 s, jittered". I use `max(1 s, Retry-After, min(10 s, 1.5 s × 2^(n−1)))`, jittered 0.85–1.25, where n is the number of busy answers this job has had. A job that keeps hearing "busy" does not hammer the provider once a second, which matters for Gemini daily-quota 429s that do not clear in seconds. The first wait is 1.5 s, as the old client's was.
+2. **A burst of 429s lowers the limit once.** The effective limit becomes `max(min, inFlight − 1)` as in the plan, but only for a job that was picked under the current limit; the other 429s of the same burst (calls sent before the first answer arrived) do not lower it again. Otherwise six simultaneous 429s would drop a limit of 22 by six.
+3. **Order of checks at pick:** `stale()` (read-only), then the budget check, then `onStart()` (once per job, the page's "rendering" status), then the provider call. A job refused by the budget never shows "rendering". `stale()` runs again after every 429 requeue; `onStart()` does not.
+4. **"Start" = the slot reservation (event `pick`).** The broker's own violation counter and the load test's independent checker both use it. The log line is `broker bfl start prio=1 sid=… p0_waiting=0 …`.
+5. **`BROKER_MAX_WAIT_S` (1200).** A job that has waited that long for a slot is rejected with `lane_timeout`. `lane_timeout` and `session_budget` end as "no provider": no fall-through to Klein (same lane, it would wait again) or Gemini (a different look chosen only because we were busy). An idea is parked and later drawn as the labelled layout draft; a design shows the layout draft. The gate counts both as failures.
+6. **In `busyMode: 'throw'` a run of 5xx ends as `bfl_unavailable`, not `bfl_busy`,** so the gate's `bfl_busy` count only ever means "the account was full".
+7. **Gemini pricing:** `GEMINI_IMAGE_USD` defaults to 0.05 (the verified 2K price of the default model, $0.0504), not the 0.04 in my plan. The Gemini lane's minimum limit of 4 is a constant, not a setting.
+8. **Spend is counted in memory per process** (it resets on restart); it is a runaway guard. Every record in the generation log carries `usd_est`, so the admin can sum it.
+9. **The generation log keeps its meaning with the broker on.** A job starts its record when it is dispatched and then waits in the broker, so `run_started_at` is set when it gets its first slot; `wait_s` = queued → that moment, `run_s` = that moment → finish, `total_s` unchanged. Per call, `seconds` is provider time only and `wait_s` is the broker wait. Records gain `broker_wait_s`, `provider_s`, `usd_est`. `genlog-report.mjs` is unchanged, so its per-model seconds (the numbers for the production-latency step) are still provider time.
+10. **`TERUCON_RENDER_WORKERS` has no fixed default any more:** 512 with the broker on, 64 off. `DEFAULTS.TERUCON_RENDER_WORKERS` is now blank so the runtime can pick.
+11. **The page notice is throttled in the runtime,** at most one `render_queue` event per session per 3 s, only when its content changed (ETA rounded to 5 s), and an empty one when nothing of that session waits. Events are stored, so this keeps database writes down.
+
+### D1.3 The 20-session, ×2.5 first-idea line may fail with no reserve
+
+`test/broker-gate-sim.test.js` replays the load test's arrival pattern on the real broker with a virtual clock (22 slots, 12 ± 4 s renders × the scale, 4 ideas per session, 30 random seeds; `PRINT_SIM=1` prints it). Allowance = the 1-session first idea at that setting (8.7 s × scale as measured in Phase 0) + one render time + 10 s. It is a prediction: it leaves out finals, the photo read and app overhead.
+
+| Sessions | Scale | `BFL_P0_RESERVE` | First-idea p90, median of seeds | Worst seed | Allowance | Seeds over | Median time of an idea of round 1 |
+|---|---|---|---|---|---|---|---|
+| 10 | 1 | 0 | 20.9 | 23.5 | 30.7 | 0 / 30 | 16 |
+| 20 | 1 | 0 | 23.6 | 25.7 | 30.7 | 0 / 30 | 26 |
+| 10 | 2.5 | 0 | 56.3 | 61.5 | 61.8 | 0 / 30 | 39.5 |
+| 20 | 2.5 | 0 | 61.5 | 68.5 | 61.8 | **12 / 30** | 66 |
+| 20 | 2.5 | 8 | 56.9 | 64.1 | 61.8 | 3 / 30 | 83 |
+| 20 | 2.5 | 12 | 54.2 | 61.1 | 61.8 | 0 / 30 | 100 |
+| 20 | 2.5 | 16 | 44.9 | 57.3 | 61.8 | 0 / 30 | 140 |
+
+Why: strict priority only helps a first idea that is already waiting. The first sessions' other three ideas take free slots the moment they arrive, so the last sessions' first ideas wait for a slot to free (about 21 s onward at ×2.5). `BFL_P0_RESERVE` holds back the last R slots from everything but first ideas; the price is that the other ideas of every session finish later. **The gate runs with the reserve at 0 first and is reported as it comes out.** The default for production is for the user to choose with the real numbers in front of them.
+
+### D1.4 How the gate runs are made
+
+Six runs, one at a time, nothing else running, each under `caffeinate -i` (a stall during a run corrupts first-idea p90 with nothing to flag it; the event-loop delay in each result file is the check). `loadtest.mjs --broker 1 --label p1-{std,slow}-{1,10,20}` with `--bfl-latency-scale 2.5` for `slow`; `scripts/gate-phase1.mjs` then reads the files, rejects any made with the broker off, a time scale other than 1, the wrong latency scale or the wrong number of sessions, and prints PASS or FAIL per line. The 1-session references are re-run with the broker on (the Phase 0 ones are not accepted).
+
