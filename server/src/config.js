@@ -44,8 +44,9 @@ export const DEFAULTS = {
   TERUCON_WORKERS: '16',
   // Image renders in flight. Blank = 512 with the render broker on (renders then spend their time waiting inside it), 64 with it off.
   TERUCON_RENDER_WORKERS: '',
-  // The render broker (v3 plan, Phase 1): one fair priority queue in front of BFL and Gemini. 0 = every render calls its provider directly, as before.
-  BROKER: '0',
+  // The render broker (v3 plan, Phase 1): one fair priority queue in front of BFL and Gemini. On by default since the Phase 1 gate.
+  // 0 = every render calls its provider directly, as before.
+  BROKER: '1',
   BFL_MAX_CONCURRENT: '22',        // BFL allows 24 active tasks per account; two spare for the admin playground and scripts
   BFL_MIN_CONCURRENT: '8',         // a 429 never lowers the limit under this
   BFL_P0_RESERVE: '0',             // slots only a first idea may take (0 = none)

@@ -148,7 +148,19 @@ test('/health?deep=1 shows the broker for the admin, and the admin overview too'
   assert.ok(o.server.broker && o.server.broker.lanes.bfl.limit === 6);
 });
 
-test('BROKER=0 (the default) builds no broker and keeps the 64-slot render pool', async () => {
+test('the broker is on when BROKER is not set, with the 512-slot render pool', async () => {
+  const { Runtime } = await import('../src/runtime.js');
+  const prev = process.env.BROKER;
+  delete process.env.BROKER;
+  try {
+    const on = new Runtime({ store: rt.store, media: rt.media, bfl: rt.bfl, gemini: rt.gemini, vision: rt.vision });
+    assert.ok(on.broker, 'on by default since the Phase 1 gate');
+    assert.equal(on.renders.limit, 512);
+    on.broker.close();
+  } finally { if (prev === undefined) delete process.env.BROKER; else process.env.BROKER = prev; }
+});
+
+test('BROKER=0 builds no broker and keeps the 64-slot render pool', async () => {
   const { Runtime } = await import('../src/runtime.js');
   const prev = process.env.BROKER;
   process.env.BROKER = '0';

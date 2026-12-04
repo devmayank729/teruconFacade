@@ -2,7 +2,7 @@
 
 ## Phase 1: the render broker. Passed, accepted 2026-12-04
 
-Load tests on 2026-12-04 against the fake providers (no paid calls), `TIME_SCALE=1`. `node scripts/gate-phase1.mjs --date 2026-12-04` (from `server/`) prints GATE: PASS. The first-idea limit applies at 10 sessions only: the user removed it for 20 sessions, which only have to finish without failures.
+Load tests on 2026-12-04 against the fake providers (no paid calls), `TIME_SCALE=1`. `BROKER=1` is the default since this gate; `BROKER=0` in `server/.env` turns it off. `node scripts/gate-phase1.mjs --date 2026-12-04` (from `server/`) prints GATE: PASS. The first-idea limit applies at 10 sessions only: the user removed it for 20 sessions, which only have to finish without failures.
 
 ### Baseline against Phase 1
 
