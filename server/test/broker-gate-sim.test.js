@@ -1,7 +1,7 @@
 // A prediction, not a measurement: the load test's arrival pattern replayed on the REAL broker with a virtual clock (N sessions
-// starting over 5 s, 4 first-round ideas each, render times 12 +/- 4 s x the latency scale, 22 BFL slots). It answers "will the
-// first-idea line of the Phase 1 gate hold?" in milliseconds, and shows what BFL_P0_RESERVE buys. The gate itself is decided by the
-// real load-test runs. PRINT_SIM=1 prints the table.
+// starting over 5 s, 4 first-round ideas each, render times 12 +/- 4 s x the latency scale, 22 BFL slots). It compares first-idea
+// p90 with the allowance the gate uses at 10 sessions (at 20 the gate has no first-idea limit), in milliseconds, and shows what
+// BFL_P0_RESERVE buys. The gate itself is decided by the real load-test runs. PRINT_SIM=1 prints the table.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RenderBroker, watchPriorityOrder } from '../src/broker.js';

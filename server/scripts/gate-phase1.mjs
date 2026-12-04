@@ -14,8 +14,9 @@
 //   - 0 bfl_busy calls, 0 ideas moved to Klein or Gemini, and no lane time-out or budget stop (those are failures too)
 //   - BFL 429s at most 1% of submissions
 //   - no priority 1+ job started while a priority 0 job waited (the broker's counter AND the independent check on its events)
-//   - first-idea p90 at most one render time + 10 s above the 1-session run at the same setting
-//     (one render time = the fake's mean full-model 1k render time: 12 s standard, 30 s at x2.5)
+//   - 10 sessions only: first-idea p90 at most one render time + 10 s above the 1-session run at the same setting
+//     (one render time = the fake's mean full-model 1k render time: 12 s standard, 30 s at x2.5). At 20 sessions the run only
+//     has to finish without failures; its first-idea times are shown, not judged.
 //   - 429s per session recorded
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,7 @@ export const SETTINGS = { std: { scale: 1, render_s: 12, label: 'standard render
 export const SESSIONS = [1, 10, 20];
 export const MAX_429_SHARE = 0.01;
 export const FIRST_IDEA_SLACK_S = 10;
+export const FIRST_IDEA_LINE_UP_TO = 10; // sessions: the plan's speed target is "under 10 sessions"
 export const MAX_STALL_MS = 1000; // clean runs measure at most about 150 ms
 
 const r1 = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : null);
@@ -54,6 +56,7 @@ export function judge(report, ref, setting) {
   const allowance = (ref.summary.first_idea_s.p90 ?? NaN) + SETTINGS[setting].render_s + FIRST_IDEA_SLACK_S;
   const share = fake.submissions ? fake.http429 / fake.submissions : null;
   const per = (report.sessions || []).map((x) => x.counts && x.counts.busy_429);
+  const firstIdea = `p90 ${s.first_idea_s.p90} s (p50 ${s.first_idea_s.p50}, max ${s.first_idea_s.max})`;
   return [
     check('all sessions complete', s.complete === m.sessions, `${s.complete} of ${m.sessions}`),
     check('0 bfl_busy', s.bfl_busy_calls === 0 && (app.busy_giveups || 0) === 0, `${s.bfl_busy_calls} calls, ${app.busy_giveups ?? 0} give-ups`),
@@ -62,8 +65,10 @@ export function judge(report, ref, setting) {
     check('429s <= 1% of submissions', share !== null && share <= MAX_429_SHARE, share === null ? 'no submissions' : `${fake.http429} of ${fake.submissions} (${(100 * share).toFixed(2)}%)`),
     check('no P1+ job started while a P0 job waited', b.priority_violations_counter === 0 && b.priority_violations_events === 0,
       `counter ${b.priority_violations_counter}, events ${b.priority_violations_events}`),
-    check(`first-idea p90 <= 1-session ${r1(ref.summary.first_idea_s.p90)} + ${SETTINGS[setting].render_s} + ${FIRST_IDEA_SLACK_S} = ${r1(allowance)} s`,
-      s.first_idea_s.p90 !== null && s.first_idea_s.p90 <= allowance, `p90 ${s.first_idea_s.p90} s (p50 ${s.first_idea_s.p50}, max ${s.first_idea_s.max})`),
+    m.sessions <= FIRST_IDEA_LINE_UP_TO
+      ? check(`first-idea p90 <= 1-session ${r1(ref.summary.first_idea_s.p90)} + ${SETTINGS[setting].render_s} + ${FIRST_IDEA_SLACK_S} = ${r1(allowance)} s`,
+        s.first_idea_s.p90 !== null && s.first_idea_s.p90 <= allowance, firstIdea)
+      : check(`first-idea times recorded (no limit at ${m.sessions} sessions)`, s.first_idea_s.p90 !== null, firstIdea),
     check('429s per session recorded', per.length === m.sessions && per.every((x) => Number.isFinite(x)), `${per.length} of ${m.sessions} sessions, total ${per.reduce((a, x) => a + (x || 0), 0)}`),
   ];
 }

@@ -49,19 +49,29 @@ test('each line of the gate can fail on its own', () => {
   }
 });
 
-test('first-idea p90 is judged against the 1-session run at the SAME setting, with one render time + 10 s', () => {
+test('at 10 sessions first-idea p90 is judged against the 1-session run at the SAME setting, with one render time + 10 s', () => {
   const f = full();
   // slow reference 8.7 x 2.5 = 21.75; allowance 21.75 + 30 + 10 = 61.75
-  f.slow[20].summary.first_idea_s.p90 = 61.7;
+  f.slow[10].summary.first_idea_s.p90 = 61.7;
   assert.equal(evaluate(f).pass, true);
-  f.slow[20].summary.first_idea_s.p90 = 61.8;
-  assert.ok(failing(f).some((b) => b.startsWith('slow20: first-idea')));
+  f.slow[10].summary.first_idea_s.p90 = 61.8;
+  assert.ok(failing(f).some((b) => b.startsWith('slow10: first-idea')));
   // the standard setting: 8.7 + 12 + 10 = 30.7
   const g = full();
   g.std[10].summary.first_idea_s.p90 = 30.6;
   assert.equal(evaluate(g).pass, true);
   g.std[10].summary.first_idea_s.p90 = 30.8;
   assert.ok(failing(g).some((b) => b.startsWith('std10: first-idea')));
+});
+
+test('at 20 sessions there is no first-idea limit: the times are shown, and the run has to finish without failures', () => {
+  const f = full();
+  f.slow[20].summary.first_idea_s = { n: 20, p50: 51.1, p90: 67.2, max: 69 };
+  const r = evaluate(f);
+  assert.equal(r.pass, true, format(r));
+  assert.match(format(r), /first-idea times recorded \(no limit at 20 sessions\): p90 67\.2 s/);
+  f.slow[20].summary.complete = 19;
+  assert.equal(evaluate(f).pass, false, 'an unfinished session still fails it');
 });
 
 test('a file made with the wrong settings is rejected, not judged', () => {

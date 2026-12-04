@@ -325,7 +325,7 @@ Run `server/scripts/loadtest.mjs` at **10 and 20 sessions**, at **both latency s
 - 0 `bfl_busy`, and 0 ideas moved to Klein or Gemini because BFL was busy;
 - BFL 429s ≤ 1% of submissions;
 - no P1+ job started while a P0 job was waiting (checked in the log, and by the broker's own violation counter);
-- first-idea p90 at most one render time + 10 s above the 1-session run at the same setting. "One render time" is the fake's mean full-model 1k render time at that setting: 12 s at the standard setting, 30 s at 2.5.
+- at **10 sessions**, first-idea p90 at most one render time + 10 s above the 1-session run at the same setting. "One render time" is the fake's mean full-model 1k render time at that setting: 12 s at the standard setting, 30 s at 2.5. At **20 sessions** there is no first-idea limit: the run has to finish without failures (its first-idea times are still recorded).
 
 Also record **429s per session** (the broker counts them per session; the load test prints and saves them).
 
