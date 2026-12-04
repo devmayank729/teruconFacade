@@ -117,6 +117,12 @@ export const tasks = {
     };
   },
 
+  /** The two pictures of a check (gemini.checkEdit) at 1024 px: { photo, edited } image bytes -> the same, as JPEGs. */
+  async checkPair({ photo, edited }) {
+    const small = async (b) => { const i = await loadRgb(buf(b), 1024); return toJpeg(i.data, i.w, i.h, 88); };
+    return { photo: await small(photo), edited: await small(edited) };
+  },
+
   /** The labelled true-scale layout draft (every renderer failed, or none is configured):
    *  { ...ctxInputs, spec, cat } -> { display, alphaPng, W, H }. */
   async draftRender(p) {

@@ -165,6 +165,100 @@ test('FINAL_STRUCTURE_CHECK=1 wires the check into the four designs', async () =
   } finally { delete process.env.FINAL_STRUCTURE_CHECK; }
 });
 
+// ---- reel ideas (REEL_CHECK)
+
+/** A new visitor whose photo is uploaded: the four ideas are planned and drawn at once. Returns its session id. */
+async function uploader() {
+  const made = await (await j('POST', '/sessions', { door: 'D2' })).json();
+  await j('PATCH', `/sessions/${made.session_id}/brief`, { schema: 'brief.v1', client_rev: 1, door: 'D2', purpose: PURPOSE, budget: BUDGET }, made.token);
+  const form = new FormData();
+  form.append('file', new Blob([photo], { type: 'image/jpeg' }), 'p.jpg');
+  const up = await fetch(`${base}/sessions/${made.session_id}/photo`, { method: 'POST', headers: { authorization: 'Bearer ' + made.token }, body: form });
+  assert.equal(up.status, 202);
+  return made.session_id;
+}
+const reelOf = async (s) => { const r = (await rt.store.getSession(s)).reel || {}; return (r.order || []).map((rid) => ({ rid, ...r.items[rid] })); };
+const eventsOf = async (s, name) => (await rt.store.eventsAfter(s, 0, 500)).filter((e) => e.name === name);
+async function ideasSettled(s) {
+  await until(async () => { const items = await reelOf(s); return items.length >= 4 && items.every((i) => ['ready', 'failed'].includes(i.status)); });
+  await until(async () => ((await rt.store.getSession(s)).photo || {}).status === 'ready');
+  await sleep(500);
+  await rt.renders.onIdle();
+  return reelOf(s);
+}
+const counters = () => ({ edit: fake.stats.gemini.editCheck, bfl: fake.stats.bfl.accepted, gemini: fake.stats.gemini.image });
+const since = (c) => { const n = counters(); return { checks: n.edit - c.edit, renders: n.bfl - c.bfl, geminiImages: n.gemini - c.gemini }; };
+
+test('REEL_CHECK: a hit on one idea is drawn once more with the stricter prompt, and all four ideas arrive', async () => {
+  fake.set({ lettering: false, structure: 1, checkDown: false });
+  process.env.REEL_CHECK = '1';
+  try {
+    const c = counters();
+    const s = await uploader();
+    const items = await ideasSettled(s);
+    assert.deepEqual(items.map((i) => i.status), ['ready', 'ready', 'ready', 'ready']);
+    assert.deepEqual(since(c), { checks: 5, renders: 5, geminiImages: 0 });
+    assert.equal((await eventsOf(s, 'reel_failed')).length, 0);
+    const recs = (await rt.store.listGenerations({ limit: 1000 })).filter((g) => g.sid === s && g.kind === 'reel');
+    const retried = recs.filter((g) => g.calls.length === 2);
+    assert.equal(retried.length, 1);
+    assert.deepEqual(retried[0].calls.map((x) => x.outcome), ['structure_added', 'ok']);
+    assert.ok(retried[0].calls[0].check.added_floors_or_balconies);
+  } finally { delete process.env.REEL_CHECK; }
+});
+
+test('REEL_CHECK: turned down twice, an idea fails: no other model, no redraw after the photo read, no draft', async () => {
+  fake.set({ lettering: false, structure: true, checkDown: false });
+  process.env.REEL_CHECK = '1';
+  try {
+    const c = counters();
+    const s = await uploader();
+    const items = await ideasSettled(s);
+    assert.deepEqual(items.map((i) => i.status), ['failed', 'failed', 'failed', 'failed']);
+    assert.deepEqual(since(c), { checks: 8, renders: 8, geminiImages: 0 }, 'two tries each, nothing else, even after the read finished');
+    assert.equal((await eventsOf(s, 'reel_failed')).length, 4);
+    assert.equal((await eventsOf(s, 'reel_ready')).length, 0, 'nothing with added structure is ever shown');
+    const recs = (await rt.store.listGenerations({ limit: 1000 })).filter((g) => g.sid === s && g.kind === 'reel');
+    assert.ok(recs.every((g) => g.status === 'failed' && /added structure or text/.test(g.note)), JSON.stringify(recs.map((g) => [g.status, g.note])));
+
+    // The compositor path (an idea redrawn after the read) rejects the same way.
+    const sess = await rt.store.getSession(s);
+    const rid = sess.reel.order[0];
+    const { reelJob } = await import('../src/pipeline/reel.js');
+    await rt.store.set(s, { [`reel.items.${rid}.status`]: 'queued' });
+    const d = counters();
+    await reelJob.run(rt, s, rid, true, sess.photo.photo_id, false);
+    assert.equal((await reelOf(s))[0].status, 'failed');
+    assert.deepEqual(since(d), { checks: 2, renders: 2, geminiImages: 0 });
+
+    // ... and a clean one is shown.
+    fake.set({ structure: false });
+    await rt.store.set(s, { [`reel.items.${rid}.status`]: 'queued' });
+    await reelJob.run(rt, s, rid, true, sess.photo.photo_id, false);
+    assert.equal((await reelOf(s))[0].status, 'ready');
+  } finally { delete process.env.REEL_CHECK; }
+});
+
+test('REEL_CHECK: when the check cannot answer, ideas are shown and marked unchecked', async () => {
+  fake.set({ lettering: false, structure: true, checkDown: true });
+  process.env.REEL_CHECK = '1';
+  try {
+    const s = await uploader();
+    const items = await ideasSettled(s);
+    assert.deepEqual(items.map((i) => i.status), ['ready', 'ready', 'ready', 'ready']);
+    const recs = (await rt.store.listGenerations({ limit: 1000 })).filter((g) => g.sid === s && g.kind === 'reel');
+    assert.ok(recs.every((g) => g.unchecked === true), JSON.stringify(recs.map((g) => g.unchecked)));
+  } finally { delete process.env.REEL_CHECK; fake.set({ checkDown: false }); }
+});
+
+test('REEL_CHECK off: ideas are not checked', async () => {
+  fake.set({ lettering: false, structure: true, checkDown: false });
+  const c = counters();
+  const items = await ideasSettled(await uploader());
+  assert.ok(items.every((i) => i.status === 'ready'));
+  assert.equal(since(c).checks, 0);
+});
+
 // Last on purpose: the call that was given up on keeps retrying inside the Gemini client for a few seconds, and the fake would
 // count those retries against a following test.
 test('a check slower than its limit does not hold the image back', async () => {

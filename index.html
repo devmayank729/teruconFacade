@@ -1559,7 +1559,7 @@ class Component extends DCLogic {
     const photoUrl = s.photo ? this.cssUrl(s.photo.url) : '';
     // The cards appear the moment the photo is in: before the server has planned the ideas, four placeholders over
     // the user's own photo, each replaced by its image as soon as that one is drawn.
-    const ph = !all.length && !!s.photo && s.photoState !== 'failed';
+    const ph = !s.reel.length && !!s.photo && s.photoState !== 'failed';
     const items = ph ? [0, 1, 2, 3].map(i => ({ id: 'ph-' + i, label: 'Idea ' + (i + 1), summary: '', styleLabel: (VARS[i] || [])[1] || '', placeholder: true })) : all;
     const ready = all.filter(r => r.url).length, pending = items.filter(r => !r.url).length, cols = g.phone ? 1 : this.reelCols(g.main, ar);
     const head = {
@@ -1570,7 +1570,7 @@ class Component extends DCLogic {
     const busy = s.moreBusy || pending > 0, canMore = !!s.photo && !ph && all.length > 0 && all.length < 16;
     return B(Object.assign({
       key: 'reel-' + ctx, isReel: true, hasItems: items.length > 0, empty: !items.length,
-      emptyText: 'Add a photo to see ideas on your building.',
+      emptyText: s.photo && s.reel.length ? 'We could not draw ideas on this photo. Your four designs are not affected.' : 'Add a photo to see ideas on your building.',
       hasProgress: pending > 0, progress: ph ? 'Starting four ideas on your photo…' : ready + ' of ' + all.length + ' ideas ready · the rest are on their way', progPct: all.length ? Math.round(100 * (ready + .4) / all.length) : 8,
       // phones: one swipeable row of large cards; wider screens: 4 across, or 2 across when 4 would be too small
       flow: g.phone ? 'column' : 'row', cols: g.phone ? 'none' : 'repeat(' + cols + ', minmax(0, 1fr))', autoCols: g.phone ? '86%' : 'auto', ox: g.phone ? 'auto' : 'visible', snap: g.phone ? 'x mandatory' : 'none',

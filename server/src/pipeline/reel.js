@@ -4,17 +4,18 @@
 // shape the finals, and "More ideas" adds four at a time, planned from the whole brief and the reactions, on design moves
 // not shown yet.
 import { PRIORITY } from '../broker.js';
-import { env } from '../config.js';
+import { env, envOn } from '../config.js';
 import { designContext, nicheFor, planReel, reelItems } from '../design.js';
 import { StaleJob, isNoProvider } from '../errors.js';
 import { NOOP_GEN, clientOf, designSummary } from '../genlog.js';
 import { log } from '../log.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
-import { compileReelPhotoPrompt, compileReelPrompt, promptVersion } from '../prompts.js';
+import { allowedChanges, compileReelPhotoPrompt, compileReelPrompt, promptVersion } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, getPath, jsonable, now, pyRound, stableHash } from '../util.js';
 import { lanczosResize, loadRgb, toJpeg } from '../vision/image.js';
 import { REEL_MIN_SIDE, REEL_ROUND, MAX_REEL_ITEMS, loadPhotoInputs, photoCurrent, photoKeys } from './common.js';
+import { checkReasons, runCheck } from './check.js';
 import { renderOnPhoto } from './render.js';
 import { VARIANTS } from '../config.js';
 
@@ -138,6 +139,28 @@ async function recode(raw) {
 
 /** What renderReelFromPhoto returns when the photo or the idea went away while it waited for a render slot. */
 export const STALE_REEL = Symbol('stale reel');
+/** What it returns when the check (REEL_CHECK) turned the idea down and one stricter try gave nothing better: the idea ends as
+ *  failed, with no other model, no redraw after the photo read and no layout draft. */
+export const REEL_REJECTED = Symbol('reel rejected by the check');
+const CHECK_LIMIT_S = 15; // a first idea does not wait longer than this for its check
+
+/** Ask the check about one drawn idea. null = show it (clean, or no answer: the record is then marked unchecked), otherwise
+ *  { reason, answer } for the call that drew it. */
+async function checkIdea(rt, { g, ctx, tag, photo, edited, spec, cat }) {
+  let answer = null;
+  try {
+    const small = await rt.vision.run('checkPair', { photo, edited });
+    answer = await runCheck(rt, {
+      sid: ctx?.sid ?? '', item: ctx?.rid ?? null, priority: ctx?.priority ?? PRIORITY.SOON, limitS: CHECK_LIMIT_S,
+      photo: Buffer.from(small.photo), edited: Buffer.from(small.edited), allowed: allowedChanges(spec, cat),
+    });
+  } catch (e) { log.warn('reel %s: the check could not run: %s', tag, errMessage(e)); }
+  if (!answer) { g.note({ unchecked: true }); log.warn('reel %s: shown without a structure check', tag); return null; }
+  const reasons = checkReasons(answer);
+  if (!reasons.length) return null;
+  log.warn('reel %s: the check turned it down [%s]', tag, reasons.join(', '));
+  return { reason: reasons.at(-1), answer };
+}
 
 /** Broker options for one idea's provider call. `ctx` = { sid, rid, priority, isStale } (null outside a job: no queue identity).
  *  A fallback call (Klein after the full model, Gemini after BFL) is a retry, so it is never later than PRIORITY.SOON. */
@@ -147,9 +170,9 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
 });
 
 /** An image model edits the uploaded photo directly: no masks or layout draft, so it needs no photo read. Returns a JPEG,
- *  null when every provider fails (the caller then falls back), or STALE_REEL when the idea is no longer wanted. A render
- *  that ran out of budget or patience (session_budget, lane_timeout) does not try another model: that would be the same
- *  lane, or a different look chosen only because we were busy. */
+ *  null when every provider fails (the caller then falls back), STALE_REEL when the idea is no longer wanted, or
+ *  REEL_REJECTED (REEL_CHECK only). A render that ran out of budget or patience (session_budget, lane_timeout) does not try
+ *  another model: that would be the same lane, or a different look chosen only because we were busy. */
 export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null) {
   const version = promptVersion();
   const prompt = compileReelPhotoPrompt(spec, cat, brief, { version });
@@ -161,40 +184,78 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
     photo = { data: await lanczosResize(photo.data, photo.w, photo.h, 3, nw, nh), w: nw, h: nh, c: 3 };
   }
   const ref = await toJpeg(photo.data, photo.w, photo.h, 92);
-  let noProvider = false;
-  if (rt.bfl.enabled) {
-    const paths = reelModelPaths();
-    for (let i = 0; i < paths.length; i++) {
-      const path = paths[i];
-      const t = now();
-      const q = reelQueue(ctx, g, 'bfl', bflPriceUsd(path, env('REEL_RESOLUTION')), i > 0);
-      try {
-        const raw = await rt.viaBroker(q, (m) => rt.bfl.generate(path, prompt, [ref], env('REEL_RESOLUTION'), 'auto', 300, `reel ${tag}`, m));
-        const out = await recode(raw);
-        g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, wait_s: q.meta.wait_s, usd: q.meta.usd_est });
-        log.info('reel %s: rendered on %s in %ss', tag, path, (q.meta.run_s ?? now() - t).toFixed(1));
-        return out;
-      } catch (e) {
-        if (e instanceof StaleJob) return STALE_REEL;
-        g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
-        log.warn('reel %s: render %s on %s after %ss: %s', tag, e instanceof RenderError ? 'failed' : 'error', path, (q.meta.run_s ?? now() - t).toFixed(1), errMessage(e));
-        if (isNoProvider(e)) { noProvider = true; break; }
-      }
-    }
-  }
-  if (rt.gemini.enabled && !noProvider) {
+
+  // One draw on one model. { out, entry } (the JPEG and its line in the log), { error } or STALE_REEL. `fallback`: not the
+  // first model tried, so never later than PRIORITY.SOON; `priority` sets it outright (the check's second try).
+  const queued = (lane, estUsd, fallback, priority) => ({ ...reelQueue(ctx, g, lane, estUsd, fallback), ...(priority === undefined ? {} : { priority }) });
+  const onBfl = async (path, text, fallback, priority) => {
     const t = now();
-    const q = reelQueue(ctx, g, 'gemini', geminiPriceUsd('image'), rt.bfl.enabled);
+    const q = queued('bfl', bflPriceUsd(path, env('REEL_RESOLUTION')), fallback, priority);
+    try {
+      const raw = await rt.viaBroker(q, (m) => rt.bfl.generate(path, text, [ref], env('REEL_RESOLUTION'), 'auto', 300, `reel ${tag}`, m));
+      const out = await recode(raw);
+      const entry = g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+      log.info('reel %s: rendered on %s in %ss', tag, path, (q.meta.run_s ?? now() - t).toFixed(1));
+      return { out, entry };
+    } catch (e) {
+      if (e instanceof StaleJob) return STALE_REEL;
+      g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+      log.warn('reel %s: render %s on %s after %ss: %s', tag, e instanceof RenderError ? 'failed' : 'error', path, (q.meta.run_s ?? now() - t).toFixed(1), errMessage(e));
+      return { error: e };
+    }
+  };
+  const onGemini = async (text, fallback, priority) => {
+    const t = now();
+    const q = queued('gemini', geminiPriceUsd('image'), fallback, priority);
     const took = () => q.meta.run_s ?? now() - t;
     try {
-      const raw = await rt.viaBroker(q, (m) => rt.gemini.editImage(prompt, [ref], undefined, m));
-      if (raw) { const out = await recode(raw); g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), wait_s: q.meta.wait_s, usd: q.meta.usd_est }); log.info('reel %s: rendered on Gemini in %ss', tag, took().toFixed(1)); return out; }
-      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), outcome: 'gemini_empty', wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+      const raw = await rt.viaBroker(q, (m) => rt.gemini.editImage(text, [ref], undefined, m));
+      if (!raw) {
+        g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), outcome: 'gemini_empty', wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+        return { error: null };
+      }
+      const out = await recode(raw);
+      const entry = g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+      log.info('reel %s: rendered on Gemini in %ss', tag, took().toFixed(1));
+      return { out, entry };
     } catch (e) {
       if (e instanceof StaleJob) return STALE_REEL;
       g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
       log.warn('reel %s: render on Gemini failed after %ss: %s', tag, took().toFixed(1), errMessage(e));
+      return { error: e };
     }
+  };
+
+  // The image to show. With REEL_CHECK a draw the check turns down gets exactly one more, on the same model with the stricter
+  // prompt; anything but a showable image from that try rejects the idea.
+  const accept = async (first, again) => {
+    if (!envOn('REEL_CHECK')) return first.out;
+    let hit = await checkIdea(rt, { g, ctx, tag, photo: ref, edited: first.out, spec, cat });
+    if (!hit) return first.out;
+    Object.assign(first.entry, { outcome: hit.reason, check: hit.answer });
+    const second = await again(compileReelPhotoPrompt(spec, cat, brief, { version, attempt: 1 }));
+    if (second === STALE_REEL) return STALE_REEL;
+    if (!second.out) return REEL_REJECTED;
+    hit = await checkIdea(rt, { g, ctx, tag, photo: ref, edited: second.out, spec, cat });
+    if (!hit) return second.out;
+    Object.assign(second.entry, { outcome: hit.reason, check: hit.answer });
+    return REEL_REJECTED;
+  };
+
+  let noProvider = false;
+  if (rt.bfl.enabled) {
+    const paths = reelModelPaths();
+    for (let i = 0; i < paths.length; i++) {
+      const r = await onBfl(paths[i], prompt, i > 0);
+      if (r === STALE_REEL) return STALE_REEL;
+      if (r.out) return accept(r, (text) => onBfl(paths[i], text, true, PRIORITY.SOON));
+      if (isNoProvider(r.error)) { noProvider = true; break; }
+    }
+  }
+  if (rt.gemini.enabled && !noProvider) {
+    const r = await onGemini(prompt, rt.bfl.enabled);
+    if (r === STALE_REEL) return STALE_REEL;
+    if (r.out) return accept(r, (text) => onGemini(text, true, PRIORITY.SOON));
   }
   return null;
 }
@@ -240,10 +301,23 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
     return !s || (pid ? !photoCurrent(s, pid) : false) || !(((s.reel || {}).order) || []).includes(rid);
   };
   const ctx = { sid, rid, priority, isStale };
+  // REEL_CHECK turned the idea down twice: it ends as failed (the page drops the card). Nothing else is drawn for it.
+  const rejectIdea = async () => {
+    const s = await rt.store.getSession(sid);
+    if ((pid && !photoCurrent(s, pid)) || !(((s || {}).reel || {}).order || []).includes(rid)) {
+      await g.drop('the photo was replaced, or the ideas were re-planned, while this idea was checked');
+      return;
+    }
+    log.warn('reel %s: not shown: the check turned it down and the second try was no better', tag);
+    await rt.store.set(sid, { [`reel.items.${rid}.status`]: 'failed' });
+    await g.finish('failed', { note: 'the check found added structure or text; one stricter try did not fix it, so the idea is not shown' });
+    await rt.emit(sid, 'reel_failed', { reel_id: rid });
+  };
   if (pid && quick) {
     const data = await rt.media.get(photoKeys(sid, pid).orig);
     if (data) { out = await renderReelFromPhoto(rt, data, spec, cat, tag, brief, g, ctx); preview = out === null; }
     if (out === STALE_REEL) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
+    if (out === REEL_REJECTED) { await rejectIdea(); return; }
     if (out === null) {
       // Every image model failed. Park the item; when the photo read finishes, maybeRenderReel renders it on the
       // compositor path. Mark first, then look, so the read cannot slip between the two.
@@ -263,10 +337,11 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
       const lean = { scope: { mode: 'all' }, existing_windows: 'keep', makeover: 'replace' };
       const paths = reelModelPaths();
       const opts = { sess, inputs, brief: lean, spec, resolution: env('REEL_RESOLUTION'), maxAttempts: 1, strictChecks: false, tag: `reel ${tag}`, g,
-        priority, isStale, kind: 'reel', item: rid };
+        priority, isStale, kind: 'reel', item: rid, ...(envOn('REEL_CHECK') ? { edit: { limitS: CHECK_LIMIT_S, priority, rejectRetry: true } } : {}) };
       let res = await renderOnPhoto(rt, { ...opts, path: paths[0] });
-      if (res.preview && rt.bfl.enabled && res.reasons.includes('bfl_rejected') && paths.length > 1) res = await renderOnPhoto(rt, { ...opts, path: paths[1], priority: Math.min(priority, PRIORITY.SOON) });
+      if (!res.rejected && res.preview && rt.bfl.enabled && res.reasons.includes('bfl_rejected') && paths.length > 1) res = await renderOnPhoto(rt, { ...opts, path: paths[1], priority: Math.min(priority, PRIORITY.SOON) });
       if (res.stale) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
+      if (res.rejected) { await rejectIdea(); return; }
       out = res.display; preview = res.preview;
       if (preview) log.info('reel %s kept as preview after %d attempt(s): %s', rid, res.attempts || 0, res.reasons.join(', ') || 'no render');
     }
