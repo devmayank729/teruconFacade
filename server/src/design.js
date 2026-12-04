@@ -443,8 +443,9 @@ export function buildSpec(variant, base, ground, accent, brief, cat, ctx, score 
   };
   const slots = { base: base.id, ground: ground.id, accent: acc };
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
+  const keepWalls = !!(ctx.req && ctx.req.keepWalls); // only glass was picked: the walls are not reclad
   const products = [], seen = new Set();
-  for (const z of SLOT_ZONES) {
+  for (const z of keepWalls ? [] : SLOT_ZONES) { // what is applied: a wall product that is not is not listed
     const pid = slots[zones[z]] || base.id;
     if (!seen.has(`${z}|${pid}`)) {
       seen.add(`${z}|${pid}`);
@@ -462,7 +463,7 @@ export function buildSpec(variant, base, ground, accent, brief, cat, ctx, score 
     makeover: brief.makeover || 'replace', existing_windows: brief.existing_windows || 'keep',
     tier: ctx.tier, products,
     summary: mv.label ? `${mv.label}: ${summary}` : summary,
-    ...(ctx.req && ctx.req.keepWalls ? { keep_walls: true } : {}), // only glass was picked: the walls are not reclad
+    ...(keepWalls ? { keep_walls: true } : {}),
   };
 }
 

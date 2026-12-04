@@ -53,7 +53,7 @@ export async function renderOnPhoto(rt, o) {
   const swatches = [], swatchRows = [];
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   for (const [slot, where] of [['base', 'main walls'], ['ground', 'ground floor'], ['accent', 'accents']]) {
-    if (shown.scoped && !shown.scoped.slots.includes(slot)) continue;
+    if (spec.keep_walls || (shown.scoped && !shown.scoped.slots.includes(slot))) continue; // no sample for a wall that stays
     const p = byid.get(spec.slots[slot] || '');
     if (!p || !p.img_key || swatches.length >= MAX_SWATCHES) continue;
     const data = await rt.media.get(p.img_key);
