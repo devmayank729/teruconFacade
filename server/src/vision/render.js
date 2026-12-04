@@ -215,12 +215,22 @@ export function renderZone(ctx, brief) {
   return { zone, align, scope: info, region };
 }
 
-/** A work-grid mask as a smooth 0..1 blend weight at canvas size (bilinear upsampling, then a Gaussian edge). */
-export function softAlpha(mask, h, w, W, H, feather) {
+/** A work-grid mask as a smooth 0..1 blend weight at canvas size (bilinear upsampling, then a Gaussian edge). The plain
+ *  Gaussian edge spreads half outside the mask. With `inward` (ALPHA_INWARD) the edge lies wholly inside it: the weight is
+ *  exactly 0 outside, so no generated pixel passes the scope. The zone is shrunk by 2 x feather before the blur, which leaves
+ *  a step of about 2% where the weight is cut (shrinking by 1 x feather would leave about 16%). The image border does not
+ *  shrink the zone. Parts of a zone thinner than about 4 x feather keep the photo. */
+export function softAlpha(mask, h, w, W, H, feather, inward = false) {
   const f = Float32Array.from(mask);
   let a = cv.resize(f, h, w, 1, W, H, 'linear', 'f32');
+  let zone = null;
+  if (inward) {
+    zone = new Uint8Array(a.length); // the zone as the canvas sees it: more than half covered
+    for (let i = 0; i < a.length; i++) zone[i] = a[i] > 0.5 ? 1 : 0;
+    a = Float32Array.from(feather > 0 ? cv.erodeDisk(zone, H, W, Math.ceil(2 * feather)) : zone);
+  }
   if (feather > 0) a = cv.gaussF32(a, H, W, feather);
-  for (let i = 0; i < a.length; i++) a[i] = Math.min(1, Math.max(0, a[i]));
+  for (let i = 0; i < a.length; i++) a[i] = zone && !zone[i] ? 0 : Math.min(1, Math.max(0, a[i]));
   return a;
 }
 

@@ -1,6 +1,7 @@
 // Render one design on the user's photo at full resolution, lock the scope, check, retry.
 import { catalogueProducts } from '../catalogue.js';
 import { PRIORITY } from '../broker.js';
+import { envOn } from '../config.js';
 import { StaleJob, isNoProvider } from '../errors.js';
 import { log } from '../log.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
@@ -29,7 +30,7 @@ export async function renderOnPhoto(rt, o) {
   // `inputs.brief` builds the photo context (the user's width, floors and painted mask); `brief` decides the render zone and
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
-    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null } = o;
+    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD') } = o;
   const tJob = now();
   const cat = await rt.catalogue();
   const origJpeg = await rt.media.get(photoKeys(sess._id, sess.photo.photo_id).orig);
@@ -93,7 +94,7 @@ export async function renderOnPhoto(rt, o) {
       return { stale: true };
     }
     const wantSmall = strictChecks && rt.gemini.enabled;
-    const fin = await rt.vision.run('finishRender', { ...base, gen: raw, wantSmall });
+    const fin = await rt.vision.run('finishRender', { ...base, gen: raw, wantSmall, alphaInward });
     if (fin.badImage) {
       log.warn('render %s attempt %d (%s): the provider returned an image that cannot be read', tag, n, prov);
       call.outcome = 'bad_image';

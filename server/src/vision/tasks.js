@@ -90,7 +90,7 @@ export const tasks = {
   },
 
   /** Align a generated image to the canvas, keep the photo's own pixels outside the zone, and measure how well it fits:
-   *  { ...ctxInputs, origJpeg, resolution, gen, wantSmall } -> { ncc, full, display, alphaPng, W, H, got, small }. */
+   *  { ...ctxInputs, origJpeg, resolution, gen, wantSmall, alphaInward } -> { ncc, full, display, alphaPng, W, H, got, small }. */
   async finishRender(p) {
     const ctx = await getCtx(p);
     const rz = renderZone(ctx, p.zoneBrief || p.brief);
@@ -101,7 +101,7 @@ export const tasks = {
     const got = `${gen.w}x${gen.h}`;
     gen = await fitCanvas(gen, W, H);
     const diag = Math.hypot(W, H);
-    const alpha = softAlpha(rz.zone, ctx.h, ctx.w, W, H, Math.max(1.5, 0.0012 * diag));
+    const alpha = softAlpha(rz.zone, ctx.h, ctx.w, W, H, Math.max(1.5, 0.0012 * diag), !!p.alphaInward);
     const keep = cv.resizeTo(rz.align, ctx.h, ctx.w, 1, W, H, true);
     const { img: aligned, ncc } = eccAlign(gen.data, photo.data, keep, W, H);
     const out = blend(aligned, photo.data, alpha);
