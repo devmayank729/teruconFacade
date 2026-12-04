@@ -65,6 +65,7 @@ export function classifyPrompt(prompt = '') {
  *   structure   the edit check's "added floors or balconies": true, false, or a number of times to answer true (fake.set)
  *   checkDown   true = the edit check answers HTTP 500
  *   bflRefuse   (prompt) => true: that BFL render ends as "Request Moderated" (fake.set)
+ *   geminiNoImage (prompt) => true: the Gemini image model answers without a picture (fake.set)
  *   gpu         { response, maxInputs = 2, targetInputs = 1, maxContainers = 10, scaledownS = 300, failFirst = 0 }
  *               `response` = { npz, summary, outline } (base64 strings for npz and outline) to serve for every photo
  *               instead of the primed cache
@@ -81,7 +82,7 @@ export async function startFakeProviders(opts = {}) {
   const gpuOpt = { maxInputs: 2, targetInputs: 1, maxContainers: 10, scaledownS: 300, failFirst: 0, ...(opts.gpu || {}) };
   const state = {
     lettering: !!opts.lettering, facts: opts.facts || FACADE4_FACTS, structure: opts.structure || false, checkDown: !!opts.checkDown,
-    bflRefuse: opts.bflRefuse || null,
+    bflRefuse: opts.bflRefuse || null, geminiNoImage: opts.geminiNoImage || null,
   };
   // true / false, or "true for the next N checks"
   const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
@@ -166,6 +167,7 @@ export async function startFakeProviders(opts = {}) {
     if ((cfg.responseModalities || []).includes('IMAGE')) {
       stats.gemini.image++;
       await sleep(draw(lat.gemini.image) * 1000);
+      if (state.geminiNoImage?.((b.contents?.[0]?.parts || []).map((x) => x.text || '').join(''))) return reply({});
       const part = (b.contents?.[0]?.parts || []).find((p) => p.inlineData?.data);
       const img = await renderSample(part?.inlineData?.data);
       return send(res, 200, { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/jpeg', data: img.toString('base64') } }] } }] });

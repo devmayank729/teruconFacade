@@ -189,6 +189,26 @@ test('an idea pair drawn by two different image models is drawn again once, then
   assert.match(r.lines.join('\n'), /p01-idea1: different models .*drawing the pair again/);
 });
 
+test('an idea with no picture on either side is left out without a redraw and the run goes on; a design with none stops it', async () => {
+  const idea = (p) => p.includes('Show the building completed');
+  fake.set({ structure: false, bflRefuse: idea, geminiNoImage: idea });
+  const at = { bfl: fake.stats.bfl.accepted, image: fake.stats.gemini.image };
+  const r = await run(['--yes', '--n', '1']);
+  fake.set({ bflRefuse: null, geminiNoImage: null });
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.equal(r.results.stopped, undefined);
+  assert.deepEqual(r.results.skipped, [{ photo: 1, kind: 'idea', idea: 1, why: 'neither_side' }, { photo: 1, kind: 'idea', idea: 2, why: 'neither_side' }]);
+  assert.deepEqual(r.results.no_image, [], "not counted against B");
+  assert.deepEqual(r.results.pairs.map((p) => p.id), ['p01-modern']);
+  assert.equal(fake.stats.bfl.accepted - at.bfl, 2 + 8, 'the design pair, then both BFL models once for each side of each idea');
+  assert.equal(fake.stats.gemini.image - at.image, 4, 'once a side: no second take');
+
+  fake.set({ bflRefuse: () => true, geminiNoImage: () => true });
+  const down = await run(['--yes', '--n', '1']);
+  fake.set({ bflRefuse: null, geminiNoImage: null });
+  assert.deepEqual([down.code, down.results.stopped, down.results.pairs.length, down.results.skipped.length], [1, 'no_images', 0, 0]);
+});
+
 test('the pass mark: designs and ideas apart,80% with 16 or more voted, B showing nothing counts against, invented B images fail', () => {
   const votes = (kind, b, ties, a, extra = {}) => Object.fromEntries([...Array(b).fill('B'), ...Array(ties).fill('tie'), ...Array(a).fill('A')]
     .map((winner, i) => [`${kind}${i}`, { kind, winner, invented: { A: false, B: false }, ...extra }]));

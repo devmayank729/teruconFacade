@@ -158,6 +158,7 @@ async function describe(args, { photos, all, maxUsd }, out) {
   out(`Pass: B wins or ties on at least ${PASS.share * 100}% of pairs, for designs (${PASS.minVoted} or more voted) and for ideas (${PASS.minVoted} or more voted), and no B image is ticked for invented floors or openings.`);
   out('If the check turns B\'s idea down twice, B has nothing to show: that pair is not voted, counts as a loss for B and is listed.');
   out('An idea pair drawn by two different image models (a refusal or an error) is drawn again once, then left out.');
+  out('An idea with no picture on either side is left out (not counted against B); a design with none on either side stops the run.');
   out('A photo the photo read rejects is only found out with --yes, so add a spare or two if you can.');
 }
 
@@ -301,7 +302,14 @@ async function render(args, out) {
           }
           if (capHit) break;
           const { A, B } = got;
-          if (A.failed && B.failed) { out('Neither side produced an image: the image model is not working. Stopping.'); results.stopped = 'no_images'; save(); return 1; }
+          if (A.failed && B.failed) {
+            // No design from either side means the image models are down: stop. An idea can fail on its own (a model that
+            // refuses its prompt): it is left out, not drawn again, and the run goes on.
+            if (kind === 'design') { out('Neither side produced an image: the image model is not working. Stopping.'); results.stopped = 'no_images'; save(); return 1; }
+            why = 'neither_side';
+            out(`  ${id}: no picture on either side; left out`);
+            break;
+          }
           // A pair is only fair, and only safe to show, when B was really checked and both ideas were drawn by the same model.
           // (A design B ends on another model when the check turns BFL's tries down: that is what the app would show.)
           why = B.unchecked ? 'unchecked' : A.failed || B.failed ? 'no_image'
