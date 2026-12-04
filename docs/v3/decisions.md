@@ -166,3 +166,16 @@ The stall rule was added after a real miss: on the first full pass the lid was c
 3. Cap $9 for this run (`--max-usd 9`; the default stays 5). Pass: 80% of voted pairs, designs and ideas apart, 16 or more voted each.
 
 **Not covered by the answers, chosen here and shown in the dry run so it can be changed before the run:** an idea the check turns down twice leaves B with nothing to show. That pair is not voted; it counts as a loss for B in the 80% (not toward the 16 voted) and is listed. An idea pair whose two sides came from different models (a fallback after an error) is drawn again once, then left out.
+
+## Phase 4
+
+The user approved the plan on 2026-12-04: branch `v3/phase4`; Premium loses its extra price step; glass-only customers keep their walls; a slot with no allowed product takes the base wall's.
+
+### D4.1 What the code does that the plan does not spell out (check these)
+
+1. **Under `STRICT_SYSTEMS`, no new glazing unless glass was asked for.** "Asked" = new windows, the glass system, a glass share or a glass look. First ideas are planned before any of that is answered, so **they lose their glazing patterns** (ribbon bands, bays).
+2. **Price tier:** one step above the budget for every design. When none of the allowed systems is sold within it, the customer's system wins. A design move that cannot be built within it is swapped for another.
+3. **Glass only:** the walls are not reclad in the prompts and no design move is described. **The price estimate and the layout draft still count and draw the walls.** Not changed.
+4. **Scoped prompts:** a design idea whose main part is out of scope (a stone base when the ground floor is excluded) is not described.
+5. **Art director:** the stored designs are left out of the candidate pool (their tie preference made the same brief look new and re-render). While it is being asked, the brief save answers with nothing to re-render; the designs are queued by a job a few seconds later. "More ideas" waits for it in the request.
+6. **Gemini enum:** the schema uses `{type: STRING, enum: [...]}`, as the photo-facts call already does. Never sent to the real API by the director; an unsupported schema would show as fallbacks, which the review reports.
