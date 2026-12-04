@@ -166,7 +166,7 @@ export function compileReelPhotoPrompt(spec, cat, brief = null) {
     'Facade elements:', dumps(reelRows(spec, cat)),
     ...clientLines(brief || {}),
     'Show the building completed and cared for: remove scaffolding, bamboo poles, construction fencing and '
-    + 'sheeting, loose cables, debris and stains, and any watermark, caption or logo overlaid on the photo.',
+    + 'sheeting, loose cables, debris and stains.',
     'Rules: use only the listed materials and colours; do not add floors or new openings; no text, letters, '
     + 'numbers, logos or signage on the building. Photorealistic architectural photograph in soft daylight, sharp '
     + 'detail, natural shadows and reflections.',
