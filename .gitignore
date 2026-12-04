@@ -1,0 +1,3 @@
+# v3 plan: paid-script output and the user's test photos stay out of git
+bench-out/
+bench/photos/
