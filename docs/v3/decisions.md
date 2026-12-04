@@ -105,6 +105,8 @@ Each is small and easy to turn back. Say so if you want any of them different.
 10. **`TERUCON_RENDER_WORKERS` has no fixed default any more:** 512 with the broker on, 64 off. `DEFAULTS.TERUCON_RENDER_WORKERS` is now blank so the runtime can pick.
 11. **The page notice is throttled in the runtime,** at most one `render_queue` event per session per 3 s, only when its content changed (ETA rounded to 5 s), and an empty one when nothing of that session waits. Events are stored, so this keeps database writes down.
 
+12. **The per-session cap is a preference, not a wall.** Found by the first 1-session gate run: with the cap as a hard limit, a session's four "More ideas" (priority 3) held its four slots and its four designs (priority 2) waited 8-12 s behind them with 18 of 22 slots idle. Now a session at `BROKER_SESSION_MAX_INFLIGHT` is passed over for priority >= 2 only while some other session has work waiting; if every waiting job belongs to capped sessions the cap is lifted. The priority-violation counter does not count a capped session that was passed over on purpose. That first run was discarded (it ran the earlier code), not kept.
+
 ### D1.3 The 20-session, ×2.5 first-idea line may fail with no reserve
 
 `test/broker-gate-sim.test.js` replays the load test's arrival pattern on the real broker with a virtual clock (22 slots, 12 ± 4 s renders × the scale, 4 ideas per session, 30 random seeds; `PRINT_SIM=1` prints it). Allowance = the 1-session first idea at that setting (8.7 s × scale as measured in Phase 0) + one render time + 10 s. It is a prediction: it leaves out finals, the photo read and app overhead.

@@ -11,7 +11,8 @@
 // Order inside a lane
 //   1. Strictly by priority number. While a job of priority p is waiting, no job with a higher number starts. A job that
 //      is waiting out a 429 back-off counts as waiting, so it still holds back the higher numbers.
-//      A session already holding `perSessionMax` slots is skipped for priority >= 2 only (and does not hold anyone back).
+//      A session already holding `perSessionMax` slots is passed over for priority >= 2 only, and only while another session has
+//      work waiting (it does not hold anyone back, and it is never held back by an idle lane).
 //   2. Inside one priority: a job that was put back after a 429 first, then the session with the fewest jobs in flight,
 //      then the job that has waited longest.
 //   3. `reserve` (BFL_P0_RESERVE): priority >= 1 may not take the last `reserve` free slots, so a burst of new visitors
@@ -189,14 +190,22 @@ export class RenderBroker extends EventEmitter {
     const free = lane.eff - lane.inFlight.size;
     if (free <= 0 || !lane.waiting.length) return null;
     const per = this._perSession(lane);
+    // The per-session cap is a preference, not a wall: a session already holding perSessionMax slots is passed over for priority
+    // >= 2 so that it cannot take every slot WHILE OTHERS WAIT. When every waiting job belongs to such a session nobody is being
+    // held back, so the cap is lifted (an idle lane must never make a visitor's designs wait behind their own "More ideas").
+    let capped = (j) => this._capped(j, per);
     let top = Infinity;
-    for (const j of lane.waiting) if (!this._capped(j, per) && j.priority < top) top = j.priority;
+    for (const j of lane.waiting) if (!capped(j) && j.priority < top) top = j.priority;
+    if (top === Infinity) {
+      capped = () => false;
+      for (const j of lane.waiting) if (j.priority < top) top = j.priority;
+    }
     if (top === Infinity) return null;
     if (top > 0 && free <= lane.reserveNow()) return null;
     const t = this.now();
     let best = null;
     for (const j of lane.waiting) {
-      if (j.priority !== top || j.notBefore > t || this._capped(j, per)) continue;
+      if (j.priority !== top || j.notBefore > t || capped(j)) continue;
       if (!best || this._before(j, best, per)) best = j;
     }
     return best; // null when every job of the top priority is waiting out a 429: the others wait too
@@ -209,6 +218,7 @@ export class RenderBroker extends EventEmitter {
 
   _pick(lane, job) {
     this._leave(lane, job);
+    const per = this._perSession(lane); // before this job takes its slot: who was capped when it was chosen
     const t = this.now();
     job.waitS += t - job.waitFrom;
     job.state = 'picked';
@@ -216,7 +226,7 @@ export class RenderBroker extends EventEmitter {
     lane.inFlight.add(job);
     lane.c.picks++;
     this._sess(job.sid).picks++;
-    const per = this._perSession(lane);
+    // A waiting job of a lower number only counts if its session was not capped: a capped session is passed over on purpose.
     const lower = lane.waiting.filter((j) => j.priority < job.priority && !this._capped(j, per)).length;
     if (lower > 0) {
       lane.c.violations++;

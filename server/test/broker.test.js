@@ -114,27 +114,39 @@ test('ties in fairness go to the job that has waited longest', async () => {
   assert.deepEqual(order, ['run', 'old', 'new']);
 });
 
-test('a session at its cap does not hold others back, and the cap does not apply to priority 0 and 1', async () => {
-  const { clock, broker, order } = setup({ perSessionMax: 2 }, { limit: 6 });
+test('a session at its cap does not hold others back while they wait, and the cap does not apply to priority 0 and 1', async () => {
+  const { clock, broker, order } = setup({ perSessionMax: 2 }, { limit: 3 });
   const all = [];
+  for (let i = 1; i <= 3; i++) all.push(job(broker, { item: `hold${i}`, sid: 'H' }, takes(clock, 10))); // the lane is full for 10 s
   for (let i = 1; i <= 4; i++) all.push(job(broker, { item: `fin${i}`, sid: 'A', priority: 2 }, takes(clock, 10)));
   all.push(job(broker, { item: 'more', sid: 'B', priority: 3 }, takes(clock, 10))); // a higher number than A's capped finals, and it still runs
   for (let i = 1; i <= 3; i++) all.push(job(broker, { item: `idea${i}`, sid: 'A', priority: 1 }, takes(clock, 10))); // not capped
   await clock.advance(1);
-  assert.deepEqual(order, ['fin1', 'fin2', 'more', 'idea1', 'idea2', 'idea3']);
-  await clock.advance(120);
+  assert.deepEqual(order, ['hold1', 'hold2', 'hold3']);
+  await clock.advance(10);
+  // P1 first (never capped); the three slots go to A's three ideas.
+  assert.deepEqual(order.slice(3), ['idea1', 'idea2', 'idea3']);
+  await clock.advance(10);
+  // A still holds two slots when the first idea ends, so it is capped and B's later "more" gets that slot; A's designs follow as its slots free.
+  assert.deepEqual(order.slice(6), ['more', 'fin1', 'fin2']);
+  await clock.advance(10);
+  assert.deepEqual(order.slice(9), ['fin3', 'fin4']);
+  await clock.advance(60);
   await Promise.all(all);
+  assert.equal(broker.stats().priority_violations, 0, 'passing over a capped session is not a priority violation');
 });
 
-test('the cap lets a session hold exactly perSessionMax slots at priority >= 2', async () => {
+test('the cap is lifted when nobody else is waiting: an idle lane never holds a session\'s designs behind its own "More ideas"', async () => {
   const { clock, broker, order } = setup({ perSessionMax: 2 }, { limit: 6 });
   const all = [];
-  for (let i = 1; i <= 4; i++) all.push(job(broker, { item: `fin${i}`, sid: 'A', priority: 2 }, takes(clock, 10)));
+  for (let i = 1; i <= 4; i++) all.push(job(broker, { item: `more${i}`, sid: 'A', priority: 3 }, takes(clock, 10)));
   await clock.advance(1);
-  assert.deepEqual(order, ['fin1', 'fin2']);
-  await clock.advance(10);
-  assert.deepEqual(order.slice(2), ['fin3', 'fin4']);
-  await clock.advance(30);
+  assert.deepEqual(order, ['more1', 'more2', 'more3', 'more4'], 'a lone session may use the free slots');
+  for (let i = 1; i <= 2; i++) all.push(job(broker, { item: `fin${i}`, sid: 'A', priority: 2 }, takes(clock, 10)));
+  await clock.advance(1);
+  assert.deepEqual(order.slice(4), ['fin1', 'fin2'], 'its designs start at once next to its own "More ideas" while slots are free');
+  assert.equal(broker.stats().lanes.bfl.in_flight, 6);
+  await clock.advance(60);
   await Promise.all(all);
 });
 
