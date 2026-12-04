@@ -34,3 +34,19 @@ Files: `load-2026-12-04-p1-{std,slow}-{1,10,20}.json` (`p1-std-1` is the rerun).
 
 - `render_queue` events are stored (a database write each): about 100 per session in the 20-session ×2.5 run.
 - BFL's reply (limit, Klein pool, `Retry-After`, poll states) and the production latency numbers.
+
+## Phase 5: realism and no invented geometry. Code complete 2026-12-04, **gate not run**
+
+All four settings are off by default (`PROMPT_VERSION=v2`, `ALPHA_INWARD=0`, `REEL_CHECK=0`, `FINAL_STRUCTURE_CHECK=0`), so nothing changes in production until the gate passes. Choices and deviations: `decisions.md` D5.
+
+- `npm test`: 195 passed, 0 failed, 1 skipped (needs a real MongoDB), 196 in all.
+- Smoke run with all four on (3 sessions, fake providers, 0.2 × time, nothing written): 3 of 3 sessions complete; 36 checks (8 ideas and 4 designs each); none turned down, none unchecked. The fakes say nothing about how often the real check rejects, or how long it takes.
+- No paid call has been made.
+
+### To run the gate
+
+1. Put 10 or more photos in `bench/photos/` (gitignored): finished and under-construction buildings, straight-on and corner views, narrow shopfronts and full fronts, some with trees, poles or scaffolding in front.
+2. From `server/`: `node scripts/compare.mjs` shows what it will render and cost, without calling anything. `--yes` runs it (about $4.00 for 10 photos × 2 designs, cap $5; each rejected attempt adds about $0.10).
+3. `node scripts/compare.mjs --vote <run folder>` opens the voting page. A second voter adds `--voter designer`.
+
+Pass: B wins or ties on at least 16 of 20 pairs, no B image is ticked for invented floors or openings, and `npm test` is green.

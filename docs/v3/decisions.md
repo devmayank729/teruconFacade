@@ -136,3 +136,25 @@ Why: strict priority only helps a first idea that is already waiting. The first 
 Runs go one at a time with nothing else running, **with the laptop lid open**. `loadtest.mjs --broker 1 --label p1-{std,slow}-{1,10,20}` with `--bfl-latency-scale 2.5` for `slow`; `scripts/gate-phase1.mjs` then reads the files, rejects any made with the broker off, a time scale other than 1, the wrong latency scale, the wrong number of sessions or **an event-loop stall above 1 s**, and prints PASS or FAIL per line (exit code 1 on FAIL). The 1-session references are re-run with the broker on (the Phase 0 ones are not accepted).
 
 The stall rule was added after a real miss: on the first full pass the lid was closed during the 1-session ×1 run (`pmset -g log`: Clamshell Sleep, then maintenance sleeps of up to 408 s). `caffeinate -i` does not prevent that. The run reported a 135 s first idea and a 406 s event-loop delay, and the gate accepted it as the reference, so the ×1 lines "passed" against a 157 s allowance. The file is kept as `load-2026-12-04-p1-std-1-slept.json` (the gate does not read it); the run was repeated.
+
+## Phase 5
+
+### D5.1 External facts, read 2026-12-04
+
+| Fact | Value | Source |
+|---|---|---|
+| Naming reference images in the prompt | "refer to each by position: “image 1”, “image 2”" | https://docs.bfl.ai/guides/prompting_editing_multi_reference.md |
+| Naming them in box rows | "`ref_image_0` is the first image in `images`; the second is `ref_image_1`." Rows are `id`, `from`, `src_bbox`, `tgt_bbox`, `desc`; boxes `[top, left, bottom, right]`, 0-1000 | https://docs.bfl.ai/flux_3/flux3_image_bounding_boxes.md |
+| Masks | "There is no edit mode, mask, or strength setting"; "Boxes guide, they don't clip." | same, and https://docs.bfl.ai/guides/prompting_editing_overview.md |
+| Gemini structured output | The current page documents the newer Interactions API and does not mention `responseSchema` (not stated as deprecated). The app keeps `generateContent` with `responseSchema`; its BOOLEAN and INTEGER fields were already in use. | https://aistudio.google.com/docs/structured-output |
+
+### D5.2 Where the code differs from the plan text, and what to check
+
+1. **Inward edge: the zone is shrunk by 2 × feather, not 1 ×.** Cutting at 1 × leaves a step of about 16% at the zone edge, at 2 × about 2%. Parts of a zone thinner than about 4 × feather (14 px on a 2k canvas) keep the photo.
+2. **Listed glazing counts as intended, even where it replaces wall.** The designs' glazing patterns (ribbon window bands, glazed bays, one glazed panel, a double-height glazed entrance) add glass on purpose, and today's rules line allows it ("no new openings except the listed glass"). The check is told so; otherwise most designs would be rejected. It is therefore **blind to extra glass that looks like the listed pattern**. v3's opening says to keep every window where it is, so the two pull against each other. **For the user to decide** if new glazing should count as invented openings.
+3. **`FINAL_STRUCTURE_CHECK` is a setting the plan does not name** (its rule: every behaviour change behind a setting).
+4. **No answer from the check = the image is shown** and its record marked `unchecked` (approved; it relaxes "never show an image with invented structure"). Limit 15 s for an idea, waiting for a lane slot included; 60 s for a design. A call we stopped waiting for keeps retrying inside the Gemini client for a few seconds and holds one lane slot.
+5. **A turned-down idea** gets one try on the same model at priority 1 with the stricter prompt, else `reel_failed`: no other model, no redraw after the photo read, no layout draft. At most 2 renders and 2 checks an idea. An unanswered check on the second try shows it (item 4).
+6. **Page:** besides the placeholder condition, the empty reel needed its own sentence; the existing one asks to add a photo.
+7. **The genlog `note()` method did not persist fields** noted after a record started (it had no callers). Fixed; `unchecked` relies on it.
+8. **Comparison script:** `--settings FILE` instead of `--env-file` (node takes that flag itself). The cap counts the price estimate of every render, retries and failures included. Gemini checks and photo reads are not counted.
