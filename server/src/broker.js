@@ -316,6 +316,11 @@ export class RenderBroker extends EventEmitter {
       lane.okSince = 0;
     }
     lane.inFlight.delete(job);
+    if (this.closed) {
+      this._finishMeta(job, job.runS ?? 0);
+      job.reject(new BrokerReject('broker_closed', 'the server is shutting down'));
+      return;
+    }
     job.requeues++;
     const delay = Math.max(1, e.retryAfterS || 0, Math.min(10, 1.5 * 2 ** (job.requeues - 1)) * (0.85 + this.random() * 0.4));
     job.notBefore = t + delay;
