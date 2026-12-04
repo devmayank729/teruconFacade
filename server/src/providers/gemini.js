@@ -348,6 +348,16 @@ export class Gemini {
     return out ? !!out.new_text : null;
   }
 
+  /** The art director (v3 plan, Phase 4): for each variant in `ids`, one of its candidate ids with a title and a reason.
+   *  The ids are an enum in the schema (the form the photo-facts call already uses); the caller still checks them. */
+  async pickDesigns(photo, prompt, ids, { timeout = 4, ...opts } = {}) {
+    const slot = (list) => ({
+      type: 'OBJECT', properties: { id: { type: 'STRING', enum: list }, title: { type: 'STRING' }, why: { type: 'STRING' } }, required: ['id', 'title', 'why'],
+    });
+    const picks = { type: 'OBJECT', properties: Object.fromEntries(Object.entries(ids).map(([v, list]) => [v, slot(list)])), required: Object.keys(ids) };
+    return this.askJson(prompt, [photo], { type: 'OBJECT', properties: { picks }, required: ['picks'] }, timeout, opts);
+  }
+
   /** Did an edit invent text or structure? One call: image 1 is the photo, image 2 the edit; `allowed` says what was asked
    *  for, so intended changes are not reported. Returns the answers, or null when the question could not be answered. */
   async checkEdit(photo, edited, allowed, { timeout = 60, ...opts } = {}) {

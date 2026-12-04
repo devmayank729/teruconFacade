@@ -117,6 +117,12 @@ export const tasks = {
     };
   },
 
+  /** A photo at 1024 px for a model to look at (the art director): { image } -> { image } (JPEG). */
+  async smallPhoto({ image }) {
+    const i = await loadRgb(buf(image), 1024);
+    return { image: await toJpeg(i.data, i.w, i.h, 88) };
+  },
+
   /** The two pictures of a check (gemini.checkEdit) at 1024 px: { photo, edited } image bytes -> the same, as JPEGs. */
   async checkPair({ photo, edited }) {
     const small = async (b) => { const i = await loadRgb(buf(b), 1024); return toJpeg(i.data, i.w, i.h, 88); };

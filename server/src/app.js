@@ -46,7 +46,7 @@ export function snapshot(sess) {
     const f = (sess.finals || {})[v];
     finals[v] = !f ? { status: 'idle' } : {
       status: f.status, attempt: f.attempt || 0, url_mediakey: f.url_mediakey || '', preview: f.preview || false,
-      products: f.products || [], hd_mediakey: f.hd_mediakey || '',
+      products: f.products || [], hd_mediakey: f.hd_mediakey || '', ...(f.spec?.title ? { title: f.spec.title, why: f.spec.why } : {}),
     };
   }
   return { session_id: sess._id, door: sess.door ?? null, brief: sess.brief ?? null, photo, reel, finals, estimate: sess.estimate ?? null, last_event_id: sess.seq || 0 };

@@ -741,9 +741,11 @@ function finalChoices(brief, cat, ctx) {
 
 /** For each of the four designs, up to POOL_SIZE candidates on its design move, best first. Each design avoids the products of
  *  the solver's top picks for the ones before, so the first candidate is today's pick unless a rule removes it. An adopted
- *  idea ("Use this design") is the customer's own pick: its design has no other candidates. */
+ *  idea ("Use this design") is the customer's own pick: its design has no other candidates.
+ *  The designs the session already holds are left out of the context: their tie preference would reorder the candidates after
+ *  the first plan, so the same brief would look like a new question and be asked (and drawn) again. */
 export function candidatePool(brief, cat, ctx) {
-  const c = finalChoices(brief, cat, ctx);
+  const c = finalChoices(brief, cat, { ...ctx, stored: {} });
   const pool = {}, taken = [];
   for (const v of VARIANTS) {
     const ranked = solveVariant(v, brief, cat, c.ctx, taken, POOL_SIZE, false, c.moves[v]);

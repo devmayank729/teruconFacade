@@ -1,7 +1,7 @@
 // The four final designs: planning, queueing, rendering, the measured estimate, HD download and the CRM hand-off.
 import { PRIORITY } from '../broker.js';
 import { VARIANTS, VARIANT_LABEL, env, envOn } from '../config.js';
-import { clientLines, planFinals, reelItems } from '../design.js';
+import { candidatePool, clientLines, planFinals, reelItems } from '../design.js';
 import { RenderError } from '../errors.js';
 import { log } from '../log.js';
 import { bflPriceUsd } from '../pricing.js';
@@ -10,6 +10,7 @@ import { planContext } from '../requirements.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
 import { maybeRenderReel } from './reel.js';
+import { savedDirection } from './director.js';
 import { renderOnPhoto } from './render.js';
 
 const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x : {});
@@ -42,7 +43,17 @@ export async function queueFinalsLocked(rt, sid, force = false) {
   const brief = sess.brief || {};
   const cat = await rt.catalogue();
   let specs;
-  try { specs = planFinals(brief, cat, planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'))); } catch (e) {
+  try {
+    const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
+    // ART_DIRECTOR: its choice is asked for outside this session lock (the 'direct' job queues the designs afterwards).
+    if (envOn('ART_DIRECTOR') && rt.gemini.enabled && (sess.photo || {}).photo_id) {
+      const { saved } = savedDirection(sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx) });
+      if (!saved) { rt.dispatch('direct', sid, 'finals'); return []; }
+      ctx.picks = saved.picks;
+      ctx.art = saved.art;
+    }
+    specs = planFinals(brief, cat, ctx);
+  } catch (e) {
     log.error('final %s: planning failed: %s', sid.slice(0, 8), errMessage(e));
     await rt.emit(sid, 'server_error', { code: 'plan_failed', text: 'We could not plan the designs from the current catalogue. Please try again later.', retryable: true });
     return [];
@@ -150,7 +161,7 @@ async function renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }) {
     reasons: res.reasons.slice(0, 12), warnings: res.metrics.warnings || [], alignment: res.metrics.alignment ?? null, size: [res.W, res.H],
   });
   await rt.emit(sid, 'final_status', { variant, status, attempt: res.attempts || 0 });
-  await rt.emit(sid, 'final_ready', { variant, url_mediakey: key, preview: res.preview, products: spec.products });
+  await rt.emit(sid, 'final_ready', { variant, url_mediakey: key, preview: res.preview, products: spec.products, ...(spec.title ? { title: spec.title, why: spec.why } : {}) });
   log.info('%s: %s in %ss%s, %d attempt(s), warnings: %s', tag, status, (now() - t0).toFixed(1),
     cur.queued_at ? `, ${(now() - Number(cur.queued_at)).toFixed(1)}s after queueing` : '', res.attempts || 0,
     (res.metrics.warnings || []).join(', ') || 'none');

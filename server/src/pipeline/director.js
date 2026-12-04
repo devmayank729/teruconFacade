@@ -1,0 +1,172 @@
+// The art director (v3 plan, Phase 4): for each design (or style of idea) one of the solver's candidates, with a short title
+// and reason, chosen by one Gemini call that sees the customer's photo. It only chooses: what it answers is checked here, and
+// on a time-out, an error or a bad answer the solver's pick stands. The answer is saved on the session under a key of
+// everything it depended on, so planning again does not ask again: a different pick would re-render designs, which is paid.
+import { catalogueProducts, SYSTEM_INFO } from '../catalogue.js';
+import { VARIANTS, envNum } from '../config.js';
+import { keepsRules } from '../design.js';
+import { StaleJob } from '../errors.js';
+import { log } from '../log.js';
+import { requirementsFrom } from '../requirements.js';
+import { errMessage, getPath, now, pyRound, stableHash } from '../util.js';
+import { photoKeys } from './common.js';
+
+export const TITLE_WORDS = 4;
+export const WHY_WORDS = 20;
+
+/** The first `n` words of a model's text, on one line. */
+export const clipWords = (text, n) => String(text ?? '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, n).join(' ').replace(/[,;:\-–—]+$/, '');
+
+/** The pool as the model sees it: { rows: { variant: [...] }, ids: { variant: ['mod1', ...] } }. */
+export function candidateRows(pool, cat) {
+  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
+  const rows = {}, ids = {};
+  for (const v of Object.keys(pool)) {
+    ids[v] = pool[v].map((_, k) => `${v.slice(0, 3)}${k + 1}`);
+    rows[v] = pool[v].map((s, k) => ({
+      id: ids[v][k], move_label: s.move_label, summary: s.summary,
+      materials: [['upper floors', s.keep_walls ? null : s.slots.base], ['ground floor', s.keep_walls ? null : s.slots.ground],
+        ['accents', s.keep_walls ? null : s.slots.accent], ['glazing', s.glass.pattern !== 'none' ? s.glass.product : null]]
+        .filter(([, id]) => id && byid.has(id))
+        .map(([where, id]) => { const p = byid.get(id); return { where, product_name: p.name, system: (SYSTEM_INFO[p.system] || [p.system])[0], finish: p.finish, colour: p.hex }; }),
+    }));
+  }
+  return { rows, ids };
+}
+
+function requirementLines(req, cat) {
+  const name = new Map(catalogueProducts(cat).map((p) => [p.id, p.name]));
+  const names = (list) => list.map((id) => name.get(id) || id).join(', ');
+  const slot = { base: 'upper walls', ground: 'ground floor', accent: 'accents' };
+  return [
+    `Building use: ${req.niche}`,
+    `Allowed systems: ${req.allowedSystems.join(', ')}`,
+    `Glazing: ${req.glazing === 'replace' ? 'new glass was asked for' : 'the windows stay'}`,
+    `Wall parts that may change: ${req.slots.map((s) => slot[s]).join(', ') || 'none'}`,
+    `Budget tier: ${req.tier} of 3`,
+    req.looks.length && `Looks asked for: ${req.looks.join(', ')}`,
+    req.avoid.length && `Avoid: ${req.avoid.join(', ')}`,
+    req.liked.length && `Liked on earlier ideas: ${names(req.liked)}`,
+    req.disliked.length && `Disliked on earlier ideas: ${names(req.disliked)}`,
+    req.notes && `In their words: "${req.notes}"`,
+    `Must stay as it is: ${req.keep.join('; ')}`,
+  ].filter(Boolean);
+}
+
+function factLines(summary) {
+  const facts = (summary || {}).facts || {};
+  const out = [
+    summary?.floors && `Floors: ${summary.floors}`,
+    summary?.width_m && `Front width: about ${Math.round(summary.width_m)} m`,
+    Array.isArray(facts.materials) && facts.materials.length && `Existing materials: ${facts.materials.slice(0, 6).join(', ')}`,
+  ].filter(Boolean);
+  return out.length ? out : ['not read yet'];
+}
+
+export function directorPrompt(req, summary, rows, cat) {
+  return [
+    'You are a senior façade designer at Terucon. Image 1 is the customer\'s building.',
+    'For each slot, choose one design from that slot\'s candidates. Never invent products or materials.',
+    'Choose what suits this building: its proportions (tall narrow fronts suit vertical rhythm, long low fronts suit horizontal '
+      + 'lines), its use, its surroundings, the customer\'s budget, likes and dislikes.',
+    'The four choices must look clearly different from each other.',
+    'For each choice give a title of at most 4 words and a reason of at most 20 words that a customer understands.',
+    'Customer requirements:', ...requirementLines(req, cat),
+    'Photo facts:', ...factLines(summary),
+    'Candidates by slot:', JSON.stringify(rows),
+  ].join('\n');
+}
+
+const sameSlots = (a, b) => ['base', 'ground', 'accent'].every((k) => (a.slots[k] ?? null) === (b.slots[k] ?? null));
+/** Two designs the customer would call the same: the same design move, or the same wall products. */
+const conflicts = (spec, chosen) => chosen.some((c) => (c.move && c.move === spec.move) || sameSlots(c, spec));
+
+/** The model's answer checked against the pool: { picks: { variant: index }, art: { variant: { title, why } }, reasons }.
+ *  A slot whose answer is missing, unknown, a repeat of an earlier design or against the rules takes the solver's pick (the
+ *  first candidate that repeats nothing), and its words are not used. */
+export function validatePicks(answer, pool, ids, cat) {
+  const picks = {}, art = {}, reasons = {}, chosen = [];
+  for (const v of VARIANTS.filter((x) => pool[x])) {
+    const a = answer?.picks?.[v];
+    let k = a ? ids[v].indexOf(a.id) : -1;
+    const why = !a ? 'missing' : k < 0 ? 'unknown_id' : conflicts(pool[v][k], chosen) ? 'duplicate' : k > 0 && !keepsRules(pool[v][k], cat) ? 'breaks_rules' : null;
+    if (why) {
+      reasons[v] = why;
+      k = Math.max(0, pool[v].findIndex((s) => !conflicts(s, chosen)));
+    } else {
+      const title = clipWords(a.title, TITLE_WORDS), reason = clipWords(a.why, WHY_WORDS);
+      if (title && reason) art[v] = { title, why: reason };
+    }
+    picks[v] = k;
+    chosen.push(pool[v][k]);
+  }
+  return { picks, art, reasons };
+}
+
+/** Ask once. Always resolves, within `timeoutS` (waiting for a lane slot included), to
+ *  { picks, art, source: 'director'|'partial'|'fallback', reasons, seconds }. */
+export async function directorPicks(rt, { sid, photo, summary, req, pool, cat, priority, timeoutS }) {
+  const { rows, ids } = candidateRows(pool, cat);
+  const t = now();
+  let answer = null, failure = null, late = false, timer = null;
+  try {
+    const call = rt.viaBroker({ lane: 'gemini', sid, priority, kind: 'director', stale: () => late },
+      (m) => rt.gemini.pickDesigns(photo, directorPrompt(req, summary, rows, cat), ids, { ...m, timeout: timeoutS }));
+    call.catch(() => {}); // given up on: it may still fail later
+    const limit = new Promise((resolve) => { timer = setTimeout(() => { late = true; resolve(null); }, timeoutS * 1000); });
+    answer = await Promise.race([call, limit]);
+    if (late) failure = 'timeout';
+    else if (!answer) failure = 'no_answer';
+  } catch (e) {
+    failure = e instanceof StaleJob ? 'timeout' : 'error';
+    log.warn('art director call failed: %s', errMessage(e));
+  } finally { clearTimeout(timer); }
+  const checked = validatePicks(answer, pool, ids, cat);
+  const bad = Object.keys(checked.reasons).length;
+  const source = failure || bad === Object.keys(pool).length ? 'fallback' : bad ? 'partial' : 'director';
+  const reasons = failure ? { all: failure } : checked.reasons;
+  const seconds = pyRound(now() - t, 2);
+  if (source === 'director') log.info('art director %s: %d choice(s) in %ss', sid.slice(0, 8), Object.keys(pool).length, seconds);
+  else log.warn('art_director_fallback %s: %s after %ss', sid.slice(0, 8), JSON.stringify(reasons), seconds);
+  return { picks: checked.picks, art: failure ? {} : checked.art, source, reasons, seconds };
+}
+
+/** Everything a choice depended on. */
+export function directionKey(photoId, req, pool) {
+  return stableHash({
+    photo: photoId, req,
+    pool: Object.fromEntries(Object.entries(pool).map(([v, list]) => [v, list.map((s) => [s.move, s.slots, s.glass.pattern, s.glass.product])])),
+  }).slice(0, 24);
+}
+
+/** What the director would be asked now, and its saved answer if there is one: { key, req, saved }. */
+export function savedDirection(sess, { brief, ctx, cat, pool }) {
+  const ph = sess.photo || {};
+  const req = requirementsFrom(brief, ph.summary, cat, ctx);
+  const key = directionKey(ph.photo_id ?? null, req, pool);
+  return { key, req, saved: getPath(sess, `art.${key}`) || null };
+}
+
+/** The director's answer for this session and pool, asked once and saved. null when there is nothing to ask it about (no
+ *  Gemini, or no photo). Never call this while holding the session lock: it can take ART_DIRECTOR_TIMEOUT_S. */
+export async function direct(rt, sid, sess, { brief, ctx, cat, pool, priority }) {
+  const ph = sess.photo || {};
+  if (!rt.gemini.enabled || !ph.photo_id) return null;
+  const { key, req, saved } = savedDirection(sess, { brief, ctx, cat, pool });
+  if (saved) return saved;
+  rt.directing ||= new Map();
+  const flight = `${sid}:${key}`;
+  if (!rt.directing.has(flight)) {
+    rt.directing.set(flight, (async () => {
+      const orig = await rt.media.get(photoKeys(sid, ph.photo_id).orig);
+      if (!orig) return null;
+      const photo = Buffer.from((await rt.vision.run('smallPhoto', { image: orig })).image);
+      const result = await directorPicks(rt, {
+        sid, photo, summary: ph.summary, req, pool, cat, priority, timeoutS: envNum('ART_DIRECTOR_TIMEOUT_S', 4),
+      });
+      await rt.store.set(sid, { [`art.${key}`]: result }); // a fallback is saved too: no retry on every save
+      return result;
+    })().finally(() => rt.directing.delete(flight)));
+  }
+  return rt.directing.get(flight);
+}

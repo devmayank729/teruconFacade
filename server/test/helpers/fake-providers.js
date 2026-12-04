@@ -67,7 +67,8 @@ export function classifyPrompt(prompt = '') {
  *   gpu         { response, maxInputs = 2, targetInputs = 1, maxContainers = 10, scaledownS = 300, failFirst = 0 }
  *               `response` = { npz, summary, outline } (base64 strings for npz and outline) to serve for every photo
  *               instead of the primed cache
- *   artDirector (body) => object, the Phase 4 art-director answer (default {}: the caller falls back to the solver)
+ *   artDirector (body) => object, the Phase 4 art-director answer (default {}: the caller falls back to the solver); also
+ *               fake.set({ artDirector, artDirectorDelayS }). { httpError, message } makes it an HTTP error.
  */
 export async function startFakeProviders(opts = {}) {
   const timeScale = opts.timeScale ?? 1;
@@ -83,6 +84,7 @@ export async function startFakeProviders(opts = {}) {
   const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
   const editPrompts = []; // the text of every edit check, for tests
   const bflPrompts = []; // the prompt of every accepted BFL render
+  const directorCalls = []; // { prompt, schema } of every art-director call
   const draw = ([mean, spread]) => Math.max(0.05, mean + (rand() * 2 - 1) * spread) * timeScale;
 
   const stats = {
@@ -179,7 +181,15 @@ export async function startFakeProviders(opts = {}) {
       await sleep(draw(lat.gemini.other) * 1000);
       return reply({ palette: ['#b5653d', '#e3ddd1'], style: 'contemporary', systems: [{ key: 'terracotta' }], finish: 'matte', pattern: 'horizontal', has_glass: true });
     }
-    if ('picks' in props) { stats.gemini.artDirector++; await sleep(draw(lat.gemini.other) * 1000); return reply(opts.artDirector ? opts.artDirector(b) : {}); } // Phase 4
+    if ('picks' in props) { // Phase 4: the art director
+      stats.gemini.artDirector++;
+      directorCalls.push({ prompt: (b.contents?.[0]?.parts || []).map((x) => x.text || '').join(''), schema: cfg.responseSchema });
+      const answer = state.artDirector || opts.artDirector;
+      await sleep((state.artDirectorDelayS ?? draw(lat.gemini.other)) * 1000);
+      const out = answer ? answer(b) : {};
+      if (out && out.httpError) return send(res, out.httpError, { error: { code: out.httpError, message: out.message } });
+      return reply(out);
+    }
     stats.gemini.other++;
     return reply({});
   }
@@ -275,7 +285,7 @@ export async function startFakeProviders(opts = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
 
   return {
-    base, stats, timeScale, editPrompts, bflPrompts,
+    base, stats, timeScale, editPrompts, bflPrompts, directorCalls,
     /** Settings that point the app at these fakes (apply with Object.assign(process.env, fake.env())). */
     env: () => ({
       BFL_API_KEY: 'bfl-fake-key', BFL_BASE: base, GEMINI_API_KEY: 'gem-fake-key', GEMINI_BASE: base,

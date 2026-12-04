@@ -1,14 +1,33 @@
-import { VARIANTS } from '../config.js';
-import { reelItems } from '../design.js';
+import { PRIORITY } from '../broker.js';
+import { VARIANTS, envOn } from '../config.js';
+import { candidatePool, reelItems } from '../design.js';
 import { log } from '../log.js';
 import { errMessage } from '../util.js';
+import { planContext } from '../requirements.js';
 import { BUSY_FINAL } from './common.js';
-import { crmJob, estimateJob, finalJob, hdJob } from './finals.js';
+import { direct } from './director.js';
+import { crmJob, estimateJob, finalJob, hdJob, queueFinals } from './finals.js';
 import { photoJob, referenceJob } from './photo.js';
-import { reelJob } from './reel.js';
+import { addReelRound, reelJob } from './reel.js';
+
+/** Ask the art director outside any request and any session lock, then plan: the designs ('finals') or the first ideas. */
+export const directJob = {
+  session: (sid) => sid,
+  quiet: true,
+  async run(rt, sid, stage) {
+    if (stage !== 'finals') { await addReelRound(rt, sid); return; } // the round asks the director itself
+    const sess = await rt.store.getSession(sid);
+    if (!sess) return;
+    const brief = sess.brief || {};
+    const cat = await rt.catalogue();
+    const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
+    await direct(rt, sid, sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx), priority: PRIORITY.FINAL });
+    await queueFinals(rt, sid); // finds the saved answer; if the brief changed meanwhile it asks about the new one
+  },
+};
 
 export function registerJobs(rt) {
-  rt.handlers = { photo: photoJob, reference: referenceJob, reel: reelJob, final: finalJob, estimate: estimateJob, hd: hdJob, crm: crmJob };
+  rt.handlers = { photo: photoJob, reference: referenceJob, reel: reelJob, final: finalJob, estimate: estimateJob, hd: hdJob, crm: crmJob, direct: directJob };
   return rt;
 }
 

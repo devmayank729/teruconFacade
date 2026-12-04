@@ -655,7 +655,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const stop = e => { if (e && e.stopPropagation) e.stopPropagation(); };
 const keyAct = fn => e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 // One reel card's fixed facts, from a reel_planned item or a snapshot item.
-const reelMeta = it => ({ id: it.reel_id, label: it.label || '', summary: it.summary || '', style: it.style || '', styleLabel: it.style_label || ((VARS.find(v => v[0] === it.style) || [])[1] || ''), swatches: Array.isArray(it.swatches) ? it.swatches.filter(w => w && /^#[0-9a-f]{6}$/i.test(w.hex || '')).slice(0, 4) : [] });
+const reelMeta = it => ({ id: it.reel_id, label: it.title || it.label || '', summary: it.why || it.summary || '', style: it.style || '', styleLabel: it.style_label || ((VARS.find(v => v[0] === it.style) || [])[1] || ''), swatches: Array.isArray(it.swatches) ? it.swatches.filter(w => w && /^#[0-9a-f]{6}$/i.test(w.hex || '')).slice(0, 4) : [] });
 const uniq = a => Array.from(new Set(a));
 const noop = () => {};
 const TYPES = [
@@ -1040,7 +1040,7 @@ class Component extends DCLogic {
       // Renders waiting for a free slot at the image provider: { items: [{ kind: 'reel' | 'final', item, ahead, eta_s }] }. An empty list clears it.
       case 'render_queue': this.setState(() => ({ queue: Object.fromEntries((d.items || []).map(it => [it.kind + ':' + it.item, it])) })); break;
       case 'final_status': this.setState(st => fin(st, d.variant, { status: d.status, attempt: d.attempt || 0 })); break;
-      case 'final_ready': this.setState(st => fin(st, d.variant, { status: d.preview ? 'preview' : 'ready', url: d.url, preview: !!d.preview, products: d.products || [] })); break;
+      case 'final_ready': this.setState(st => fin(st, d.variant, { status: d.preview ? 'preview' : 'ready', url: d.url, preview: !!d.preview, products: d.products || [], title: d.title || '', why: d.why || '' })); break;
       case 'estimate_ready': this.setState({ serverEst: d }); break;
       case 'hd_ready':
         if (!this.state.hdBusy) break; // replayed or stale: only download what this page asked for
@@ -1076,7 +1076,7 @@ class Component extends DCLogic {
     const items = ((p && p.reel) || {}).items || [];
     if (items.length) up.reel = items.map(it => Object.assign(reelMeta(it), { url: it.url || '', status: it.status === 'failed' ? 'failed' : it.url ? 'ready' : 'planned', reaction: it.reaction || null, preview: !!it.preview }));
     const finals = {};
-    VARS.forEach(([k]) => { const f = ((p && p.finals) || {})[k]; if (f && f.status && f.status !== 'idle') finals[k] = { status: f.url && BUSY.indexOf(f.status) < 0 ? (f.preview ? 'preview' : 'ready') : f.status, url: f.url || '', preview: !!f.preview, products: f.products || [], attempt: f.attempt || 0 }; });
+    VARS.forEach(([k]) => { const f = ((p && p.finals) || {})[k]; if (f && f.status && f.status !== 'idle') finals[k] = { status: f.url && BUSY.indexOf(f.status) < 0 ? (f.preview ? 'preview' : 'ready') : f.status, url: f.url || '', preview: !!f.preview, products: f.products || [], title: f.title || '', why: f.why || '', attempt: f.attempt || 0 }; });
     up.finals = finals;
     up.serverEst = (p && p.estimate) || null;
     this.setState(up);
@@ -1844,7 +1844,7 @@ class Component extends DCLogic {
       isCmp: compare && canCmp, before: photoUrl, cmp: cmpPct, cmpRight: 100 - cmpPct, onCmp: e => this.setState({ resCmp: +e.target.value }),
       updating, updText: cf.status === 'checking' ? 'Checking the new version…' : 'Updating with your latest choices…',
       phBusy: !fv.hasImg && BUSY.indexOf(cf.status || 'queued') >= 0, phFailed: cf.status === 'failed',
-      vars: VARS.map((x, i) => { const f = F[x[0]] || {}, r = this.finalView(x[0]), busy = BUSY.indexOf(f.status) >= 0, shown = !!f.url || (MOCK && !f.status); return { label: x[1], hasPreview: !!(f.preview && f.url), sub: shown && !busy ? x[2] : f.url && busy ? 'Updating…' : this.finalStatusText(x[0], f), busy, img: r.img, hasImg: r.hasImg, bg: photoUrl, hasBg: !r.hasImg && !!photoUrl, ar: clamp(rAR, .75, 1.6).toFixed(4), on: vi === i ? 'true' : 'false', bd: vi === i ? INK : 'rgba(41,28,14,.12)', sh: vi === i ? '0 0 0 2px ' + INK : 'none', onClick: () => this.setState({ variant: i, variantPicked: true, view: s.view === 'before' ? 'after' : s.view }) }; }),
+      vars: VARS.map((x, i) => { const f = F[x[0]] || {}, r = this.finalView(x[0]), busy = BUSY.indexOf(f.status) >= 0, shown = !!f.url || (MOCK && !f.status); return { label: f.title || x[1], hasPreview: !!(f.preview && f.url), sub: shown && !busy ? (f.why || x[2]) : f.url && busy ? 'Updating…' : this.finalStatusText(x[0], f), busy, img: r.img, hasImg: r.hasImg, bg: photoUrl, hasBg: !r.hasImg && !!photoUrl, ar: clamp(rAR, .75, 1.6).toFixed(4), on: vi === i ? 'true' : 'false', bd: vi === i ? INK : 'rgba(41,28,14,.12)', sh: vi === i ? '0 0 0 2px ' + INK : 'none', onClick: () => this.setState({ variant: i, variantPicked: true, view: s.view === 'before' ? 'after' : s.view }) }; }),
       desc: prods.length ? v[1] + ' interpretation of your brief, built from ' + andList(prods) + '; ' + keepTxt + '.'
         : v[1] + ' interpretation of your brief: ' + v[2].toLowerCase() + '. Built only from ' + (sysl.length ? sysl.map(x => SYS[x.key].l).join(', ') : 'Terucon catalogue systems') + '; ' + keepTxt + '.' + (s.door === 'inspo' && s.transfer.length ? ' Carries over ' + s.transfer.map(k => ((TRANSFER.find(q => q[0] === k) || [])[1] || k).replace(/^The /, '').toLowerCase()).join(', ') + ' from your inspiration.' : ''),
       onQuote: () => { this.setState({ quote: true }); this.later(() => { const el = document.getElementById('q-quotehead'); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: 'smooth' }); }, 80); },

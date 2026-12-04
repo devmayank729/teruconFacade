@@ -1,0 +1,208 @@
+// Phase 4: the art director. Its answer is only ever a choice among the solver's candidates; anything else, a time-out or an
+// error gives the solver's pick. Asked once per set of inputs, outside any request that must stay quick.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFakeProviders } from './helpers/fake-providers.js';
+import { defaultCatalogue } from '../src/catalogue.js';
+import { VARIANTS } from '../src/config.js';
+import { candidatePool, designContext } from '../src/design.js';
+import { candidateRows, clipWords, validatePicks } from '../src/pipeline/director.js';
+
+const cat = defaultCatalogue();
+const photo = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'facade4_14m.jpg'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- the checks on an answer
+
+const BRIEF = { purpose: { type: 'commercial', subtype: 'Business centre' }, budget: { tier: 1 }, systems: [{ key: 'acp' }, { key: 'glass' }] };
+const pool = candidatePool(BRIEF, cat, designContext(BRIEF, cat, { _id: 'director' }));
+const { rows, ids } = candidateRows(pool, cat);
+const answerFor = (choose) => ({ picks: Object.fromEntries(VARIANTS.map((v) => [v, { id: choose(v), title: 'A very long title of many words indeed', why: 'Because it suits this front.' }])) });
+
+test('candidates are shown with short ids and their products, never with prices or codes the model could invent', () => {
+  assert.deepEqual(Object.keys(rows), VARIANTS);
+  assert.ok(ids.modern.length >= 2 && ids.modern[0] === 'mod1' && ids.contemporary[0] === 'con1' && ids.minimalist[0] === 'min1');
+  const first = rows.modern[0];
+  assert.deepEqual(Object.keys(first), ['id', 'move_label', 'summary', 'materials']);
+  assert.ok(first.materials.every((m) => m.product_name && m.system && m.where));
+});
+
+test('a good answer is taken, with its words cut to size', () => {
+  const r = validatePicks(answerFor((v) => ids[v][1] || ids[v][0]), pool, ids, cat);
+  assert.deepEqual(r.reasons, {});
+  for (const v of VARIANTS) assert.equal(r.picks[v], pool[v][1] ? 1 : 0);
+  assert.equal(r.art.modern.title, 'A very long title');
+  assert.equal(clipWords('  one\ntwo,  three -', 3), 'one two, three');
+});
+
+test('unknown ids, missing slots and repeats fall back to the solver, slot by slot', () => {
+  const unknown = validatePicks(answerFor((v) => (v === 'modern' ? 'mod99' : ids[v][0])), pool, ids, cat);
+  assert.deepEqual(unknown.reasons, { modern: 'unknown_id' });
+  assert.equal(unknown.picks.modern, 0);
+  assert.equal(unknown.art.modern, undefined, 'words that came with a bad choice are not used');
+  assert.deepEqual(Object.keys(validatePicks({}, pool, ids, cat).reasons), VARIANTS);
+  assert.deepEqual(Object.keys(validatePicks(null, pool, ids, cat).reasons), VARIANTS);
+
+  const twin = { modern: pool.modern, contemporary: [pool.modern[0], pool.contemporary[0]] };
+  const two = candidateRows(twin, cat);
+  const repeated = validatePicks({ picks: { modern: { id: two.ids.modern[0], title: 'a', why: 'b' }, contemporary: { id: two.ids.contemporary[0], title: 'a', why: 'b' } } }, twin, two.ids, cat);
+  assert.deepEqual(repeated.reasons, { contemporary: 'duplicate' });
+  assert.equal(repeated.picks.contemporary, 1, 'the first candidate that repeats nothing');
+});
+
+// ---- through the app
+
+let fake, app, base, rt;
+const j = (method, p, body, token) => fetch(base + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function until(fn, ms = 90000) {
+  const t = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    assert.ok(Date.now() - t < ms, 'timed out');
+    await sleep(50);
+  }
+}
+/** A scripted art director: the second candidate of every slot. */
+const second = (b) => ({
+  picks: Object.fromEntries(Object.entries(b.generationConfig.responseSchema.properties.picks.properties)
+    .map(([v, s]) => [v, { id: s.properties.id.enum[1] || s.properties.id.enum[0], title: `Calm ${v} lines`, why: 'Its vertical rhythm suits this tall front.' }])),
+});
+
+before(async () => {
+  fake = await startFakeProviders({ timeScale: 0.05, seed: 11 });
+  Object.assign(process.env, fake.env(), {
+    SIGNING_KEY: 'director-signing-key-0123456789abcd', ADMIN_TOKEN: 'director-admin-token-0123456789', RATE_LIMIT: '0',
+    DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-director-')), TERUCON_VISION_THREADS: '1',
+  });
+  for (const k of ['MONGO_URI', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON',
+    'ART_DIRECTOR', 'ART_DIRECTOR_REEL', 'STRICT_SYSTEMS', 'ART_DIRECTOR_TIMEOUT_S']) delete process.env[k];
+  const { start } = await import('../src/server.js');
+  app = await start({ port: 0, settings: false, background: false });
+  base = `http://127.0.0.1:${app.port}`;
+  rt = app.rt;
+});
+after(async () => { await app.close(); await fake.close(); });
+
+const PURPOSE = { type: 'commercial', subtype: 'Business centre' }, BUDGET = { tier: 1, magnitude: 45, unsure: false };
+const brief = (pid, rev, extra = {}) => ({
+  schema: 'brief.v1', client_rev: rev, door: 'D2', stage: 'review', photo_id: pid, purpose: PURPOSE, budget: BUDGET, floors: { value: 4, confirmed: true },
+  scope: { mode: 'all' }, systems: [{ key: 'acp' }, { key: 'glass', sub: 'semi' }], remove: [], notes: '', avoid: [], start_finals: true, ...extra,
+});
+async function visitor() {
+  const made = await (await j('POST', '/sessions', { door: 'D2' })).json();
+  const sid = made.session_id, tok = made.token;
+  await j('PATCH', `/sessions/${sid}/brief`, { schema: 'brief.v1', client_rev: 1, door: 'D2', purpose: PURPOSE, budget: BUDGET }, tok);
+  const form = new FormData();
+  form.append('file', new Blob([photo], { type: 'image/jpeg' }), 'p.jpg');
+  const t = Date.now();
+  const up = await fetch(`${base}/sessions/${sid}/photo`, { method: 'POST', headers: { authorization: 'Bearer ' + tok }, body: form });
+  assert.equal(up.status, 202);
+  const uploadMs = Date.now() - t;
+  const pid = (await up.json()).photo_id;
+  await until(async () => ((await rt.store.getSession(sid)).photo || {}).status === 'ready');
+  return { sid, tok, pid, uploadMs };
+}
+const sessionOf = (sid) => rt.store.getSession(sid);
+const finalsDone = (sid) => until(async () => { const f = (await sessionOf(sid)).finals || {}; return VARIANTS.every((v) => ['ready', 'preview'].includes((f[v] || {}).status)) && f; }, 180000);
+const settled = async () => { await sleep(300); await rt.jobs.onIdle(); await rt.renders.onIdle(); };
+
+test('ART_DIRECTOR: the designs take its choices and words; asked once, and saving the brief again changes nothing', async () => {
+  process.env.ART_DIRECTOR = '1';
+  fake.set({ artDirector: second, artDirectorDelayS: 0 });
+  try {
+    const me = await visitor();
+    await settled();
+    const before_ = fake.stats.gemini.artDirector;
+    const reply = await (await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok)).json();
+    assert.deepEqual(reply.rerender, [], 'nothing is queued inside the request: the director is asked by a job');
+    const finals = await finalsDone(me.sid);
+    assert.equal(fake.stats.gemini.artDirector - before_, 1, 'one call for the four designs');
+
+    const sess = await sessionOf(me.sid);
+    const saved = Object.values(sess.art);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].source, 'director');
+    for (const v of VARIANTS) {
+      assert.equal(finals[v].spec.title, `Calm ${v} lines`);
+      assert.equal(finals[v].spec.why, 'Its vertical rhythm suits this tall front.');
+    }
+    // ... and the page gets them: the event, the snapshot after a reload, and the generation log
+    const ready = (await rt.store.eventsAfter(me.sid, 0, 500)).filter((e) => e.name === 'final_ready');
+    assert.ok(ready.length === 4 && ready.every((e) => /^Calm /.test(e.data.title) && e.data.why), 'final_ready carries the title');
+    const snap = await (await j('GET', `/sessions/${me.sid}`, undefined, me.tok)).json();
+    assert.equal(snap.finals.modern.title, 'Calm modern lines');
+    assert.ok((await rt.store.listGenerations({ limit: 100 })).some((g) => g.sid === me.sid && g.design?.title === 'Calm modern lines'));
+    const asked = fake.directorCalls.at(-1);
+    assert.match(asked.prompt, /You are a senior façade designer at Terucon/);
+    assert.match(asked.prompt, /Allowed systems: acp, glass/);
+    assert.match(asked.prompt, /Floors: \d/);
+    assert.deepEqual(asked.schema.properties.picks.properties.modern.properties.id.type, 'STRING');
+    assert.ok(asked.schema.properties.picks.properties.modern.properties.id.enum.length >= 2);
+
+    const queued = VARIANTS.map((v) => finals[v].queued_at);
+    const again = await (await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 3), me.tok)).json();
+    assert.deepEqual(again.rerender, [], 'same inputs, same saved choice: nothing is re-rendered');
+    await settled();
+    assert.equal(fake.stats.gemini.artDirector - before_, 1, 'and nobody is asked again');
+    assert.deepEqual(VARIANTS.map((v) => (sess.finals[v] || {}).queued_at), queued);
+  } finally { delete process.env.ART_DIRECTOR; }
+});
+
+test('too slow: the solver\'s picks are used after the time limit, logged and saved as a fallback', async () => {
+  Object.assign(process.env, { ART_DIRECTOR: '1', ART_DIRECTOR_TIMEOUT_S: '0.3' });
+  fake.set({ artDirector: second, artDirectorDelayS: 3 });
+  try {
+    const me = await visitor();
+    await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
+    const finals = await finalsDone(me.sid);
+    const saved = Object.values((await sessionOf(me.sid)).art)[0];
+    assert.deepEqual([saved.source, saved.reasons], ['fallback', { all: 'timeout' }]);
+    assert.ok(saved.seconds < 2, `gave up after about the limit, not after the answer (${saved.seconds} s)`);
+    assert.equal(finals.modern.spec.title, undefined);
+  } finally { delete process.env.ART_DIRECTOR; delete process.env.ART_DIRECTOR_TIMEOUT_S; fake.set({ artDirectorDelayS: 0 }); await sleep(3500); }
+});
+
+test('an API that rejects the schema ("not supported") is one logged fallback, not a stuck design', async () => {
+  process.env.ART_DIRECTOR = '1';
+  fake.set({ artDirector: () => ({ httpError: 400, message: 'enum is not supported for this model' }), artDirectorDelayS: 0 });
+  try {
+    const me = await visitor();
+    await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
+    await finalsDone(me.sid);
+    const saved = Object.values((await sessionOf(me.sid)).art);
+    assert.equal(saved.length, 1);
+    assert.deepEqual([saved[0].source, saved[0].reasons], ['fallback', { all: 'no_answer' }]);
+  } finally { delete process.env.ART_DIRECTOR; }
+});
+
+test('ART_DIRECTOR_REEL: the upload does not wait for the director, and the ideas carry its titles', async () => {
+  process.env.ART_DIRECTOR_REEL = '1';
+  fake.set({ artDirector: second, artDirectorDelayS: 2 });
+  const before_ = fake.stats.gemini.artDirector;
+  try {
+    const me = await visitor();
+    assert.ok(me.uploadMs < 1500, `the upload answered before the director did (${me.uploadMs} ms)`);
+    const items = await until(async () => { const r = (await sessionOf(me.sid)).reel || {}; return (r.order || []).length === 4 && r.order.map((rid) => r.items[rid]); });
+    assert.equal(fake.stats.gemini.artDirector - before_, 1);
+    assert.ok(items.every((i) => /^Calm \w+ lines$/.test(i.title) && i.spec.why), JSON.stringify(items.map((i) => i.title)));
+    const planned = (await rt.store.eventsAfter(me.sid, 0, 500)).filter((e) => e.name === 'reel_planned').at(-1);
+    assert.ok(planned.data.items.every((i) => i.title && i.why), 'the page is told the titles');
+    await until(async () => { const r = (await sessionOf(me.sid)).reel; return r.order.every((rid) => ['ready', 'failed'].includes(r.items[rid].status)); });
+  } finally { delete process.env.ART_DIRECTOR_REEL; fake.set({ artDirectorDelayS: 0 }); }
+});
+
+test('off: nobody is asked', async () => {
+  fake.set({ artDirector: second });
+  const before_ = fake.stats.gemini.artDirector;
+  const me = await visitor();
+  await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
+  const finals = await finalsDone(me.sid);
+  assert.equal(fake.stats.gemini.artDirector, before_);
+  assert.equal(finals.modern.spec.title, undefined);
+  assert.equal((await sessionOf(me.sid)).art, undefined);
+});

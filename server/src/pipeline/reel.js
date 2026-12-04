@@ -5,7 +5,7 @@
 // not shown yet.
 import { PRIORITY } from '../broker.js';
 import { env, envOn } from '../config.js';
-import { nicheFor, planReel, reelItems } from '../design.js';
+import { nicheFor, planReel, reelItems, reelPool } from '../design.js';
 import { StaleJob, isNoProvider } from '../errors.js';
 import { NOOP_GEN, clientOf, designSummary } from '../genlog.js';
 import { log } from '../log.js';
@@ -17,13 +17,17 @@ import { errMessage, getPath, jsonable, now, pyRound, stableHash } from '../util
 import { lanczosResize, loadRgb, toJpeg } from '../vision/image.js';
 import { REEL_MIN_SIDE, REEL_ROUND, MAX_REEL_ITEMS, loadPhotoInputs, photoCurrent, photoKeys } from './common.js';
 import { checkReasons, runCheck } from './check.js';
+import { direct } from './director.js';
 import { renderOnPhoto } from './render.js';
 import { VARIANTS } from '../config.js';
 
 const WORK_SIDE = 1600;
 
 /** What the page gets for one reel card (events and snapshot). */
-export const reelPublic = (item) => Object.fromEntries(['reel_id', 'label', 'summary', 'style', 'style_label', 'swatches', 'move', 'round'].map((k) => [k, item[k] ?? null]));
+export const reelPublic = (item) => ({
+  ...Object.fromEntries(['reel_id', 'label', 'summary', 'style', 'style_label', 'swatches', 'move', 'round'].map((k) => [k, item[k] ?? null])),
+  ...(item.title ? { title: item.title, why: item.why } : {}), // the art director's words, when it chose this idea
+});
 
 /** reel_planned always carries the whole list (every round), so the page keeps cards it already shows. */
 export async function emitReelPlanned(rt, sid, sess = null) {
@@ -51,6 +55,12 @@ export async function addReelRound(rt, sid, current = null) {
     const finals = VARIANTS.map((v) => getPath(sess, `finals.${v}.spec`));
     const taken = [...existing.map((i) => i.spec), ...finals.filter(Boolean)];
     const shown = [...existing.map((i) => i.move), ...finals.filter(Boolean).map((f) => f.move)];
+    if (envOn('ART_DIRECTOR_REEL')) { // never under the session lock for the first round: ensureReel sends that to a job
+      const art = await direct(rt, sid, sess, {
+        brief, ctx, cat, pool: reelPool(brief, cat, ctx, taken, shown, `${sid}:${rnd}`), priority: rnd === 1 ? PRIORITY.FIRST : PRIORITY.MORE,
+      });
+      if (art) { ctx.picks = art.picks; ctx.art = art.art; }
+    }
     const items = planReel(brief, cat, ctx, taken, shown, `${sid}:${rnd}`);
     for (const i of items) { i.round = rnd; i.planned_at = now(); }
     const updates = Object.fromEntries(items.map((i) => [`reel.items.${i.reel_id}`, jsonable(i)]));
@@ -77,7 +87,11 @@ export async function ensureReel(rt, sid) {
   if (!sess) return;
   if (reelItems(sess).length) { await maybeRenderReel(rt, sid, sess, !(sess.photo || {}).photo_id); return; }
   const ph = sess.photo || {};
-  if ((ph.photo_id && !['rejected', 'failed'].includes(ph.status)) || getPath(sess, 'flags.finals_started')) await addReelRound(rt, sid, sess);
+  const photoUsable = ph.photo_id && !['rejected', 'failed'].includes(ph.status);
+  if (!photoUsable && !getPath(sess, 'flags.finals_started')) return;
+  // With the art director on ideas, planning runs as a job: the upload (or the brief save) does not wait for the model.
+  if (envOn('ART_DIRECTOR_REEL') && rt.gemini.enabled && photoUsable) rt.dispatch('direct', sid, 'reel');
+  else await addReelRound(rt, sid, sess);
 }
 
 /** A replaced photo redraws the reel. Only the first round is kept, so a new photo does not re-buy every idea of every
