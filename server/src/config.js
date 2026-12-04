@@ -49,6 +49,7 @@ export const DEFAULTS = {
   BROKER: '1',
   // Phase 5 (realism, no invented geometry). Off until the Phase 5 gate.
   ALPHA_INWARD: '0',               // 1 = the blend edge lies inside the scope: no generated pixel passes it
+  PROMPT_VERSION: 'v2',            // v3 = "re-clad only the listed parts, keep every window and door where it is"
   BFL_MAX_CONCURRENT: '22',        // BFL allows 24 active tasks per account; two spare for the admin playground and scripts
   BFL_MIN_CONCURRENT: '8',         // a 429 never lowers the limit under this
   BFL_P0_RESERVE: '0',             // slots only a first idea may take (0 = none)

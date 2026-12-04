@@ -10,7 +10,7 @@ import { StaleJob, isNoProvider } from '../errors.js';
 import { NOOP_GEN, clientOf, designSummary } from '../genlog.js';
 import { log } from '../log.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
-import { compileReelPhotoPrompt, compileReelPrompt } from '../prompts.js';
+import { compileReelPhotoPrompt, compileReelPrompt, promptVersion } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, getPath, jsonable, now, pyRound, stableHash } from '../util.js';
 import { lanczosResize, loadRgb, toJpeg } from '../vision/image.js';
@@ -151,8 +151,9 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
  *  that ran out of budget or patience (session_budget, lane_timeout) does not try another model: that would be the same
  *  lane, or a different look chosen only because we were busy. */
 export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null) {
-  const prompt = compileReelPhotoPrompt(spec, cat, brief);
-  g.setPrompt(prompt);
+  const version = promptVersion();
+  const prompt = compileReelPhotoPrompt(spec, cat, brief, { version });
+  g.setPrompt(prompt, version);
   let photo = await loadRgb(origBytes, WORK_SIDE);
   if (Math.max(photo.h, photo.w) < REEL_MIN_SIDE) { // small uploads are enlarged first
     const k = REEL_MIN_SIDE / Math.max(photo.h, photo.w);

@@ -192,7 +192,11 @@ class Gen {
     return e;
   }
 
-  setPrompt(text) { if (text) this.prompt = String(text).slice(0, PROMPT_MAX); }
+  /** The prompt of the last call; `version` for the renovation prompts that have one (PROMPT_VERSION). */
+  setPrompt(text, version) {
+    if (text) this.prompt = String(text).slice(0, PROMPT_MAX);
+    if (version) this.promptVersion = version;
+  }
 
   /** Terminal write. The media key goes in BEFORE the page is told about the image (call this before rt.emit), so the first
    *  delivery and the first download always find their record. */
@@ -213,6 +217,7 @@ class Gen {
       model: fields.model ?? (ok ? ok.model : null),
     });
     if (this.prompt) set.prompt = this.prompt;
+    if (this.promptVersion) set.prompt_version = this.promptVersion;
     Object.assign(this.doc, set);
     this.o.forget(set.media_key); // the same image key can be logged again (a repeated HD click): its first view counts again
     await this.o.safe('finish', () => this.o.store.updateGeneration(this.id, set));

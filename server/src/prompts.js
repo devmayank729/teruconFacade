@@ -1,11 +1,20 @@
 // Prompt compiler: deterministic text, the language model never names products. Port of the Python compile_* functions;
 // the JSON rows inside the prompts use Python's json.dumps formatting so the text is the same, character for character.
 import { catalogueProducts, catalogueSystem, SYSTEM_INFO } from './catalogue.js';
+import { env } from './config.js';
 import { STYLE_PRESETS, clientLines, moveText } from './design.js';
 import { layoutFor, moduleOf } from './vision/compose.js';
 import { pyJson } from './util.js';
 
 const dumps = (o) => pyJson(o, { sortKeys: false, ascii: false });
+
+/** Which wording the renovation prompts use (PROMPT_VERSION): 'v2' is the original text, 'v3' asks for a re-clad that keeps the
+ *  building as it is (v3 plan, Phase 5). The compilers take it as an option and default to v2. */
+export const promptVersion = () => (env('PROMPT_VERSION').trim().toLowerCase() === 'v3' ? 'v3' : 'v2');
+
+// v3's opening, the same for ideas and designs: what to change, and what must not.
+const RECLAD = "Re-clad only the parts listed below with the products shown. Keep the building's shape, its floors, and every window, "
+  + 'door and balcony exactly where they are.';
 const num = (x) => (Number.isInteger(x) ? String(x) : String(x)); // Python prints 12.0 for a float; the port prints 12
 
 export function productDesc(p, cat, layout) {
@@ -70,15 +79,18 @@ export function finalRows(spec, cat, groundInScope = true) {
 
 /** One final design as an edit of the user's photo. scope: { mode, floors (selected indices), total (storeys), zones,
  *  box, keep_boxes }. */
-export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = null, remove = null, brief = null) {
+export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = null, remove = null, brief = null, { version = 'v2' } = {}) {
   const style = STYLE_PRESETS[spec.variant];
   const mode = scope.mode || 'all';
   const total = Math.trunc(Number(scope.total) || 0);
   const sel = [...new Set((scope.floors || []).map((i) => Math.trunc(Number(i))))].sort((a, b) => a - b);
   const groundIn = mode !== 'floors' || sel.includes(0);
-  const lines = ['ref_image_0 is a photograph of a real building. Show the same photograph after a professionally '
-    + 'designed facade renovation of the main building <renovate>, as an architect\'s finished project '
-    + 'photograph taken from exactly the same spot.'];
+  const lines = [version === 'v3'
+    ? `Image 1 is a photograph of a real building. ${RECLAD} Show the same photograph of the main building <renovate> after this `
+      + 'work, as an architect\'s finished project photograph taken from exactly the same spot.'
+    : 'ref_image_0 is a photograph of a real building. Show the same photograph after a professionally '
+      + 'designed facade renovation of the main building <renovate>, as an architect\'s finished project '
+      + 'photograph taken from exactly the same spot.'];
   if (mode === 'floors' && sel.length) {
     const rest = total ? Array.from({ length: total }, (_, i) => i).filter((i) => !sel.includes(i)) : [];
     let s = `Renovate only ${floorPhrase(sel)} of the main building`
@@ -130,6 +142,11 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
   if (scope.box) rows.push({ id: 'renovate', from: 'ref_image_0', src_bbox: scope.box, tgt_bbox: scope.box, desc: 'this part of the building, renovated as described' });
   (scope.keep_boxes || []).forEach((b, i) => rows.push({ id: `keep_${i + 1}`, from: 'ref_image_0', src_bbox: b, tgt_bbox: b, desc: 'neighbouring building, unchanged' }));
   rows.push(...(swatchRows || []));
+  // The prose counts images from 1 ("image 1"); BFL's box rows name them from 0 (ref_image_0 is the first). Say it once.
+  if (version === 'v3' && rows.length) {
+    lines.push('In the element rows below, ref_image_0 is image 1'
+      + (swatchRows && swatchRows.length ? '; ref_image_1 and higher are images 2 and higher, the product samples.' : '.'));
+  }
   if (rows.length) lines.push('Elements, boxes as [top, left, bottom, right] on a 0-1000 grid of the photo: ' + dumps(rows));
   return lines.join('\n');
 }
@@ -150,12 +167,14 @@ export function compileReelPrompt(spec, cat, niche, floors, brief = null) {
 
 /** An inspiration image on the user's own photo: no masks or layout draft, so the prompt carries the structure rules
  *  itself. The design move leads, so the four ideas differ in composition, not only in colour. */
-export function compileReelPhotoPrompt(spec, cat, brief = null) {
+export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2', attempt = 0 } = {}) {
   const style = STYLE_PRESETS[spec.variant];
   const mt = moveText(spec, cat);
   return [
-    'Image 1 is a photograph of a real building. Show the same building after a complete, professionally '
-    + "designed facade renovation, as an architect's finished project photograph.",
+    version === 'v3'
+      ? `Image 1 is a photograph of a real building. ${RECLAD} Show the result as an architect's finished project photograph of the same building.`
+      : 'Image 1 is a photograph of a real building. Show the same building after a complete, professionally '
+        + "designed facade renovation, as an architect's finished project photograph.",
     'Keep from image 1: the camera position, perspective and framing; the building\'s outline, height and number '
     + 'of floors; the position and size of every window, door and balcony; the neighbouring buildings, sky, trees '
     + 'and street.',
@@ -170,5 +189,7 @@ export function compileReelPhotoPrompt(spec, cat, brief = null) {
     'Rules: use only the listed materials and colours; do not add floors or new openings; no text, letters, '
     + 'numbers, logos or signage on the building. Photorealistic architectural photograph in soft daylight, sharp '
     + 'detail, natural shadows and reflections.',
+    // a second try, after the check found added structure or text in the first
+    ...(attempt >= 1 ? ['Be strict: the camera, perspective, building outline and every opening stay exactly where they are in the photo.'] : []),
   ].join('\n');
 }

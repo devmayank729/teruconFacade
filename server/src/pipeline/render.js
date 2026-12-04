@@ -5,7 +5,7 @@ import { envOn } from '../config.js';
 import { StaleJob, isNoProvider } from '../errors.js';
 import { log } from '../log.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
-import { compileFinalPrompt } from '../prompts.js';
+import { compileFinalPrompt, promptVersion } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, now, pyRound } from '../util.js';
 import { NOOP_GEN } from '../genlog.js';
@@ -30,7 +30,7 @@ export async function renderOnPhoto(rt, o) {
   // `inputs.brief` builds the photo context (the user's width, floors and painted mask); `brief` decides the render zone and
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
-    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD') } = o;
+    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion() } = o;
   const tJob = now();
   const cat = await rt.catalogue();
   const origJpeg = await rt.media.get(photoKeys(sess._id, sess.photo.photo_id).orig);
@@ -58,8 +58,8 @@ export async function renderOnPhoto(rt, o) {
   providers = providers.slice(0, Math.max(1, maxAttempts));
   for (let n = 0; n < providers.length; n++) {
     const [prov, firm] = providers[n];
-    const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief);
-    g.setPrompt(prompt);
+    const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief, { version });
+    g.setPrompt(prompt, version);
     const tGen = now();
     const model = prov === 'bfl' ? path : rt.gemini.imageModel;
     const meta = {};
