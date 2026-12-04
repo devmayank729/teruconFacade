@@ -53,6 +53,8 @@ export const DEFAULTS = {
   FINAL_STRUCTURE_CHECK: '0',      // 1 = designs are also rejected for added floors, balconies or windows
   REEL_CHECK: '0',                 // 1 = ideas are checked for text and added structure; one retry, else the idea fails
   BENCH_MAX_USD: '5',              // a paid script (scripts/compare.mjs) refuses a render that would pass this estimate
+  // Phase 4 (design brain v2). Off until the Phase 4 gate.
+  STRICT_SYSTEMS: '0',             // 1 = only the customer's systems (else the niche's likely ones) in every slot; glass only if asked
   BFL_MAX_CONCURRENT: '22',        // BFL allows 24 active tasks per account; two spare for the admin playground and scripts
   BFL_MIN_CONCURRENT: '8',         // a 429 never lowers the limit under this
   BFL_P0_RESERVE: '0',             // slots only a first idea may take (0 = none)

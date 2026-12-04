@@ -219,7 +219,11 @@ export function solveVariant(variant, brief, cat, ctx, taken = null, topK = 1, s
   const prods = catalogueProducts(cat).filter((p) => p.system !== 'glass');
   const pins = soft ? {} : Object.fromEntries(Object.entries(obj(brief.swatches)).filter(([, v]) => v));
   const za = soft ? {} : obj(brief.zone_assignment);
-  const maxTier = budgetTier(brief) + 1 + style.tier_shift;
+  // STRICT_SYSTEMS (ctx.req, requirements.js): only the allowed wall systems, in every path below, and no extra price step
+  // for the premium design.
+  const req = ctx.req || null;
+  const okSystem = (p) => !req || req.wallSystems.includes(p.system);
+  const maxTier = budgetTier(brief) + 1 + (req ? 0 : style.tier_shift);
   const prefer = soft ? null : obj(ctx.stored)[variant] || null; // exact ties go to the design already stored for this variant
   let adopted = null;
   const rid = obj(ctx.adopted)[variant];
@@ -227,6 +231,7 @@ export function solveVariant(variant, brief, cat, ctx, taken = null, topK = 1, s
 
   const allowed = (p, slot, strict = true) => {
     if (adopted && obj(adopted.slots)[slot] === p.id) return true; // "Use this design" is an explicit pick
+    if (!okSystem(p)) return false;
     if (strict && (p.tier ?? 1) > maxTier) return false;
     if (Object.hasOwn(pins, p.system) && pins[p.system] !== p.id) return false;
     const zoneSys = { base: za.upper, ground: za.ground, accent: za.entrance || za.parapet }[slot];
@@ -244,10 +249,11 @@ export function solveVariant(variant, brief, cat, ctx, taken = null, topK = 1, s
   const cand = {};
   for (const slot of ['base', 'ground', 'accent']) {
     let c = prods.filter((p) => allowed(p, slot));
+    // The fallback drops the price, pin and zone limits, never the strict systems: a system sold only above the budget wins.
     if (!c.length) { c = prods.filter((p) => allowed(p, slot, false)); if (!c.length) c = prods; }
     if (slot === featSlot) {
       const a = c.filter(carries);
-      if (a.length) c = a; else { const b = prods.filter(carries); if (b.length) c = b; }
+      if (a.length) c = a; else { const b = prods.filter((p) => carries(p) && okSystem(p) && (!req || (p.tier ?? 1) <= maxTier)); if (b.length) c = b; }
     }
     cand[slot] = c;
   }
@@ -421,7 +427,8 @@ export function buildSpec(variant, base, ground, accent, brief, cat, ctx, score 
     direction = !brief.pattern ? ctx.reference.pattern : direction;
   }
   const joint = !ctx.dislikes.has('joints') ? style.joint_mm : Math.max(3, Math.floor(style.joint_mm / 2));
-  const pattern = share !== 'min' ? style.glass_pattern : 'none';
+  // STRICT_SYSTEMS: no new glazing pattern unless glass was asked for.
+  const pattern = share !== 'min' && !(ctx.req && ctx.req.glazing !== 'replace') ? style.glass_pattern : 'none';
   const hl = obj(brief.highlight);
   const entranceAccent = !!hl.entrance || ctx.niche.highlight_entrance || variant === 'premium';
   const crownAccent = !!hl.crown || variant === 'modern' || variant === 'premium';
@@ -454,6 +461,7 @@ export function buildSpec(variant, base, ground, accent, brief, cat, ctx, score 
     makeover: brief.makeover || 'replace', existing_windows: brief.existing_windows || 'keep',
     tier: ctx.tier, products,
     summary: mv.label ? `${mv.label}: ${summary}` : summary,
+    ...(ctx.req && ctx.req.keepWalls ? { keep_walls: true } : {}), // only glass was picked: the walls are not reclad
   };
 }
 
@@ -561,6 +569,7 @@ export function moveFit(mid, brief, ctx, strict) {
   const chosen = new Set(arr(brief.systems).filter(isObj).map((x) => x.key));
   chosen.delete('glass'); chosen.delete(undefined); chosen.delete(null);
   const needs = new Set(mv.needs || []);
+  if (ctx.req && needs.size && ![...needs].some((k) => ctx.req.moveSystems.includes(k))) return null; // STRICT_SYSTEMS
   const accentOnly = (brief.makeover || '') === 'accent';
   const inter = (a, b) => [...a].some((x) => b.has(x));
   if (strict && needs.size && chosen.size && !inter(needs, chosen)) return null;
@@ -662,7 +671,7 @@ export function phrase(p) {
 /** The design move as a prompt line, with the spec's own products filled in. */
 export function moveText(spec, cat) {
   const mv = DESIGN_MOVES[spec.move || ''];
-  if (!mv) return null;
+  if (!mv || spec.keep_walls) return null; // a design move is a way of cladding the walls
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   const slots = obj(spec.slots);
   const base = byid.get(slots.base);
@@ -698,17 +707,63 @@ export function clientLines(brief) {
   return out;
 }
 
-export function planFinals(brief, cat, ctx) {
+// ---------------------------------------------------------------- candidate pools (v3 plan, Phase 4)
+
+const BOLD_KINDS = new Set(['fins', 'battens', 'baguette', 'perforated', 'jaali']);
+export const POOL_SIZE = 6;
+
+/** A candidate the art director may choose: at most three wall materials and at most one bold pattern. (Allowed systems and the
+ *  price tier are already held by the solver.) */
+export function keepsRules(spec, cat) {
+  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
+  const used = [...new Set(Object.values(spec.slots).filter(Boolean))];
+  const bold = used.filter((id) => { const p = byid.get(id); return p && BOLD_KINDS.has(productFeatures(p).kind); });
+  return used.length <= 3 && bold.length <= 1;
+}
+
+/** The solver's pick for a design, as the art director chose it. `ctx.picks` = { variant: index into that variant's pool },
+ *  `ctx.art` = { variant: { title, why } }. */
+function picked(pool, v, ctx) {
+  const spec = pool[(ctx.picks || {})[v] || 0] || pool[0];
+  const art = (ctx.art || {})[v];
+  return art ? { ...spec, title: art.title, why: art.why } : spec;
+}
+
+function finalChoices(brief, cat, ctx) {
   ctx = moveCtx(ctx);
   const fixed = {};
   for (const [v, rid] of Object.entries(obj(ctx.adopted))) {
     const item = arr(ctx.reel).find((i) => i.reel_id === rid);
     if (item && item.move) fixed[v] = item.move;
   }
-  const moves = chooseMoves(brief, ctx, true, null, fixed, ctx.seed || '');
+  return { ctx, moves: chooseMoves(brief, ctx, true, null, fixed, ctx.seed || '') };
+}
+
+/** For each of the four designs, up to POOL_SIZE candidates on its design move, best first. Each design avoids the products of
+ *  the solver's top picks for the ones before, so the first candidate is today's pick unless a rule removes it. An adopted
+ *  idea ("Use this design") is the customer's own pick: its design has no other candidates. */
+export function candidatePool(brief, cat, ctx) {
+  const c = finalChoices(brief, cat, ctx);
+  const pool = {}, taken = [];
+  for (const v of VARIANTS) {
+    const ranked = solveVariant(v, brief, cat, c.ctx, taken, POOL_SIZE, false, c.moves[v]);
+    if (!ranked.length) throw new Error(`the catalogue has no product that can build the ${v} design`);
+    const ok = obj(c.ctx.adopted)[v] ? [] : ranked.filter((s) => keepsRules(s, cat));
+    pool[v] = ok.length ? ok : [ranked[0]];
+    taken.push(ranked[0]);
+  }
+  return pool;
+}
+
+export function planFinals(brief, cat, ctx) {
+  if (ctx.picks) {
+    const pool = candidatePool(brief, cat, ctx);
+    return Object.fromEntries(VARIANTS.map((v) => [v, picked(pool[v], v, ctx)]));
+  }
+  const c = finalChoices(brief, cat, ctx);
   const specs = {}, taken = [];
   for (const v of VARIANTS) {
-    const s = solveVariant(v, brief, cat, ctx, taken, 1, false, moves[v])[0];
+    const s = solveVariant(v, brief, cat, c.ctx, taken, 1, false, c.moves[v])[0];
     if (!s) throw new Error(`the catalogue has no product that can build the ${v} design`);
     specs[v] = s;
     taken.push(s);
@@ -734,15 +789,15 @@ export function reelSwatches(spec, byid) {
   return out;
 }
 
-/** Four inspiration ideas, one per style, each on a different design move. `taken`: specs already on screen, whose
- *  products are avoided; `shown`: their moves, which a new round avoids too. */
-export function planReel(brief, cat, ctx, taken = null, shown = null, seed = '') {
+/** The ideas' candidates, one list per style: first the solver's own pick (the most unlike the ones before it), then the rest
+ *  of that style's best. */
+function reelChoices(brief, cat, ctx, taken, shown, seed) {
   ctx = moveCtx(ctx);
   const rctx = { ...ctx, likes: new Set(), nots: new Set(), adopted: {}, stored: {} };
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   taken = (taken || []).filter(Boolean);
   const moves = chooseMoves(brief, ctx, false, shown, null, seed);
-  const chosen = [];
+  const chosen = [], out = [];
   for (const v of VARIANTS) {
     const pool = solveVariant(v, brief, cat, rctx, taken, 8, true, moves[v]);
     if (!pool.length) continue;
@@ -758,7 +813,27 @@ export function planReel(brief, cat, ctx, taken = null, shown = null, seed = '')
     for (const s of pool.slice(1)) { const sc = pickScore(s); if (sc > bs) { best = s; bs = sc; } }
     chosen.push(best);
     taken.push(best);
+    out.push({ v, ranked: [best, ...pool.filter((s) => s !== best)] });
   }
+  return out;
+}
+
+/** The art director's candidates for a round of ideas: { style: [specs, the solver's pick first] }. */
+export function reelPool(brief, cat, ctx, taken = null, shown = null, seed = '') {
+  return Object.fromEntries(reelChoices(brief, cat, ctx, taken, shown, seed)
+    .map(({ v, ranked }) => [v, [ranked[0], ...ranked.slice(1).filter((s) => keepsRules(s, cat))].slice(0, POOL_SIZE)]));
+}
+
+/** Four inspiration ideas, one per style, each on a different design move. `taken`: specs already on screen, whose
+ *  products are avoided; `shown`: their moves, which a new round avoids too. With `ctx.picks` (the art director) each style
+ *  takes its picked candidate from reelPool(). */
+export function planReel(brief, cat, ctx, taken = null, shown = null, seed = '') {
+  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
+  let chosen;
+  if (ctx.picks) {
+    const pool = reelPool(brief, cat, ctx, taken, shown, seed);
+    chosen = Object.keys(pool).map((v) => picked(pool[v], v, ctx));
+  } else chosen = reelChoices(brief, cat, ctx, taken, shown, seed).map((c) => c.ranked[0]);
   return chosen.map((s) => {
     let b = byid.get(s.slots.base);
     const mv = DESIGN_MOVES[s.move || ''] || {};
@@ -768,6 +843,7 @@ export function planReel(brief, cat, ctx, taken = null, shown = null, seed = '')
     return {
       reel_id: newId('reel'), label: Array.from(label).slice(0, 64).join(''), summary: s.summary, style: s.variant,
       style_label: VARIANT_LABEL[s.variant], swatches: reelSwatches(s, byid), move: s.move, spec: s, status: 'queued', reaction: null,
+      ...(s.title ? { title: s.title, why: s.why } : {}),
     };
   });
 }

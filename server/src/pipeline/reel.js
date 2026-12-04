@@ -5,13 +5,14 @@
 // not shown yet.
 import { PRIORITY } from '../broker.js';
 import { env, envOn } from '../config.js';
-import { designContext, nicheFor, planReel, reelItems } from '../design.js';
+import { nicheFor, planReel, reelItems } from '../design.js';
 import { StaleJob, isNoProvider } from '../errors.js';
 import { NOOP_GEN, clientOf, designSummary } from '../genlog.js';
 import { log } from '../log.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
 import { allowedChanges, compileReelPhotoPrompt, compileReelPrompt, promptVersion } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
+import { planContext } from '../requirements.js';
 import { errMessage, getPath, jsonable, now, pyRound, stableHash } from '../util.js';
 import { lanczosResize, loadRgb, toJpeg } from '../vision/image.js';
 import { REEL_MIN_SIDE, REEL_ROUND, MAX_REEL_ITEMS, loadPhotoInputs, photoCurrent, photoKeys } from './common.js';
@@ -46,7 +47,7 @@ export async function addReelRound(rt, sid, current = null) {
     const t = now();
     const brief = sess.brief || {};
     const cat = await rt.catalogue();
-    const ctx = designContext(brief, cat, sess);
+    const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
     const finals = VARIANTS.map((v) => getPath(sess, `finals.${v}.spec`));
     const taken = [...existing.map((i) => i.spec), ...finals.filter(Boolean)];
     const shown = [...existing.map((i) => i.move), ...finals.filter(Boolean).map((f) => f.move)];

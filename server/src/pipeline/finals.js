@@ -1,11 +1,12 @@
 // The four final designs: planning, queueing, rendering, the measured estimate, HD download and the CRM hand-off.
 import { PRIORITY } from '../broker.js';
-import { VARIANTS, VARIANT_LABEL, env } from '../config.js';
-import { clientLines, designContext, planFinals, reelItems } from '../design.js';
+import { VARIANTS, VARIANT_LABEL, env, envOn } from '../config.js';
+import { clientLines, planFinals, reelItems } from '../design.js';
 import { RenderError } from '../errors.js';
 import { log } from '../log.js';
 import { bflPriceUsd } from '../pricing.js';
 import { clientOf, designSummary } from '../genlog.js';
+import { planContext } from '../requirements.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
 import { maybeRenderReel } from './reel.js';
@@ -19,6 +20,7 @@ export function planHashFor(spec, brief, sess) {
   // The user's own words and dislikes are in the prompt, so changing them re-renders the design.
   return stableHash({
     spec: Object.fromEntries(['slots', 'zones', 'glass', 'layout', 'makeover', 'existing_windows', 'move'].map((k) => [k, spec[k] ?? null])),
+    ...(spec.keep_walls ? { keep_walls: true } : {}),
     wishes: clientLines(brief),
     photo: (sess.photo || {}).photo_id ?? null, mask: scope.mask_id ?? null,
     scope: [scope.mode ?? null, scope.floors ?? null, scope.zones ?? null],
@@ -40,7 +42,7 @@ export async function queueFinalsLocked(rt, sid, force = false) {
   const brief = sess.brief || {};
   const cat = await rt.catalogue();
   let specs;
-  try { specs = planFinals(brief, cat, designContext(brief, cat, sess)); } catch (e) {
+  try { specs = planFinals(brief, cat, planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'))); } catch (e) {
     log.error('final %s: planning failed: %s', sid.slice(0, 8), errMessage(e));
     await rt.emit(sid, 'server_error', { code: 'plan_failed', text: 'We could not plan the designs from the current catalogue. Please try again later.', retryable: true });
     return [];

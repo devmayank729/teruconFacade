@@ -14,7 +14,7 @@ const obj = (x) => (isObj(x) ? x : {});
 const arr = (x) => (Array.isArray(x) ? x : []);
 const lc = (x) => String(x ?? '').toLowerCase();
 
-/** { allowedSystems, wallSystems, glazing, slots, keepWalls, tier, niche, avoid, looks, colours, notes, liked, disliked, keep }.
+/** { allowedSystems, wallSystems, moveSystems, glazing, slots, keepWalls, tier, niche, avoid, looks, colours, notes, liked, disliked, keep }.
  *
  *  - Systems the customer picked are the only ones allowed; with none picked, the niche's likely ones.
  *  - `glazing`: 'replace' = new glass was asked for (new windows, the glass system, a glass share or a glass look); otherwise
@@ -24,7 +24,7 @@ const lc = (x) => String(x ?? '').toLowerCase();
 export function requirementsFrom(brief, photoSummary, cat, ctx = designContext(brief || {}, cat)) {
   brief = obj(brief);
   const [nicheKey, niche] = nicheFor(brief);
-  const known = new Set(arr(cat && cat.systems).map((s) => s.key));
+  const known = new Set(arr(cat && cat.systems).filter((s) => arr(s.products).length).map((s) => s.key)); // systems that can be built
   const picked = arr(brief.systems).filter(isObj).map((x) => x.key).filter((k) => k && (!known.size || known.has(k)));
   const walls = picked.filter((k) => k !== 'glass');
   const keepWalls = picked.length > 0 && walls.length === 0;
@@ -33,6 +33,11 @@ export function requirementsFrom(brief, photoSummary, cat, ctx = designContext(b
   const glazing = asked ? 'replace' : picked.length ? 'none' : 'keep';
   const wallSystems = walls.length ? [...new Set(walls)] : Object.entries(niche.systems).filter(([k, w]) => w >= NICHE_WEIGHT && k !== 'glass').map(([k]) => k);
   const allowedSystems = [...(keepWalls ? [] : wallSystems), ...(asked ? ['glass'] : [])];
+  // The systems a design move may be built on: those sold within the price tier (one step above the budget). When none of the
+  // allowed systems is, the customer's system wins over the budget.
+  const maxTier = budgetTier(brief) + 1;
+  const affordable = wallSystems.filter((k) => arr((arr(cat && cat.systems).find((s) => s.key === k) || {}).products).some((p) => (p.tier ?? 1) <= maxTier));
+  const moveSystems = affordable.length ? affordable : wallSystems;
 
   const scope = obj(brief.scope);
   const mode = scope.mode || 'all';
@@ -60,7 +65,7 @@ export function requirementsFrom(brief, photoSummary, cat, ctx = designContext(b
   keep.push('the neighbouring buildings, sky, trees and street');
 
   return {
-    allowedSystems, wallSystems, glazing, slots, keepWalls, tier: budgetTier(brief), niche: nicheKey,
+    allowedSystems, wallSystems, moveSystems, glazing, slots, keepWalls, tier: budgetTier(brief), niche: nicheKey,
     avoid: [...(ctx.dislikes || [])], looks: arr(brief.looks).map(String), colours: obj(brief.colours), notes: cleanNote(brief.notes),
     liked: [...(ctx.likes || [])], disliked: [...(ctx.nots || [])], keep,
   };

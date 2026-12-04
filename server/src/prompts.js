@@ -58,7 +58,7 @@ export function reelRows(spec, cat) {
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   const rows = [];
   for (const [slot, where] of [['base', 'upper floors'], ['ground', 'ground floor'], ['accent', 'parapet, entrance and edges']]) {
-    const pid = spec.slots[slot];
+    const pid = spec.keep_walls ? null : spec.slots[slot]; // only glass was picked (STRICT_SYSTEMS): the walls are not reclad
     if (pid && (slot !== 'ground' || pid !== spec.slots.base)) {
       rows.push({ id: `${slot}_cladding`, desc: `${where}: ${productDesc(byid.get(pid), cat, layoutFor(spec, byid.get(pid)))}` });
     }
@@ -108,7 +108,8 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
     lines.push('Renovate only the part of the main building inside <renovate>. Everything else stays exactly as it is in the photo.');
   } else lines.push('Renovate the whole visible facade of the main building.');
   const mk = spec.makeover || 'replace';
-  if (mk === 'accent') {
+  if (spec.keep_walls) lines.push('Keep the existing wall finish and colour as they are; change only the glazing.');
+  else if (mk === 'accent') {
     lines.push('Keep the existing wall finish and colour, and add the new materials as accents only: a crown '
       + 'band at the parapet, corner strips, slab-edge fascia bands, the entrance surround and the columns.');
   } else if (mk === 'overclad') lines.push('Clad over the existing walls with the new cladding system: flush, crisp edges and returns.');
