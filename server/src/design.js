@@ -672,6 +672,7 @@ export function phrase(p) {
 export function moveText(spec, cat) {
   const mv = DESIGN_MOVES[spec.move || ''];
   if (!mv || spec.keep_walls) return null; // a design move is a way of cladding the walls
+  if (spec.scoped && mv.feature && !spec.scoped.slots.includes(mv.feature[0])) return null; // its main part is not being changed
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   const slots = obj(spec.slots);
   const base = byid.get(slots.base);

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { catalogueProducts, defaultCatalogue } from '../src/catalogue.js';
 import { VARIANTS } from '../src/config.js';
 import { NICHES, candidatePool, keepsRules, planFinals, planReel, reelPool } from '../src/design.js';
-import { planContext } from '../src/requirements.js';
+import { planContext, scopedSpec } from '../src/requirements.js';
 import { compileFinalPrompt, compileReelPhotoPrompt } from '../src/prompts.js';
 
 const cat = defaultCatalogue();
@@ -115,4 +115,25 @@ test('only glass picked: no prompt asks for the walls to be reclad', () => {
     }
     assert.ok(compileFinalPrompt(spec, cat, { mode: 'all' }).includes('Keep the existing wall finish and colour as they are'));
   }
+});
+
+test('scoped prompts name only the parts in scope, the glazing only when asked, and what must stay', () => {
+  const rowIds = (text) => [...text.matchAll(/"id": "(base|ground|accent)_cladding"|"id": "(glazing)"/g)].map((m) => m[1] || m[2]);
+  let narrowed = 0;
+  auditBriefs().forEach((brief, i) => {
+    const ctx = planContext(brief, cat, { _id: `audit-${i}` }, true);
+    const specs = [...Object.values(planFinals(brief, cat, ctx)), ...planReel(brief, cat, ctx, null, null, `audit-${i}:1`).map((x) => x.spec)];
+    for (const spec of specs) {
+      const shown = scopedSpec(spec, ctx.req);
+      for (const version of ['v2', 'v3']) {
+        for (const text of [compileFinalPrompt(shown, cat, { mode: 'all' }, 0, null, null, brief, { version }), compileReelPhotoPrompt(shown, cat, brief, { version })]) {
+          for (const id of rowIds(text)) assert.ok(id === 'glazing' ? ctx.req.glazing === 'replace' : ctx.req.slots.includes(id), `brief ${i}: ${id} is out of scope`);
+          assert.match(text, /\nKeep exactly as in (image 1|ref_image_0): .*neighbouring buildings/, `brief ${i}`);
+        }
+      }
+      if (ctx.req.slots.length < 3) narrowed++;
+      assert.deepEqual(spec.slots, shown.slots, 'the spec keeps its products');
+    }
+  });
+  assert.ok(narrowed > 40, `the audit includes narrowed scopes (${narrowed})`);
 });

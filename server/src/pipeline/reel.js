@@ -12,7 +12,7 @@ import { log } from '../log.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
 import { allowedChanges, compileReelPhotoPrompt, compileReelPrompt, promptVersion } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
-import { planContext } from '../requirements.js';
+import { planContext, scopedFor } from '../requirements.js';
 import { errMessage, getPath, jsonable, now, pyRound, stableHash } from '../util.js';
 import { lanczosResize, loadRgb, toJpeg } from '../vision/image.js';
 import { REEL_MIN_SIDE, REEL_ROUND, MAX_REEL_ITEMS, loadPhotoInputs, photoCurrent, photoKeys } from './common.js';
@@ -191,7 +191,8 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
  *  The settings come from the environment unless given (the comparison script passes both sides explicitly); `onAttempt({ out,
  *  ok, reason, check })` sees every checked draw. */
 export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null,
-  { version = promptVersion(), check = envOn('REEL_CHECK'), onAttempt = null } = {}) {
+  { version = promptVersion(), check = envOn('REEL_CHECK'), scoped = envOn('SCOPED_PROMPTS'), onAttempt = null } = {}) {
+  if (scoped) spec = scopedFor(spec, brief, null, cat); // prompt and check name only what the brief puts in scope
   const prompt = compileReelPhotoPrompt(spec, cat, brief, { version });
   g.setPrompt(prompt, version);
   let photo = await loadRgb(origBytes, WORK_SIDE);

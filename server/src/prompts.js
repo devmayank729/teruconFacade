@@ -7,6 +7,8 @@ import { GLASS_WHERE, layoutFor, moduleOf } from './vision/compose.js';
 import { pyJson } from './util.js';
 
 const dumps = (o) => pyJson(o, { sortKeys: false, ascii: false });
+/** The keep line of a scoped spec (SCOPED_PROMPTS), naming the photo the way the prompt does. */
+const keepLines = (spec, image) => (spec.scoped && spec.scoped.keep.length ? [`Keep exactly as in ${image}: ${spec.scoped.keep.join('; ')}.`] : []);
 
 /** Which wording the renovation prompts use (PROMPT_VERSION): 'v2' is the original text, 'v3' asks for a re-clad that keeps the
  *  building as it is (v3 plan, Phase 5). The compilers take it as an option and default to v2. */
@@ -59,12 +61,13 @@ export function reelRows(spec, cat) {
   const rows = [];
   for (const [slot, where] of [['base', 'upper floors'], ['ground', 'ground floor'], ['accent', 'parapet, entrance and edges']]) {
     const pid = spec.keep_walls ? null : spec.slots[slot]; // only glass was picked (STRICT_SYSTEMS): the walls are not reclad
-    if (pid && (slot !== 'ground' || pid !== spec.slots.base)) {
+    const inScope = (s) => !spec.scoped || spec.scoped.slots.includes(s); // SCOPED_PROMPTS
+    if (pid && inScope(slot) && (slot !== 'ground' || pid !== spec.slots.base || !inScope('base'))) {
       rows.push({ id: `${slot}_cladding`, desc: `${where}: ${productDesc(byid.get(pid), cat, layoutFor(spec, byid.get(pid)))}` });
     }
   }
   const g = spec.glass;
-  if (g.pattern !== 'none') {
+  if (g.pattern !== 'none' && (!spec.scoped || spec.scoped.glazing === 'replace')) {
     const gp = byid.get(g.product) || { name: 'tinted glass' };
     rows.push({ id: 'glazing', desc: `${g.pattern} glazing in ${gp.name.toLowerCase()}, ${g.system} system` });
   }
@@ -138,6 +141,7 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
     + 'listed glass; no text, letters, numbers, logos or signage. A sharp, high-resolution '
     + 'architectural photograph in natural daylight, with real material texture, crisp joints, natural '
     + 'shadows and reflections consistent with the photo.');
+  lines.push(...keepLines(spec, version === 'v3' ? 'image 1' : 'ref_image_0'));
   if (attempt >= 1) lines.push('Be strict: the camera, perspective, building outline and every opening stay exactly where they are in the photo.');
   const rows = [];
   if (scope.box) rows.push({ id: 'renovate', from: 'ref_image_0', src_bbox: scope.box, tgt_bbox: scope.box, desc: 'this part of the building, renovated as described' });
@@ -190,6 +194,7 @@ export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2'
     'Rules: use only the listed materials and colours; do not add floors or new openings; no text, letters, '
     + 'numbers, logos or signage on the building. Photorealistic architectural photograph in soft daylight, sharp '
     + 'detail, natural shadows and reflections.',
+    ...keepLines(spec, 'image 1'),
     // a second try, after the check found added structure or text in the first
     ...(attempt >= 1 ? ['Be strict: the camera, perspective, building outline and every opening stay exactly where they are in the photo.'] : []),
   ].join('\n');
@@ -210,7 +215,7 @@ export function allowedChanges(spec, cat, scope = {}, remove = null) {
   const mt = moveText(spec, cat);
   if (mt) out.push(`The design idea, which may add depth to the wall such as bands, fins, frames, pilasters or a screen. ${mt}`);
   const pattern = (spec.glass || {}).pattern;
-  if (pattern && pattern !== 'none') out.push(`New glazing as listed (${GLASS_WHERE[pattern] || pattern}), also where it replaces wall`);
+  if (pattern && pattern !== 'none' && (!spec.scoped || spec.scoped.glazing === 'replace')) out.push(`New glazing as listed (${GLASS_WHERE[pattern] || pattern}), also where it replaces wall`);
   if (spec.existing_windows === 'replace') out.push('New glass and frames in the existing windows');
   else if (spec.existing_windows === 'frame') out.push('New frames around the existing windows');
   const gone = ['scaffolding, poles, nets, sheeting, loose cables, debris and stains',

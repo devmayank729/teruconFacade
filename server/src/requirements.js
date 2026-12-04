@@ -77,3 +77,12 @@ export function planContext(brief, cat, session = null, strict = false) {
   if (strict) ctx.req = requirementsFrom(brief, obj((session || {}).photo).summary, cat, ctx);
   return ctx;
 }
+
+/** The spec as the prompts should read it (SCOPED_PROMPTS): only the wall slots and glazing the requirements put in scope, and
+ *  the keep list. A copy: the stored spec keeps all its products, and the price estimate does not change. */
+export const scopedSpec = (spec, req) => ({ ...spec, scoped: { slots: req.slots, glazing: req.glazing, keep: req.keep } });
+
+/** scopedSpec() from this session's brief and photo read. */
+export function scopedFor(spec, brief, sess, cat) {
+  return scopedSpec(spec, requirementsFrom(brief || {}, obj((sess || {}).photo).summary, cat, designContext(brief || {}, cat, sess)));
+}

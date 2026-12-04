@@ -4,6 +4,7 @@ import { PRIORITY } from '../broker.js';
 import { envOn } from '../config.js';
 import { StaleJob, isNoProvider } from '../errors.js';
 import { log } from '../log.js';
+import { scopedFor } from '../requirements.js';
 import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
 import { allowedChanges, compileFinalPrompt, promptVersion } from '../prompts.js';
 import { checkReasons, runCheck } from './check.js';
@@ -47,9 +48,12 @@ export async function renderOnPhoto(rt, o) {
   const prep = await rt.vision.run('prepareRender', base);
   log.info('render %s: %dx%d canvas from a %dx%d photo, scope %s, %d%% of the building renders (%ss)', tag, prep.W, prep.H,
     prep.w, prep.h, prep.scope.mode, Math.round(100 * prep.share), ms(tJob));
+  // SCOPED_PROMPTS: what the prompt, the swatches and the check name is only what the brief puts in scope.
+  const shown = envOn('SCOPED_PROMPTS') ? scopedFor(spec, sess.brief || brief, sess, cat) : spec;
   const swatches = [], swatchRows = [];
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   for (const [slot, where] of [['base', 'main walls'], ['ground', 'ground floor'], ['accent', 'accents']]) {
+    if (shown.scoped && !shown.scoped.slots.includes(slot)) continue;
     const p = byid.get(spec.slots[slot] || '');
     if (!p || !p.img_key || swatches.length >= MAX_SWATCHES) continue;
     const data = await rt.media.get(p.img_key);
@@ -68,7 +72,7 @@ export async function renderOnPhoto(rt, o) {
   providers = providers.slice(0, Math.max(1, maxAttempts));
   for (let n = 0; n < providers.length; n++) {
     const [prov, firm] = providers[n];
-    const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief, { version });
+    const prompt = compileFinalPrompt(shown, cat, prep.scope, firm, swatchRows, remove, brief, { version });
     g.setPrompt(prompt, version);
     const tGen = now();
     const model = prov === 'bfl' ? path : rt.gemini.imageModel;
@@ -121,7 +125,7 @@ export async function renderOnPhoto(rt, o) {
     if (check && !drifted) {
       const answer = wantSmall && fin.small ? await runCheck(rt, {
         sid: sess._id, item, priority: check.priority, limitS: check.limitS,
-        photo: Buffer.from(fin.small.photo), edited: Buffer.from(fin.small.final), allowed: allowedChanges(spec, cat, prep.scope, remove),
+        photo: Buffer.from(fin.small.photo), edited: Buffer.from(fin.small.final), allowed: allowedChanges(shown, cat, prep.scope, remove),
       }) : null;
       if (answer) {
         call.check = metrics.check = answer;

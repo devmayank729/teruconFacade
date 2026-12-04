@@ -206,3 +206,20 @@ test('off: nobody is asked', async () => {
   assert.equal(finals.modern.spec.title, undefined);
   assert.equal((await sessionOf(me.sid)).art, undefined);
 });
+
+test('SCOPED_PROMPTS: the renders get the keep line and only the parts in scope', async () => {
+  process.env.SCOPED_PROMPTS = '1';
+  try {
+    const me = await visitor();
+    await settled();
+    const at = fake.bflPrompts.length;
+    await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2, { makeover: 'accent' }), me.tok);
+    await finalsDone(me.sid);
+    const prompts = fake.bflPrompts.slice(at).filter((p) => p.includes('ref_image_0'));
+    assert.ok(prompts.length >= 4);
+    for (const p of prompts) {
+      assert.match(p, /Keep exactly as in ref_image_0: the existing wall finish and colour/);
+      assert.ok(!/base_cladding|ground_cladding/.test(p), 'accent only');
+    }
+  } finally { delete process.env.SCOPED_PROMPTS; }
+});
