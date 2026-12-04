@@ -61,25 +61,36 @@ function parseArgs(argv) {
   return a;
 }
 
-/** Server-sent events of one session, with the time (s) each arrived. */
+/** Server-sent events of one session, with the time (s) each arrived. Like the browser's EventSource it reconnects with
+ *  Last-Event-ID when the server ends the stream (it does so every TERUCON_SSE_MAX_SECONDS, 900 by default): without that a long
+ *  run silently loses every later event and reports finished sessions as incomplete. */
+export const SSE_RETRY_MS = 3000; // the server sends "retry: 3000"
 function openEvents(base, sid, tok) {
   const events = [];
   const ac = new AbortController();
+  let lastId = 0, reconnects = 0;
   (async () => {
-    try {
-      const res = await fetch(`${base}/sessions/${sid}/events?token=${tok}`, { signal: ac.signal });
-      let buf = '', name = null;
-      const dec = new TextDecoder();
-      for await (const chunk of res.body) {
-        buf += dec.decode(chunk, { stream: true });
-        let i;
-        while ((i = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, i); buf = buf.slice(i + 1);
-          if (line.startsWith('event: ')) name = line.slice(7);
-          else if (line.startsWith('data: ')) { try { events.push({ t: clock(), name, data: JSON.parse(line.slice(6)) }); } catch { /* keep-alive noise */ } }
+    while (!ac.signal.aborted) {
+      try {
+        const res = await fetch(`${base}/sessions/${sid}/events?token=${tok}`, { signal: ac.signal, headers: lastId ? { 'last-event-id': String(lastId) } : {} });
+        if (res.status !== 200) throw new Error(`events answered ${res.status}`);
+        let buf = '', name = null, id = 0;
+        const dec = new TextDecoder();
+        for await (const chunk of res.body) {
+          buf += dec.decode(chunk, { stream: true });
+          let i;
+          while ((i = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, i); buf = buf.slice(i + 1);
+            if (line.startsWith('id: ')) id = Number(line.slice(4)) || 0;
+            else if (line.startsWith('event: ')) name = line.slice(7);
+            else if (line.startsWith('data: ')) { try { events.push({ t: clock(), name, data: JSON.parse(line.slice(6)) }); lastId = id || lastId; } catch { /* keep-alive noise */ } }
+          }
         }
-      }
-    } catch { /* aborted */ }
+      } catch { /* aborted, or the connection dropped: try again */ }
+      if (ac.signal.aborted) break;
+      reconnects++;
+      await sleep(SSE_RETRY_MS);
+    }
   })();
   const waitFor = async (pred, deadline) => {
     for (;;) {
@@ -97,7 +108,7 @@ function openEvents(base, sid, tok) {
       await sleep(40);
     }
   };
-  return { events, waitFor, waitCount, close: () => ac.abort() };
+  return { events, waitFor, waitCount, reconnects: () => reconnects, close: () => ac.abort() };
 }
 
 /** One visitor, start to finish. Returns its record (times in seconds from the run start, durations in seconds). */
@@ -191,7 +202,7 @@ async function runSession(i, ctx) {
   } catch (e) {
     rec.notes.push(`error: ${e.message}`);
     rec.marks.end = rel();
-  } finally { ev?.close(); }
+  } finally { rec.counts.stream_reconnects = ev ? ev.reconnects() : 0; ev?.close(); }
   return rec;
 }
 

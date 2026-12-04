@@ -127,6 +127,8 @@ Each is small and easy to turn back. Say so if you want any of them different.
 
 Why: strict priority only helps a first idea that is already waiting. The first sessions' other three ideas take free slots the moment they arrive, so the last sessions' first ideas wait for a slot to free (about 21 s onward at ×2.5). `BFL_P0_RESERVE` holds back the last R slots from everything but first ideas; the price is that the other ideas of every session finish later. **The gate runs with the reserve at 0 first and is reported as it comes out.** The default for production is for the user to choose with the real numbers in front of them.
 
+**Real outcome (`results.md`):** at reserve 0 the 20-session ×2.5 run missed (first-idea p90 67.2 s against 60.8 s); everything else passed. At reserve 12 it passed (58.4 s) but designs and "More ideas" took about twice as long. A reserve held only for a few seconds after a new session arrives was simulated (`sim-window-reserve.mjs`) and looks like it gets the benefit without the cost. It is **not built**: it is a new mechanism and needs the user's yes.
+
 ### D1.4 How the gate runs are made
 
 Runs go one at a time with nothing else running, **with the laptop lid open**. `loadtest.mjs --broker 1 --label p1-{std,slow}-{1,10,20}` with `--bfl-latency-scale 2.5` for `slow`; `scripts/gate-phase1.mjs` then reads the files, rejects any made with the broker off, a time scale other than 1, the wrong latency scale, the wrong number of sessions or **an event-loop stall above 1 s**, and prints PASS or FAIL per line (exit code 1 on FAIL). The 1-session references are re-run with the broker on (the Phase 0 ones are not accepted).
