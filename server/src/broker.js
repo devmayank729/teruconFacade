@@ -300,6 +300,7 @@ export class RenderBroker extends EventEmitter {
   _busy(lane, job, e) {
     const t = this.now();
     lane.c.busy++;
+    lane.busyTimes = lane.busyTimes.filter((x) => t - x <= HOUR_S);
     lane.busyTimes.push(t);
     this._sess(job.sid).busy_429++;
     if (job.charged > 0) this._charge(job, -job.charged); // not billed: the provider did not take it
