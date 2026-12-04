@@ -31,12 +31,14 @@ const ms = (t) => (now() - t).toFixed(1);
  *  `edit` = { limitS, priority, rejectRetry } asks the one check call of Phase 5 (text AND invented structure) instead of the
  *  lettering check. With `rejectRetry` (reel ideas) a hit gets exactly one more try on the same model, with the stricter
  *  prompt; if that gives no clean image the result is { rejected: true } and no layout draft. An image shown without an answer
- *  (Gemini down or slow) is marked `unchecked`. */
+ *  (Gemini down or slow) is marked `unchecked`.
+ *  `onAttempt({ n, ok, reasons, check, display })` sees every drawn attempt, rejected ones included (the comparison script). */
 export async function renderOnPhoto(rt, o) {
   // `inputs.brief` builds the photo context (the user's width, floors and painted mask); `brief` decides the render zone and
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
-    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion() } = o;
+    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion(),
+    onAttempt = null } = o;
   const check = o.edit !== undefined ? o.edit : (strictChecks && envOn('FINAL_STRUCTURE_CHECK') ? { limitS: 60, priority: PRIORITY.SOON } : null);
   const tJob = now();
   const cat = await rt.catalogue();
@@ -143,6 +145,7 @@ export async function renderOnPhoto(rt, o) {
     log.info('render %s attempt %d (%s, %d refs, got %s): generate %ss, checks %ss, %s%s; %ss so far', tag, n, prov, refs.length, fin.got,
       genS, metrics.check_s.toFixed(1), ok ? 'ok' : 'retry', reasons.length ? ` [${reasons.join(', ')}]` : '', ms(tJob));
     if (!ok) call.outcome = reasons.find(isHardReason);
+    onAttempt?.({ n, ok, reasons: [...reasons], check: metrics.check ?? null, display: Buffer.from(fin.display) });
     result.attempts = n + 1;
     result.metrics = metrics;
     result.reasons.push(...reasons);
