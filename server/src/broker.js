@@ -317,7 +317,7 @@ export class RenderBroker extends EventEmitter {
     }
     lane.inFlight.delete(job);
     job.requeues++;
-    const delay = Math.min(60, Math.max(1, e.retryAfterS || 0, Math.min(10, 1.5 * 2 ** (job.requeues - 1)))) * (0.85 + this.random() * 0.4);
+    const delay = Math.max(1, e.retryAfterS || 0, Math.min(10, 1.5 * 2 ** (job.requeues - 1)) * (0.85 + this.random() * 0.4));
     job.notBefore = t + delay;
     this._emit('busy', job, { retry_in_s: r2(delay) });
     log.info('broker %s: busy answer for %s sid=%s; back in line, retry in %ss (requeue %d)', lane.name, job.kind, job.sid.slice(0, 8), r1(delay), job.requeues);
