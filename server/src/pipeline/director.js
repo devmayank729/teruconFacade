@@ -147,24 +147,51 @@ export function savedDirection(sess, { brief, ctx, cat, pool }) {
   return { key, req, saved: getPath(sess, `art.${key}`) || null };
 }
 
+/** The answer this process already has for a question (kept in case saving it on the session failed), or null. */
+export const answeredHere = (rt, sid, key) => rt.directedHere?.get(`${sid}:${key}`) ?? null;
+
+const REMEMBER = 2000;
+function remember(rt, flight, result) {
+  rt.directedHere ||= new Map();
+  rt.directedHere.set(flight, result);
+  if (rt.directedHere.size > REMEMBER) rt.directedHere.delete(rt.directedHere.keys().next().value);
+}
+
 /** The director's answer for this session and pool, asked once and saved. null when there is nothing to ask it about (no
- *  Gemini, or no photo). Never call this while holding the session lock: it can take ART_DIRECTOR_TIMEOUT_S. */
+ *  Gemini, or no photo). It does not throw once there is a question: if the photo is gone or anything fails, the answer is
+ *  "the solver's picks", kept like any other, so planning cannot ask forever or stop. Never call this while holding the
+ *  session lock: it can take ART_DIRECTOR_TIMEOUT_S. */
 export async function direct(rt, sid, sess, { brief, ctx, cat, pool, priority }) {
   const ph = sess.photo || {};
   if (!rt.gemini.enabled || !ph.photo_id) return null;
   const { key, req, saved } = savedDirection(sess, { brief, ctx, cat, pool });
-  if (saved) return saved;
+  const known = saved || answeredHere(rt, sid, key);
+  if (known) return known;
   rt.directing ||= new Map();
   const flight = `${sid}:${key}`;
   if (!rt.directing.has(flight)) {
     rt.directing.set(flight, (async () => {
-      const orig = await rt.media.get(photoKeys(sid, ph.photo_id).orig);
-      if (!orig) return null;
-      const photo = Buffer.from((await rt.vision.run('smallPhoto', { image: orig })).image);
-      const result = await directorPicks(rt, {
-        sid, photo, summary: ph.summary, req, pool, cat, priority, timeoutS: envNum('ART_DIRECTOR_TIMEOUT_S', 4),
-      });
-      await rt.store.set(sid, { [`art.${key}`]: result }); // a fallback is saved too: no retry on every save
+      const solver = (why) => {
+        log.warn('art_director_fallback %s: {"all":"%s"}', sid.slice(0, 8), why);
+        return { picks: {}, art: {}, source: 'fallback', reasons: { all: why }, seconds: 0 };
+      };
+      let result;
+      try {
+        const orig = await rt.media.get(photoKeys(sid, ph.photo_id).orig);
+        if (!orig) result = solver('no_photo');
+        else {
+          const photo = Buffer.from((await rt.vision.run('smallPhoto', { image: orig })).image);
+          result = await directorPicks(rt, {
+            sid, photo, summary: ph.summary, req, pool, cat, priority, timeoutS: envNum('ART_DIRECTOR_TIMEOUT_S', 4),
+          });
+        }
+      } catch (e) {
+        log.warn('art director %s: %s', sid.slice(0, 8), errMessage(e));
+        result = solver('error');
+      }
+      remember(rt, flight, result);
+      try { await rt.store.set(sid, { [`art.${key}`]: result }); } // a fallback is saved too: no retry on every save
+      catch (e) { log.warn('art director %s: the answer could not be saved: %s', sid.slice(0, 8), errMessage(e)); }
       return result;
     })().finally(() => rt.directing.delete(flight)));
   }

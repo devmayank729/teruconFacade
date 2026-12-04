@@ -56,10 +56,12 @@ export async function addReelRound(rt, sid, current = null) {
     const taken = [...existing.map((i) => i.spec), ...finals.filter(Boolean)];
     const shown = [...existing.map((i) => i.move), ...finals.filter(Boolean).map((f) => f.move)];
     if (envOn('ART_DIRECTOR_REEL')) { // never under the session lock for the first round: ensureReel sends that to a job
-      const art = await direct(rt, sid, sess, {
-        brief, ctx, cat, pool: reelPool(brief, cat, ctx, taken, shown, `${sid}:${rnd}`), priority: rnd === 1 ? PRIORITY.FIRST : PRIORITY.MORE,
-      });
-      if (art) { ctx.picks = art.picks; ctx.art = art.art; }
+      try {
+        const art = await direct(rt, sid, sess, {
+          brief, ctx, cat, pool: reelPool(brief, cat, ctx, taken, shown, `${sid}:${rnd}`), priority: rnd === 1 ? PRIORITY.FIRST : PRIORITY.MORE,
+        });
+        if (art) { ctx.picks = art.picks; ctx.art = art.art; }
+      } catch (e) { log.warn('art director %s: planning the ideas without it: %s', sid.slice(0, 8), errMessage(e)); }
     }
     const items = planReel(brief, cat, ctx, taken, shown, `${sid}:${rnd}`);
     for (const i of items) { i.round = rnd; i.planned_at = now(); }

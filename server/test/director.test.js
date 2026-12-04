@@ -223,3 +223,84 @@ test('SCOPED_PROMPTS: the renders get the keep line and only the parts in scope'
     }
   } finally { delete process.env.SCOPED_PROMPTS; }
 });
+
+// ---- failures around the call, and what a reaction costs
+
+/** Count the 'direct' jobs and break something, until the returned function is called. */
+function withFault(patch) {
+  const dispatch = rt.dispatch, seen = [];
+  rt.dispatch = function (job, ...args) { if (job === 'direct') seen.push(args[1]); return dispatch.call(this, job, ...args); };
+  const undo = patch();
+  return { seen, restore: () => { rt.dispatch = dispatch; undo(); } };
+}
+const ideasDone = (sid) => until(async () => { const r = (await sessionOf(sid)).reel || {}; return (r.order || []).length === 4 && r.order.every((rid) => ['ready', 'failed'].includes(r.items[rid].status)); });
+
+for (const [what, patch] of [
+  ['preparing the photo fails', () => { const run = rt.vision.run.bind(rt.vision); rt.vision.run = (task, p) => (task === 'smallPhoto' ? Promise.reject(new Error('worker died')) : run(task, p)); return () => { rt.vision.run = run; }; }],
+  ['the answer cannot be saved', () => { const set = rt.store.set.bind(rt.store); rt.store.set = (sid, u) => (Object.keys(u).some((k) => k.startsWith('art.')) ? Promise.reject(new Error('store down')) : set(sid, u)); return () => { rt.store.set = set; }; }],
+]) {
+  test(`${what}: four ideas and four designs still arrive, and nothing is asked in a loop`, async () => {
+    Object.assign(process.env, { ART_DIRECTOR: '1', ART_DIRECTOR_REEL: '1' });
+    fake.set({ artDirector: second, artDirectorDelayS: 0 });
+    const fault = withFault(patch);
+    try {
+      const me = await visitor();
+      await ideasDone(me.sid);
+      await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
+      await finalsDone(me.sid);
+      await settled();
+      assert.deepEqual(fault.seen, ['reel', 'finals'], 'one job for the ideas and one for the designs');
+    } finally { fault.restore(); delete process.env.ART_DIRECTOR; delete process.env.ART_DIRECTOR_REEL; }
+  });
+}
+
+test('the photo is gone from storage: the solver\'s picks, saved as a fallback', async () => {
+  const { direct } = await import('../src/pipeline/director.js');
+  const made = await (await j('POST', '/sessions', { door: 'D2' })).json();
+  const sess = { ...(await sessionOf(made.session_id)), photo: { photo_id: 'ph_gone', status: 'ready' } };
+  const ctx = designContext(BRIEF, cat, sess);
+  const got = await direct(rt, made.session_id, sess, { brief: BRIEF, ctx, cat, pool: candidatePool(BRIEF, cat, ctx), priority: 2 });
+  assert.deepEqual([got.source, got.reasons, got.picks], ['fallback', { all: 'no_photo' }, {}]);
+  assert.equal(Object.keys((await sessionOf(made.session_id)).art).length, 1);
+});
+
+test('"Use this design" while the director is on says that design is being reworked', async () => {
+  process.env.ART_DIRECTOR = '1';
+  fake.set({ artDirector: second, artDirectorDelayS: 0 });
+  try {
+    const me = await visitor();
+    await settled();
+    await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
+    await finalsDone(me.sid);
+    await settled();
+    const r = (await sessionOf(me.sid)).reel;
+    const rid = r.order[1];
+    const reply = await (await j('POST', `/sessions/${me.sid}/adopt`, { reel_id: rid }, me.tok)).json();
+    assert.deepEqual(reply.rerender, [reply.variant]);
+    await sleep(500);
+    await settled();
+    await finalsDone(me.sid);
+  } finally { delete process.env.ART_DIRECTOR; }
+});
+
+test('what one like costs at the next save, with and without the director (measured, not asserted)', async () => {
+  fake.set({ artDirector: second, artDirectorDelayS: 0 });
+  for (const on of [false, true]) {
+    if (on) process.env.ART_DIRECTOR = '1';
+    try {
+      const me = await visitor();
+      await settled();
+      await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
+      await finalsDone(me.sid);
+      await settled();
+      const at = { calls: fake.stats.gemini.artDirector, renders: fake.stats.bfl.accepted };
+      const rid = (await sessionOf(me.sid)).reel.order[0];
+      assert.equal((await j('POST', `/sessions/${me.sid}/reactions`, { reel_id: rid, reaction: 'like' }, me.tok)).status, 204);
+      await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 3), me.tok);
+      await sleep(1000);
+      await settled();
+      await finalsDone(me.sid);
+      console.log(`MEASURED director ${on ? 'on' : 'off'}: one like then save = ${fake.stats.gemini.artDirector - at.calls} director call(s), ${fake.stats.bfl.accepted - at.renders} design render(s)`);
+    } finally { delete process.env.ART_DIRECTOR; }
+  }
+});

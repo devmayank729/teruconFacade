@@ -18,11 +18,21 @@ export const directJob = {
     if (stage !== 'finals') { await addReelRound(rt, sid); return; } // the round asks the director itself
     const sess = await rt.store.getSession(sid);
     if (!sess) return;
-    const brief = sess.brief || {};
-    const cat = await rt.catalogue();
-    const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
-    await direct(rt, sid, sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx), priority: PRIORITY.FINAL });
-    await queueFinals(rt, sid); // finds the saved answer; if the brief changed meanwhile it asks about the new one
+    try {
+      const brief = sess.brief || {};
+      const cat = await rt.catalogue();
+      const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
+      await direct(rt, sid, sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx), priority: PRIORITY.FINAL });
+    } catch (e) { log.warn('art director %s: could not ask: %s', sid.slice(0, 8), errMessage(e)); }
+    // Always queue: it finds the answer (or asks about a newer brief), and reports plan_failed if planning itself is broken.
+    const changed = await queueFinals(rt, sid);
+    if (changed.directing) return;
+    // A design the answer left as it was: say so, in case the page was told it would be reworked.
+    const after = await rt.store.getSession(sid);
+    for (const v of VARIANTS) {
+      const f = ((after || {}).finals || {})[v];
+      if (f && !changed.includes(v)) await rt.emit(sid, 'final_status', { variant: v, status: f.status, attempt: f.attempt || 0 });
+    }
   },
 };
 

@@ -59,7 +59,8 @@ All settings off (`STRICT_SYSTEMS=0`, `ART_DIRECTOR=0`, `ART_DIRECTOR_REEL=0`, `
 
 - Spec audit: 50 briefs (every niche, 10 system choices, 4 budgets, 5 scopes), their designs, two rounds of ideas and every candidate: no problem.
 - Smoke run with all four on (3 sessions, fake providers): 3 of 3 complete. The load test's fake director answers nothing, so all 11 asks were fallbacks.
-- `npm test`: 226 passed, 0 failed, 1 skipped (needs a real MongoDB), 227 in all.
+- `npm test`: 231 passed, 0 failed, 1 skipped (needs a real MongoDB), 232 in all.
+- One like, then a brief save (fake providers): today 3 designs re-render and no director call; with `ART_DIRECTOR=1`, 4 designs and 1 call. The fake always picks the second candidate, so the real number can differ.
 - No paid call. The art director has never been sent to the real Gemini.
 
 ### To run the gate

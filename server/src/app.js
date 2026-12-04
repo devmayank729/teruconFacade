@@ -390,7 +390,8 @@ export function createApp(rt) {
     const style = VARIANTS.includes(item.style) ? item.style : 'modern';
     const rerender = await rt.lock(sid, async () => {
       await rt.store.set(sid, { [`adopted.${style}`]: rid, [`reel.items.${rid}.reaction`]: 'like', 'flags.finals_started': true });
-      return queueFinalsLocked(rt, sid);
+      const changed = await queueFinalsLocked(rt, sid);
+      return changed.directing ? [style] : changed; // waiting for the art director: this design is being reworked
     });
     res.status(202).json({ variant: style, rerender });
   });

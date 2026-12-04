@@ -10,7 +10,7 @@ import { planContext } from '../requirements.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
 import { maybeRenderReel } from './reel.js';
-import { savedDirection } from './director.js';
+import { answeredHere, savedDirection } from './director.js';
 import { renderOnPhoto } from './render.js';
 
 const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x : {});
@@ -47,8 +47,10 @@ export async function queueFinalsLocked(rt, sid, force = false) {
     const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
     // ART_DIRECTOR: its choice is asked for outside this session lock (the 'direct' job queues the designs afterwards).
     if (envOn('ART_DIRECTOR') && rt.gemini.enabled && (sess.photo || {}).photo_id) {
-      const { saved } = savedDirection(sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx) });
-      if (!saved) { rt.dispatch('direct', sid, 'finals'); return []; }
+      const question = savedDirection(sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx) });
+      const saved = question.saved || answeredHere(rt, sid, question.key);
+      // Nothing is queued yet: the marker tells a caller that the designs will follow.
+      if (!saved) { rt.dispatch('direct', sid, 'finals'); return Object.assign([], { directing: true }); }
       ctx.picks = saved.picks;
       ctx.art = saved.art;
     }
