@@ -1,7 +1,10 @@
 // The four final designs: planning, queueing, rendering, the measured estimate, HD download and the CRM hand-off.
+import { PRIORITY } from '../broker.js';
 import { VARIANTS, VARIANT_LABEL, env } from '../config.js';
-import { clientLines, designContext, planFinals } from '../design.js';
+import { clientLines, designContext, planFinals, reelItems } from '../design.js';
+import { RenderError } from '../errors.js';
 import { log } from '../log.js';
+import { bflPriceUsd } from '../pricing.js';
 import { clientOf, designSummary } from '../genlog.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
@@ -112,9 +115,14 @@ async function renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }) {
     await rt.emit(sid, 'final_status', { variant, status, attempt });
     return true;
   };
+  // Render order (the render broker): finals come after the first ideas, unless the visitor has no ideas to look at while they
+  // wait (no photo): then the first final is their first look. `isStale` is the read-only twin of `hook`'s plan check.
+  const firstFinal = reelItems(sess).length === 0 && VARIANTS.find((v) => BUSY_FINAL.includes(getPath(sess, `finals.${v}.status`))) === variant;
+  const isStale = async () => getPath((await rt.store.getSession(sid)) || {}, `finals.${variant}.plan_hash`) !== planHash;
   const res = await renderOnPhoto(rt, {
     sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'), hook,
     maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag, g,
+    priority: firstFinal ? PRIORITY.FIRST : PRIORITY.FINAL, isStale, kind: 'final', item: variant,
   });
   if (res.stale) { await g.drop('the design changed while it was rendering'); return; }
   const s = await rt.store.getSession(sid);
@@ -195,16 +203,22 @@ async function renderHd(rt, g, sid, variant) {
   let gen = null;
   if (rt.bfl.enabled && !fin.preview) {
     const tGen = now();
+    const meta = {};
+    const secs = () => meta.run_s ?? now() - tGen;
     try {
       const prep = await rt.vision.run('hdPrepare', { finalJpeg, origJpeg });
       const prompt = 'Reproduce image 1 at higher resolution with crisp, realistic material detail. Change nothing: same layout, '
         + 'colours, joints, glass, perspective and lighting. Image 2 is the original photo for the unchanged surroundings. No text or logos.';
       g.setPrompt(prompt);
-      gen = await rt.bfl.generate(env('BFL_FINAL_PATH'), prompt, [Buffer.from(prep.upJpeg), Buffer.from(prep.origJpeg2)], env('HD_RESOLUTION'), 'auto', 300, `hd ${sid.slice(0, 8)} ${variant}`);
-      g.call({ provider: 'bfl', model: env('BFL_FINAL_PATH'), seconds: now() - tGen });
+      // A download waits behind everything else (the lowest priority a visitor can trigger); if it waits too long or the session's
+      // render budget is used up, the upscale below is the answer.
+      gen = await rt.viaBroker({
+        lane: 'bfl', sid, priority: PRIORITY.HD, kind: 'hd', item: variant, meta, g, estUsd: bflPriceUsd(env('BFL_FINAL_PATH'), env('HD_RESOLUTION')),
+      }, (m) => rt.bfl.generate(env('BFL_FINAL_PATH'), prompt, [Buffer.from(prep.upJpeg), Buffer.from(prep.origJpeg2)], env('HD_RESOLUTION'), 'auto', 300, `hd ${sid.slice(0, 8)} ${variant}`, m));
+      g.call({ provider: 'bfl', model: env('BFL_FINAL_PATH'), seconds: secs(), wait_s: meta.wait_s, usd: meta.usd_est });
     } catch (e) {
       log.warn('hd render failed, using upscale: %s', errMessage(e));
-      g.call({ provider: 'bfl', model: env('BFL_FINAL_PATH'), seconds: now() - tGen, outcome: 'error', note: errMessage(e) });
+      g.call({ provider: 'bfl', model: env('BFL_FINAL_PATH'), seconds: secs(), outcome: e instanceof RenderError ? e.code : 'error', note: errMessage(e), wait_s: meta.wait_s, usd: meta.usd_est });
       gen = null;
     }
   }

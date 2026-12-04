@@ -1,4 +1,5 @@
 // Photo analysis: Gemini scene facts on this server, perception on the Modal GPU API (or here, with heuristics).
+import { PRIORITY } from '../broker.js';
 import { env } from '../config.js';
 import { log } from '../log.js';
 import { b64, errMessage, jsonable, now, retry, sleep } from '../util.js';
@@ -63,11 +64,14 @@ export function _resetWarm() { warm.started = 0; }
 
 /** Read a photo: Gemini facts first (cheap; can reject the photo before any GPU is paid for), then the GPU endpoint, then
  *  this server's heuristic reader. Returns { rejected } or { npz, summary, outline }. */
-export async function analyze(rt, workJpeg) {
+export async function analyze(rt, workJpeg, sid = '') {
   let facts = {};
   const t0 = now();
   if (rt.gemini.enabled) {
-    try { facts = (await rt.gemini.sceneFacts(workJpeg)) || {}; } catch (e) { log.warn('scene facts failed: %s', errMessage(e)); }
+    try {
+      // A visitor's first look depends on this answer: first in line in the Gemini lane.
+      facts = (await rt.viaBroker({ lane: 'gemini', sid, priority: PRIORITY.FIRST, kind: 'facts' }, (m) => rt.gemini.sceneFacts(workJpeg, m))) || {};
+    } catch (e) { log.warn('scene facts failed: %s', errMessage(e)); }
     log.info('photo read: scene facts %ss', (now() - t0).toFixed(1));
   }
   // Gemini already says this is not a building front: reject now instead of spending ~40 s on the GPU first.

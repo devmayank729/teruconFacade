@@ -42,7 +42,19 @@ export const DEFAULTS = {
   PUBLIC_BASE_URL: '',
   DATA_DIR: '',
   TERUCON_WORKERS: '16',
-  TERUCON_RENDER_WORKERS: '64',
+  // Image renders in flight. Blank = 512 with the render broker on (renders then spend their time waiting inside it), 64 with it off.
+  TERUCON_RENDER_WORKERS: '',
+  // The render broker (v3 plan, Phase 1): one fair priority queue in front of BFL and Gemini. 0 = every render calls its provider directly, as before.
+  BROKER: '0',
+  BFL_MAX_CONCURRENT: '22',        // BFL allows 24 active tasks per account; two spare for the admin playground and scripts
+  BFL_MIN_CONCURRENT: '8',         // a 429 never lowers the limit under this
+  BFL_P0_RESERVE: '0',             // slots only a first idea may take (0 = none)
+  GEMINI_MAX_CONCURRENT: '16',
+  BROKER_SESSION_MAX_INFLIGHT: '4', // slots one session may hold for finals, more ideas and HD
+  BROKER_MAX_WAIT_S: '1200',       // a render that waited this long for a slot gives up (lane_timeout); 0 = never
+  SESSION_MAX_USD: '3.00',         // estimated render spend per session; above it renders stop (session_budget); 0 = no cap
+  GEMINI_IMAGE_USD: '0.05',        // what one Gemini image counts as in that estimate
+  TERUCON_INSTANCES: '1',          // API processes behind the load balancer. The render limits are per process.
   TERUCON_SSE_MAX_SECONDS: '900',
   // Added in the Node port (see docs/MIGRATION_BUGS.md)
   TERUCON_VISION_THREADS: '',
@@ -92,7 +104,7 @@ export const VARIANTS = ['modern', 'contemporary', 'minimalist', 'premium'];
 export const VARIANT_LABEL = { modern: 'Modern', contemporary: 'Contemporary', minimalist: 'Minimalist', premium: 'Premium' };
 export const EVENT_NAMES = [
   'photo_read', 'photo_rejected', 'reference_read', 'reel_planned', 'reel_ready', 'reel_failed',
-  'final_status', 'final_ready', 'estimate_ready', 'hd_ready', 'server_error',
+  'final_status', 'final_ready', 'estimate_ready', 'hd_ready', 'server_error', 'render_queue',
 ];
 
 /** Settings that must be real values before a production start (the Python `serve` checks the same four). */

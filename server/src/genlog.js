@@ -148,6 +148,10 @@ class Gen {
     this.calls = [];
     this.prompt = null;
     this.pending = Promise.resolve();
+    this.brokered = false; // some call went through the render broker: record its wait and cost separately
+    this.brokerWaitS = 0;
+    this.providerS = 0;
+    this.usd = 0;
   }
 
   /** Persist the record as "running". Call once the job has decided it will really render (after its staleness checks). */
@@ -163,10 +167,27 @@ class Gen {
   /** Add fields to the record; written with the next state change. */
   note(fields) { Object.assign(this.doc, fields); }
 
+  /** The job got its first render slot from the broker (its onStart). From here on `wait_s` is the time from queueing to this
+   *  moment and `run_s` the time after it, as they were before the broker: with the broker on a job starts (g.start) the moment
+   *  it is dispatched and then waits in line, and that wait would otherwise be booked as drawing time. Once per record. */
+  ran() {
+    if (!this.started || this.doc.run_started_at) return;
+    const t = this.o.stamp();
+    this.doc.run_started_at = t;
+    if (this.doc.queued_at && this.doc.queued_at <= t) this.doc.wait_s = round(t - this.doc.queued_at, 2);
+  }
+
   /** One provider call (an image model or a fallback). Returns the entry so the caller can set its outcome after the checks. */
   call(entry) {
     const e = { provider: entry.provider, model: entry.model ?? null, seconds: round(entry.seconds, 1), outcome: entry.outcome ?? 'ok' };
     if (entry.note) e.note = String(entry.note).slice(0, 200);
+    if (Number.isFinite(entry.wait_s)) { // a call that went through the render broker: `seconds` is provider time only
+      e.wait_s = round(entry.wait_s, 1);
+      this.brokered = true;
+      this.brokerWaitS += entry.wait_s;
+      this.providerS += Number.isFinite(entry.seconds) ? entry.seconds : 0;
+      this.usd += Number.isFinite(entry.usd) ? entry.usd : 0;
+    }
     this.calls.push(e);
     return e;
   }
@@ -183,7 +204,9 @@ class Gen {
     const ok = [...this.calls].reverse().find((c) => c.outcome === 'ok');
     const set = clean({
       ...fields, status, finished_at: t,
-      run_s: round(t - d.started_at, 2),
+      run_s: round(t - (d.run_started_at ?? d.started_at), 2),
+      ...(d.run_started_at ? { run_started_at: d.run_started_at, wait_s: d.wait_s } : {}),
+      ...(this.brokered ? { broker_wait_s: round(this.brokerWaitS, 2), provider_s: round(this.providerS, 2), usd_est: round(this.usd, 4) } : {}),
       ...(d.queued_at && d.queued_at <= t ? { total_s: round(t - d.queued_at, 2) } : {}),
       calls: this.calls, attempts: fields.attempts ?? this.calls.length,
       provider: fields.provider ?? (ok ? ok.provider : (this.calls.length && status === 'failed' ? this.calls[this.calls.length - 1].provider : null)),
@@ -206,7 +229,7 @@ class Gen {
 
 /** A handle that records nothing, for code that runs outside a job (tests, the selftest). */
 export const NOOP_GEN = Object.freeze({
-  start: async () => {}, note() {}, call: (e) => ({ ...e }), setPrompt() {}, finish: async () => {}, drop: async () => {}, fail: async () => {}, close: async () => {},
+  start: async () => {}, note() {}, ran() {}, call: (e) => ({ ...e }), setPrompt() {}, finish: async () => {}, drop: async () => {}, fail: async () => {}, close: async () => {},
 });
 
 export class GenLog {

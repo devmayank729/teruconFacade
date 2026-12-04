@@ -1,6 +1,9 @@
 // Render one design on the user's photo at full resolution, lock the scope, check, retry.
 import { catalogueProducts } from '../catalogue.js';
+import { PRIORITY } from '../broker.js';
+import { StaleJob, isNoProvider } from '../errors.js';
 import { log } from '../log.js';
+import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
 import { compileFinalPrompt } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, now, pyRound } from '../util.js';
@@ -16,11 +19,17 @@ const ms = (t) => (now() - t).toFixed(1);
 
 /** { stale: true } when the plan changed under the render; otherwise
  *  { preview, attempts, metrics, reasons, display, full|null, alphaPng, W, H } (display = the 1600 px JPEG the page shows,
- *  full = the whole canvas as a JPEG, only for a real render). `hook(status, attempt)` may return false to drop the job. */
+ *  full = the whole canvas as a JPEG, only for a real render). `hook(status, attempt)` is the page's status write; it runs when a
+ *  provider slot is taken (with the render broker on, not while the job waits in line) and may return false to drop the job.
+ *  With the broker: `priority` is the first attempt's (later attempts are PRIORITY.SOON, so a retry does not go to the back of
+ *  the line), `isStale()` is a read-only "the plan changed" check run when a slot is picked, and `kind`/`item` name the job for
+ *  the page's queue notice. Out of render budget or out of waiting patience (`session_budget`, `lane_timeout`) the render
+ *  stops spending and ends as the labelled layout draft. */
 export async function renderOnPhoto(rt, o) {
   // `inputs.brief` builds the photo context (the user's width, floors and painted mask); `brief` decides the render zone and
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
-  const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN } = o;
+  const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
+    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null } = o;
   const tJob = now();
   const cat = await rt.catalogue();
   const origJpeg = await rt.media.get(photoKeys(sess._id, sess.photo.photo_id).orig);
@@ -48,27 +57,36 @@ export async function renderOnPhoto(rt, o) {
   providers = providers.slice(0, Math.max(1, maxAttempts));
   for (let n = 0; n < providers.length; n++) {
     const [prov, firm] = providers[n];
-    if (hook && (await hook(n === 0 ? 'rendering' : 'retrying', n)) === false) return { stale: true };
     const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief);
     g.setPrompt(prompt);
     const tGen = now();
     const model = prov === 'bfl' ? path : rt.gemini.imageModel;
+    const meta = {};
+    const q = {
+      lane: prov, sid: sess._id, priority: n === 0 ? priority : Math.min(priority, PRIORITY.SOON), kind, item, stale: isStale, meta, g,
+      onStart: hook ? () => hook(n === 0 ? 'rendering' : 'retrying', n) : null,
+      estUsd: prov === 'bfl' ? bflPriceUsd(path, 'match_input', (prep.W * prep.H) / 1e6) : geminiPriceUsd('image'),
+    };
+    const took = () => meta.run_s ?? (now() - tGen); // provider time only when the broker made the call wait in line
+    const callInfo = () => ({ wait_s: meta.wait_s, usd: meta.usd_est });
     let raw;
     try {
-      if (prov === 'bfl') raw = await rt.bfl.generate(path, prompt, refs, 'match_input', 'auto', 300, tag);
+      if (prov === 'bfl') raw = await rt.viaBroker(q, (m) => rt.bfl.generate(path, prompt, refs, 'match_input', 'auto', 300, tag, m));
       else {
-        raw = await rt.gemini.editImage(prompt, refs);
+        raw = await rt.viaBroker(q, (m) => rt.gemini.editImage(prompt, refs, undefined, m));
         if (!raw) throw new RenderError('gemini_empty');
       }
     } catch (e) {
+      if (e instanceof StaleJob) return { stale: true };
       const code = e instanceof RenderError ? e.code : 'provider_error';
       log.warn('render %s attempt %d (%s) %s after %ss: %s', tag, n, prov, e instanceof RenderError ? 'failed' : 'error', ms(tGen), errMessage(e));
-      g.call({ provider: prov, model, seconds: now() - tGen, outcome: code, note: errMessage(e) });
+      g.call({ provider: prov, model, seconds: took(), outcome: code, note: errMessage(e), ...callInfo() });
       result.reasons.push(code);
+      if (isNoProvider(e)) break; // no render budget left, no slot in time, or shutting down: another model would not help, show the draft
       continue;
     }
     const genS = ms(tGen);
-    const call = g.call({ provider: prov, model, seconds: now() - tGen, outcome: 'ok' });
+    const call = g.call({ provider: prov, model, seconds: took(), outcome: 'ok', ...callInfo() });
     if (hook && (await hook('checking', n)) === false) {
       call.outcome = 'dropped';
       log.info('render %s attempt %d: plan changed while rendering, dropped', tag, n);
@@ -89,7 +107,10 @@ export async function renderOnPhoto(rt, o) {
     if (fin.ncc < THRESHOLDS.ncc_min) reasons.push('geometry_drift');
     if (wantSmall && fin.small && !reasons.includes('geometry_drift')) {
       let lt = null;
-      try { lt = await rt.gemini.newLettering(Buffer.from(fin.small.photo), Buffer.from(fin.small.final)); } catch (e) { log.warn('lettering check failed: %s', errMessage(e)); }
+      try {
+        lt = await rt.viaBroker({ lane: 'gemini', sid: sess._id, priority: PRIORITY.SOON, kind: 'check', item, stale: null },
+          (m) => rt.gemini.newLettering(Buffer.from(fin.small.photo), Buffer.from(fin.small.final), m));
+      } catch (e) { log.warn('lettering check failed: %s', errMessage(e)); }
       metrics.new_lettering = lt;
       if (lt) reasons.push('lettering');
     }

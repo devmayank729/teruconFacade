@@ -2,7 +2,9 @@
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { env, envNum } from './config.js';
+import { brokerFromEnv } from './broker.js';
+import { env, envNum, envOn } from './config.js';
+import { StaleJob } from './errors.js';
 import { GenLog } from './genlog.js';
 import { defaultCatalogue } from './catalogue.js';
 import { log } from './log.js';
@@ -23,8 +25,15 @@ export function dataDir() {
   return path.isAbsolute(expanded) ? expanded : path.join(SERVER_DIR, expanded);
 }
 
+/** What `fn` of rt.viaBroker receives when the call goes through the broker: it passes it on to the provider adapter. */
+const BROKERED = Object.freeze({ busyMode: 'throw' });
+
+/** The most often a session is told where its waiting renders stand, in seconds. */
+const QUEUE_EVENT_EVERY_S = 3;
+const QUEUE_KINDS = new Set(['reel', 'final', 'hd']);
+
 export class Runtime {
-  constructor({ store = null, media = null, gemini = null, bfl = null, vision = null } = {}) {
+  constructor({ store = null, media = null, gemini = null, bfl = null, vision = null, broker = undefined } = {}) {
     this.store = store || createStore();
     this.media = media || new Media(dataDir());
     this.gemini = gemini || new Gemini();
@@ -33,7 +42,11 @@ export class Runtime {
     this.jobs = new JobQueue(envNum('TERUCON_WORKERS', 16), 'jobs');
     // Image renders have their own queue. Each holds a slot for its whole provider call (30-100 s), so on a shared queue a
     // few busy sessions would hold up each other's photo reads.
-    this.renders = new JobQueue(envNum('TERUCON_RENDER_WORKERS', 64), 'renders');
+    // With the broker on (BROKER=1) the broker orders the renders and each job waits inside it, so this queue only has to be big enough.
+    this.broker = broker !== undefined ? broker : (envOn('BROKER') ? brokerFromEnv() : null);
+    this.renders = new JobQueue(envNum('TERUCON_RENDER_WORKERS', this.broker ? 512 : 64), 'renders');
+    this.queueWatch = new Map(); // sid -> what the page was last told about its waiting renders
+    if (this.broker) this._watchQueue();
     this.locks = new KeyedMutex();
     this.genlog = new GenLog(this); // one record per render job, for the admin panel
     this._cat = null;
@@ -67,6 +80,58 @@ export class Runtime {
     try { await this.store.addEvent(sid, name, jsonable(data)); } catch (e) { log.error('event %s failed: %s', name, errMessage(e)); }
   }
 
+  /** One provider call. With the broker on it waits for a slot in `opts.lane` ('bfl' or 'gemini'), in `opts.priority` order,
+   *  and a "too many requests" answer puts it back in line instead of failing it. With the broker off it just runs `fn`
+   *  (after `opts.onStart`, the page's "rendering" status, exactly as before). `fn(m)` gets `{ busyMode: 'throw' }` through
+   *  the broker and `undefined` without it: pass it as the last argument of the adapter call.
+   *  Other opts: sid, kind ('reel' | 'final' | 'hd' | ...), item, stale (read-only: the plan or photo changed), estUsd, meta
+   *  (filled with wait_s, run_s, requeues, usd_est), g (the generation record: it learns when the job got its slot).
+   *  Rejects with StaleJob (drop the job) or BrokerReject (code session_budget / lane_timeout: treat as "no provider"). */
+  async viaBroker(opts, fn) {
+    const { g, ...rest } = opts;
+    if (!this.broker) {
+      if (rest.onStart && (await rest.onStart()) === false) throw new StaleJob();
+      return fn(undefined);
+    }
+    return this.broker.run({ ...rest, onStart: async () => { g?.ran(); return rest.onStart ? rest.onStart() : true; } }, () => fn(BROKERED));
+  }
+
+  /** Tell each session where its waiting renders stand ("In line, about N s"): a `render_queue` event when it changed, at most
+   *  once every QUEUE_EVENT_EVERY_S per session, and an empty one when its renders have all started. Events are stored, so
+   *  this is throttled and skips anything that did not change. */
+  _watchQueue() {
+    const broker = this.broker;
+    const send = (sid) => {
+      const st = this.queueWatch.get(sid);
+      if (!st) return;
+      st.timer = null;
+      const items = broker.position(sid).filter((p) => QUEUE_KINDS.has(p.kind))
+        .map((p) => ({ kind: p.kind, item: p.item, ahead: p.ahead, eta_s: Math.max(5, Math.round(p.eta_s / 5) * 5) }));
+      const text = JSON.stringify(items);
+      if (text !== st.sent) {
+        st.sent = text;
+        st.at = now();
+        this.emit(sid, 'render_queue', { items }).catch(() => {});
+      }
+      if (!items.length) this.queueWatch.delete(sid);
+    };
+    const touch = (sid) => {
+      let st = this.queueWatch.get(sid);
+      if (!st) this.queueWatch.set(sid, st = { sent: '[]', at: 0, timer: null });
+      if (st.timer) return;
+      const wait = Math.max(0.05, st.at + QUEUE_EVENT_EVERY_S - now());
+      st.timer = setTimeout(() => send(sid), wait * 1000);
+      st.timer.unref?.();
+    };
+    // Any change in a lane can move every waiting session; the one whose job just left needs to hear that it is clear.
+    const changed = (e) => {
+      if (this.stopping) return;
+      if (QUEUE_KINDS.has(e.kind) && e.sid) touch(e.sid);
+      for (const sid of broker.waitingSids()) touch(sid);
+    };
+    for (const name of ['queued', 'pick', 'busy', 'stale', 'rejected']) broker.on(name, changed);
+  }
+
   static RENDER_JOBS = new Set(['reel', 'final', 'hd']);
 
   /** Queue a job by name. It never throws: a failure is logged, the job's own state is marked failed (when the job has a
@@ -94,7 +159,10 @@ export class Runtime {
 
   async close() {
     this.stopping = true;
+    for (const st of this.queueWatch.values()) if (st.timer) clearTimeout(st.timer);
+    this.queueWatch.clear();
     await Promise.race([Promise.all([this.jobs.onIdle(), this.renders.onIdle()]), new Promise((r) => setTimeout(r, 8000))]);
+    this.broker?.close(); // what is still waiting for a slot after the grace period is rejected
     await this.vision.close().catch(() => {});
     await this.store.close().catch(() => {});
   }

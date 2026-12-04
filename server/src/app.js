@@ -226,6 +226,7 @@ export function createApp(rt) {
       vision: rt.vision.stats, queues: { jobs: { running: rt.jobs.running, waiting: rt.jobs.pending }, renders: { running: rt.renders.running, waiting: rt.renders.pending } },
     });
     if (req.query.deep === '1' && typeof rt.bfl.snapshot === 'function') out.bfl_stats = rt.bfl.snapshot();
+    out.broker = rt.broker ? rt.broker.stats() : false; // the render broker's lanes: in flight, queued per priority, effective limit, 429s
     if (req.query.deep === '1' && remote) {
       try { out.perception = await remoteStatus(); } catch (e) { out.perception = `unavailable: ${e.name}`; }
     }

@@ -3,10 +3,13 @@
 // seconds of the upload while they answer the rest. The reel is never re-planned behind the user's back: later answers
 // shape the finals, and "More ideas" adds four at a time, planned from the whole brief and the reactions, on design moves
 // not shown yet.
+import { PRIORITY } from '../broker.js';
 import { env } from '../config.js';
 import { designContext, nicheFor, planReel, reelItems } from '../design.js';
+import { StaleJob, isNoProvider } from '../errors.js';
 import { NOOP_GEN, clientOf, designSummary } from '../genlog.js';
 import { log } from '../log.js';
+import { bflPriceUsd, geminiPriceUsd } from '../pricing.js';
 import { compileReelPhotoPrompt, compileReelPrompt } from '../prompts.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, getPath, jsonable, now, pyRound, stableHash } from '../util.js';
@@ -133,9 +136,21 @@ async function recode(raw) {
   return toJpeg(img.data, img.w, img.h, 88);
 }
 
-/** An image model edits the uploaded photo directly: no masks or layout draft, so it needs no photo read. Returns a JPEG
- *  or null when every provider fails; the caller then falls back. */
-export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN) {
+/** What renderReelFromPhoto returns when the photo or the idea went away while it waited for a render slot. */
+export const STALE_REEL = Symbol('stale reel');
+
+/** Broker options for one idea's provider call. `ctx` = { sid, rid, priority, isStale } (null outside a job: no queue identity).
+ *  A fallback call (Klein after the full model, Gemini after BFL) is a retry, so it is never later than PRIORITY.SOON. */
+const reelQueue = (ctx, g, lane, estUsd, retry) => ({
+  lane, sid: ctx?.sid ?? '', kind: 'reel', item: ctx?.rid ?? null, priority: retry ? Math.min(ctx?.priority ?? PRIORITY.SOON, PRIORITY.SOON) : (ctx?.priority ?? PRIORITY.SOON),
+  stale: ctx?.isStale ?? null, estUsd, g, meta: {},
+});
+
+/** An image model edits the uploaded photo directly: no masks or layout draft, so it needs no photo read. Returns a JPEG,
+ *  null when every provider fails (the caller then falls back), or STALE_REEL when the idea is no longer wanted. A render
+ *  that ran out of budget or patience (session_budget, lane_timeout) does not try another model: that would be the same
+ *  lane, or a different look chosen only because we were busy. */
+export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null) {
   const prompt = compileReelPhotoPrompt(spec, cat, brief);
   g.setPrompt(prompt);
   let photo = await loadRgb(origBytes, WORK_SIDE);
@@ -145,30 +160,39 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
     photo = { data: await lanczosResize(photo.data, photo.w, photo.h, 3, nw, nh), w: nw, h: nh, c: 3 };
   }
   const ref = await toJpeg(photo.data, photo.w, photo.h, 92);
+  let noProvider = false;
   if (rt.bfl.enabled) {
-    for (const path of reelModelPaths()) {
+    const paths = reelModelPaths();
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i];
       const t = now();
+      const q = reelQueue(ctx, g, 'bfl', bflPriceUsd(path, env('REEL_RESOLUTION')), i > 0);
       try {
-        const raw = await rt.bfl.generate(path, prompt, [ref], env('REEL_RESOLUTION'), 'auto', 300, `reel ${tag}`);
+        const raw = await rt.viaBroker(q, (m) => rt.bfl.generate(path, prompt, [ref], env('REEL_RESOLUTION'), 'auto', 300, `reel ${tag}`, m));
         const out = await recode(raw);
-        g.call({ provider: 'bfl', model: path, seconds: now() - t });
-        log.info('reel %s: rendered on %s in %ss', tag, path, (now() - t).toFixed(1));
+        g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+        log.info('reel %s: rendered on %s in %ss', tag, path, (q.meta.run_s ?? now() - t).toFixed(1));
         return out;
       } catch (e) {
-        g.call({ provider: 'bfl', model: path, seconds: now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e) });
-        log.warn('reel %s: render %s on %s after %ss: %s', tag, e instanceof RenderError ? 'failed' : 'error', path, (now() - t).toFixed(1), errMessage(e));
+        if (e instanceof StaleJob) return STALE_REEL;
+        g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+        log.warn('reel %s: render %s on %s after %ss: %s', tag, e instanceof RenderError ? 'failed' : 'error', path, (q.meta.run_s ?? now() - t).toFixed(1), errMessage(e));
+        if (isNoProvider(e)) { noProvider = true; break; }
       }
     }
   }
-  if (rt.gemini.enabled) {
+  if (rt.gemini.enabled && !noProvider) {
     const t = now();
+    const q = reelQueue(ctx, g, 'gemini', geminiPriceUsd('image'), rt.bfl.enabled);
+    const took = () => q.meta.run_s ?? now() - t;
     try {
-      const raw = await rt.gemini.editImage(prompt, [ref]);
-      if (raw) { const out = await recode(raw); g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t }); log.info('reel %s: rendered on Gemini in %ss', tag, (now() - t).toFixed(1)); return out; }
-      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t, outcome: 'gemini_empty' });
+      const raw = await rt.viaBroker(q, (m) => rt.gemini.editImage(prompt, [ref], undefined, m));
+      if (raw) { const out = await recode(raw); g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), wait_s: q.meta.wait_s, usd: q.meta.usd_est }); log.info('reel %s: rendered on Gemini in %ss', tag, took().toFixed(1)); return out; }
+      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), outcome: 'gemini_empty', wait_s: q.meta.wait_s, usd: q.meta.usd_est });
     } catch (e) {
-      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t, outcome: 'provider_error', note: errMessage(e) });
-      log.warn('reel %s: render on Gemini failed after %ss: %s', tag, (now() - t).toFixed(1), errMessage(e));
+      if (e instanceof StaleJob) return STALE_REEL;
+      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+      log.warn('reel %s: render on Gemini failed after %ss: %s', tag, took().toFixed(1), errMessage(e));
     }
   }
   return null;
@@ -205,9 +229,20 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
   });
   let preview = true;
   let out = null;
+  // Render order (the render broker): the first idea of round 1 is a visitor's first look, the rest of round 1 come next,
+  // and "More ideas" rounds wait behind the finals. Read-only check run when a slot is picked: the photo is still the current
+  // one and the idea is still in the reel.
+  const order = ((sess.reel || {}).order) || [];
+  const priority = Number(item.round) > 1 ? PRIORITY.MORE : order[0] === rid ? PRIORITY.FIRST : PRIORITY.SOON;
+  const isStale = async () => {
+    const s = await rt.store.getSession(sid);
+    return !s || (pid ? !photoCurrent(s, pid) : false) || !(((s.reel || {}).order) || []).includes(rid);
+  };
+  const ctx = { sid, rid, priority, isStale };
   if (pid && quick) {
     const data = await rt.media.get(photoKeys(sid, pid).orig);
-    if (data) { out = await renderReelFromPhoto(rt, data, spec, cat, tag, brief, g); preview = out === null; }
+    if (data) { out = await renderReelFromPhoto(rt, data, spec, cat, tag, brief, g, ctx); preview = out === null; }
+    if (out === STALE_REEL) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
     if (out === null) {
       // Every image model failed. Park the item; when the photo read finishes, maybeRenderReel renders it on the
       // compositor path. Mark first, then look, so the read cannot slip between the two.
@@ -226,9 +261,11 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
     if (inputs) {
       const lean = { scope: { mode: 'all' }, existing_windows: 'keep', makeover: 'replace' };
       const paths = reelModelPaths();
-      const opts = { sess, inputs, brief: lean, spec, resolution: env('REEL_RESOLUTION'), maxAttempts: 1, strictChecks: false, tag: `reel ${tag}`, g };
+      const opts = { sess, inputs, brief: lean, spec, resolution: env('REEL_RESOLUTION'), maxAttempts: 1, strictChecks: false, tag: `reel ${tag}`, g,
+        priority, isStale, kind: 'reel', item: rid };
       let res = await renderOnPhoto(rt, { ...opts, path: paths[0] });
-      if (res.preview && rt.bfl.enabled && res.reasons.includes('bfl_rejected') && paths.length > 1) res = await renderOnPhoto(rt, { ...opts, path: paths[1] });
+      if (res.preview && rt.bfl.enabled && res.reasons.includes('bfl_rejected') && paths.length > 1) res = await renderOnPhoto(rt, { ...opts, path: paths[1], priority: Math.min(priority, PRIORITY.SOON) });
+      if (res.stale) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
       out = res.display; preview = res.preview;
       if (preview) log.info('reel %s kept as preview after %d attempt(s): %s', rid, res.attempts || 0, res.reasons.join(', ') || 'no render');
     }
@@ -238,20 +275,34 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
     const floors = Math.trunc(Number((sess.photo || {}).floors) || niche.floors);
     const prompt = compileReelPrompt(spec, cat, niche, floors, brief);
     g.setPrompt(prompt);
-    let raw = null;
+    let raw = null, noProvider = false;
     if (rt.bfl.enabled) {
-      for (const path of reelModelPaths()) {
+      const paths = reelModelPaths();
+      for (let i = 0; i < paths.length && !raw; i++) {
+        const path = paths[i];
         const t = now();
-        try { raw = await rt.bfl.generate(path, prompt, [], env('REEL_RESOLUTION'), '4:3'); g.call({ provider: 'bfl', model: path, seconds: now() - t }); break; } catch (e) {
-          g.call({ provider: 'bfl', model: path, seconds: now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e) });
+        const q = reelQueue(ctx, g, 'bfl', bflPriceUsd(path, env('REEL_RESOLUTION')), i > 0);
+        try {
+          raw = await rt.viaBroker(q, (m) => rt.bfl.generate(path, prompt, [], env('REEL_RESOLUTION'), '4:3', 300, '', m));
+          g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+        } catch (e) {
+          if (e instanceof StaleJob) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
+          g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
           log.warn('reel text render failed on %s: %s', path, errMessage(e));
+          if (isNoProvider(e)) { noProvider = true; break; }
         }
       }
     }
-    if (!raw && rt.gemini.enabled) {
+    if (!raw && rt.gemini.enabled && !noProvider) {
       const t = now();
-      raw = await rt.gemini.editImage(prompt, []);
-      g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: now() - t, outcome: raw ? 'ok' : 'gemini_empty' });
+      const q = reelQueue(ctx, g, 'gemini', geminiPriceUsd('image'), rt.bfl.enabled);
+      try {
+        raw = await rt.viaBroker(q, (m) => rt.gemini.editImage(prompt, [], undefined, m));
+        g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: q.meta.run_s ?? now() - t, outcome: raw ? 'ok' : 'gemini_empty', wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+      } catch (e) {
+        if (e instanceof StaleJob) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
+        g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: q.meta.run_s ?? now() - t, outcome: e instanceof RenderError ? e.code : 'provider_error', note: errMessage(e), wait_s: q.meta.wait_s, usd: q.meta.usd_est });
+      }
     }
     if (raw) { out = await recode(raw); preview = false; }
     else out = Buffer.from((await rt.vision.run('syntheticDraft', { floors, spec, cat })).display);

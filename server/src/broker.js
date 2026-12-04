@@ -21,6 +21,7 @@
 // (read-only: the plan or photo changed while the job waited), the session's spend cap, and runs `onStart()` once per job
 // (the page's "rendering" status; it may return false to drop the job).
 import { EventEmitter } from 'node:events';
+import { envNum } from './config.js';
 import { BrokerReject, LaneBusy, StaleJob } from './errors.js';
 import { log } from './log.js';
 import { errMessage } from './util.js';
@@ -385,6 +386,13 @@ export class RenderBroker extends EventEmitter {
     return out;
   }
 
+  /** Sessions that have at least one job waiting in a lane. */
+  waitingSids() {
+    const out = new Set();
+    for (const lane of this.lanes.values()) for (const j of lane.waiting) out.add(j.sid);
+    return out;
+  }
+
   /** etaS = ceil((ahead + 1) / effectiveLimit) x average provider time of that kind. */
   etaS(laneName, kind, ahead) {
     const lane = this.lanes.get(laneName);
@@ -435,6 +443,18 @@ export class RenderBroker extends EventEmitter {
     for (const t of this.pumpTimers) this._clearTimeout(t);
     this.pumpTimers.clear();
   }
+}
+
+/** The broker the settings describe (BROKER_* and *_CONCURRENT in config.js). */
+export function brokerFromEnv(extra = {}) {
+  return new RenderBroker({
+    lanes: {
+      bfl: { limit: envNum('BFL_MAX_CONCURRENT', 22), min: envNum('BFL_MIN_CONCURRENT', 8), reserve: envNum('BFL_P0_RESERVE', 0), defaultRunS: 30 },
+      gemini: { limit: envNum('GEMINI_MAX_CONCURRENT', 16), min: 4, defaultRunS: 8 },
+    },
+    perSessionMax: envNum('BROKER_SESSION_MAX_INFLIGHT', 4), sessionMaxUsd: envNum('SESSION_MAX_USD', 3), maxWaitS: envNum('BROKER_MAX_WAIT_S', 1200),
+    ...extra,
+  });
 }
 
 /** An independent check of the ordering rule, built only from the broker's events (not from its own bookkeeping): no job of

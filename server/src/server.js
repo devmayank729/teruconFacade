@@ -33,6 +33,11 @@ export async function start({ host = '127.0.0.1', port = 8000, envFile = path.jo
     if (problems.length) { for (const p of problems) console.error(p); const e = new Error('invalid settings'); e.problems = problems; throw e; }
   }
   const rt = registerJobs(runtime || new Runtime());
+  if (envNum('TERUCON_INSTANCES', 1) > 1) {
+    log.error('TERUCON_INSTANCES=%d: the render limit is per process: run one API process, or move the lane counters to Redis. '
+      + 'Until then each process lets %d BFL calls through at once, so %d processes can exceed BFL\'s 24-task account limit.',
+    envNum('TERUCON_INSTANCES', 1), envNum('BFL_MAX_CONCURRENT', 22), envNum('TERUCON_INSTANCES', 1));
+  }
   await rt.init();
   const app = createApp(rt);
   const server = http.createServer(app);

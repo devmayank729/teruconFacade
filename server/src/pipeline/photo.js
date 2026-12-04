@@ -1,9 +1,11 @@
 // The photo-read and reference-read jobs.
 import { SYSTEM_INFO } from '../catalogue.js';
 import { defaultGallery } from '../catalogue.js';
+import { PRIORITY } from '../broker.js';
 import { reelItems } from '../design.js';
+import { BrokerReject } from '../errors.js';
 import { log } from '../log.js';
-import { getPath, jsonable, now } from '../util.js';
+import { errMessage, getPath, jsonable, now } from '../util.js';
 import { lanczosResize, loadRgb, toJpeg } from '../vision/image.js';
 import { analyze } from './analyze.js';
 import { LOW_RES_SIDE, photoKeys } from './common.js';
@@ -40,7 +42,7 @@ export const photoJob = {
     const img = await loadRgb(data, WORK_SIDE);
     const work = await toJpeg(img.data, img.w, img.h, 92);
     await rt.media.put(k.work, work);
-    const res = await analyze(rt, work);
+    const res = await analyze(rt, work, sid);
     if (res.rejected) { await rejectPhoto(rt, sid, pid, res.rejected); return; }
     const summary = res.summary;
     rt.lastModels = summary.models || {};
@@ -119,10 +121,12 @@ export const photoJob = {
 
 const hexes = (xs) => (Array.isArray(xs) ? xs : []).filter((x) => typeof x === 'string' && /^#?[0-9a-fA-F]{6}$/.test(x));
 
-async function readFromImage(rt, bytes) {
+async function readFromImage(rt, bytes, sid = '') {
   const img = await loadRgb(bytes, 1024);
   const jpeg = await toJpeg(img.data, img.w, img.h, 88);
-  const read = rt.gemini.enabled ? await rt.gemini.readReference(jpeg) : null;
+  const read = rt.gemini.enabled
+    ? await rt.viaBroker({ lane: 'gemini', sid, priority: PRIORITY.SOON, kind: 'ref' }, (m) => rt.gemini.readReference(jpeg, m)).catch((e) => { if (e instanceof BrokerReject) { log.warn('reference read skipped: %s', errMessage(e)); return null; } throw e; })
+    : null;
   return read || rt.vision.run('heuristicReference', { image: bytes });
 }
 
@@ -140,13 +144,13 @@ export const referenceJob = {
       if (g && g.read) read = { ...g.read };
       else if (g && g.img_key) {
         const data = await rt.media.get(g.img_key);
-        if (data) read = await readFromImage(rt, data);
+        if (data) read = await readFromImage(rt, data, sid);
       }
       if (!read) read = { palette: [], style: null, systems: [], finish: null, pattern: null, has_glass: null, source: 'unknown_gallery_id' };
     } else {
       const data = await rt.media.get(ref.key || '');
       if (!data) throw new Error('reference missing');
-      read = await readFromImage(rt, data);
+      read = await readFromImage(rt, data, sid);
     }
     read = { ...read };
     read.palette = hexes(read.palette).map((h) => '#' + h.replace(/^#+/, '').toUpperCase()).slice(0, 4);
