@@ -171,6 +171,16 @@ function sentence(o) {
   }
   return parts.join(' ');
 }
+/** The image queue (render broker), when it is on: how many pictures are being drawn now, how many wait, and whether the image
+ *  provider has been saying "too many requests" (the limit is then lowered for a minute). Nothing when the broker is off. */
+function queueCard(b) {
+  if (!b || !b.lanes || !b.lanes.bfl) return [];
+  const l = b.lanes.bfl;
+  const waiting = l.queued_total;
+  const lowered = l.effective_limit < l.limit;
+  const sub = `${waiting ? `${waiting} waiting for a free slot` : 'nobody waiting'} · ${l.busy_429_last_hour} "too many requests" in the last hour${lowered ? ` · limit lowered to ${l.effective_limit}` : ''}`;
+  return [card('Image queue', `${l.in_flight} of ${l.effective_limit}`, sub, lowered ? 'problem' : '')];
+}
 async function loadOverview() {
   const box = $('cards');
   if (!box.firstChild) for (let i = 0; i < 5; i++) box.append(h('div', { class: 'card' }, h('div', { class: 'k skeleton' }, 'Loading'), h('div', { class: 'v skeleton' }, '00'), h('div', { class: 's skeleton' }, 'loading')));
@@ -183,6 +193,7 @@ async function loadOverview() {
     card('Average time to draw one', t.run_s.avg === null ? '—' : dur(t.run_s.avg), t.run_s.avg === null ? 'nothing drawn yet' : `typical ${dur(t.run_s.p50)} · slowest ${dur(t.run_s.max)}`),
     card('Pictures the visitor saw', pct(t.seen_rate), `${t.seen} seen · ${t.left} never seen (visitor left)`),
     card('Needs attention', String(bad), `${t.failed} failed · ${t.preview} layout drawing only${t.running ? ` · ${t.running} drawing now` : ''}`, bad ? 'problem' : ''),
+    ...queueCard(o.server.broker),
   );
   const sb = $('storeBadge');
   sb.textContent = o.server.store === 'mongo' ? '● Database connected' : '● No database (memory only)';
