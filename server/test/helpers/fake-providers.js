@@ -64,6 +64,7 @@ export function classifyPrompt(prompt = '') {
  *   lettering   what the lettering check answers (new_text), changeable with fake.set({ lettering })
  *   structure   the edit check's "added floors or balconies": true, false, or a number of times to answer true (fake.set)
  *   checkDown   true = the edit check answers HTTP 500
+ *   bflRefuse   (prompt) => true: that BFL render ends as "Request Moderated" (fake.set)
  *   gpu         { response, maxInputs = 2, targetInputs = 1, maxContainers = 10, scaledownS = 300, failFirst = 0 }
  *               `response` = { npz, summary, outline } (base64 strings for npz and outline) to serve for every photo
  *               instead of the primed cache
@@ -78,7 +79,10 @@ export async function startFakeProviders(opts = {}) {
     gpu: { ...DEFAULT_LATENCY.gpu, ...(opts.latency?.gpu || {}) },
   };
   const gpuOpt = { maxInputs: 2, targetInputs: 1, maxContainers: 10, scaledownS: 300, failFirst: 0, ...(opts.gpu || {}) };
-  const state = { lettering: !!opts.lettering, facts: opts.facts || FACADE4_FACTS, structure: opts.structure || false, checkDown: !!opts.checkDown };
+  const state = {
+    lettering: !!opts.lettering, facts: opts.facts || FACADE4_FACTS, structure: opts.structure || false, checkDown: !!opts.checkDown,
+    bflRefuse: opts.bflRefuse || null,
+  };
   // true / false, or "true for the next N checks"
   const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
   const editPrompts = []; // the text of every edit check, for tests
@@ -123,7 +127,8 @@ export async function startFakeProviders(opts = {}) {
     const total = draw(bflLatency(path, b.resolution));
     const pend = Math.min(total * 0.5, (0.5 + rand() * 0.5) * timeScale);
     const kind = classifyPrompt(b.prompt);
-    tasks.set(id, { path, acceptedAt: t, pendingUntil: t + pend, readyAt: t + total, ref: (b.images || [])[0] || null, kind });
+    const refused = !!state.bflRefuse?.(String(b.prompt));
+    tasks.set(id, { path, acceptedAt: t, pendingUntil: t + pend, readyAt: t + total, ref: (b.images || [])[0] || null, kind, refused });
     stats.bfl.accepted++;
     bflPrompts.push(b.prompt);
     bump(stats.bfl.byKind, kind);
@@ -138,6 +143,7 @@ export async function startFakeProviders(opts = {}) {
     if (!k) return send(res, 200, { status: 'Task not found' });
     const t = clock();
     if (t < k.pendingUntil) return send(res, 200, { id, status: 'Pending' });
+    if (k.refused) return send(res, 200, { id, status: 'Request Moderated', details: { 'Moderation Reasons': ['Protected Content'] } });
     if (t < k.readyAt) {
       const progress = Math.min(0.95, Math.max(0.05, (t - k.pendingUntil) / Math.max(1e-6, k.readyAt - k.pendingUntil)));
       return send(res, 200, { id, status: 'Processing', progress: Math.round(progress * 100) / 100 });

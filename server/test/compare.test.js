@@ -169,7 +169,27 @@ test('an idea that cannot be checked is drawn again once, then left out', async 
   assert.equal(fake.stats.bfl.accepted - at, 8, 'two takes of A and B, for the design and for the idea');
 });
 
-test('the pass mark: designs and ideas apart, 80% with 16 or more voted, B showing nothing counts against, invented B images fail', () => {
+test('an idea pair drawn by two different image models is drawn again once, then left out; a design pair is kept, with both models noted', async () => {
+  // BFL refuses B's idea prompt only (v3's part list, on the prompt that completes a building), and B's first design try.
+  let designTries = 0;
+  fake.set({ structure: false, bflRefuse: (p) => p.includes('Re-clad only the parts listed below') && (p.includes('Show the building completed') || designTries++ < 2) });
+  const at = fake.stats.gemini.image;
+  const r = await run(['--yes', '--n', '1', '--ideas', '1']);
+  fake.set({ bflRefuse: null });
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.equal(fake.stats.gemini.image - at, 3, "B's design once, and B's idea in each of two takes");
+  assert.deepEqual(r.results.pairs.map((p) => p.id), ['p01-modern']);
+  const [design] = r.results.pairs;
+  assert.equal(design.A.model, '/v1/flux-3-image');
+  assert.match(design.B.model, /^gemini-/, 'noted for the report; the pair is still voted on');
+  assert.equal(r.results.skipped.length, 1);
+  const [left] = r.results.skipped;
+  assert.deepEqual([left.kind, left.why, left.models[0]], ['idea', 'different_models', '/v1/flux-3-image']);
+  assert.match(left.models[1], /^gemini-/);
+  assert.match(r.lines.join('\n'), /p01-idea1: different models .*drawing the pair again/);
+});
+
+test('the pass mark: designs and ideas apart,80% with 16 or more voted, B showing nothing counts against, invented B images fail', () => {
   const votes = (kind, b, ties, a, extra = {}) => Object.fromEntries([...Array(b).fill('B'), ...Array(ties).fill('tie'), ...Array(a).fill('A')]
     .map((winner, i) => [`${kind}${i}`, { kind, winner, invented: { A: false, B: false }, ...extra }]));
   const both = { ...votes('design', 12, 1, 3), ...votes('idea', 16, 0, 0) };

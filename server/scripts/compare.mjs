@@ -92,6 +92,18 @@ export const listPhotos = (dir, n) => filesIn(dir).filter((f) => PHOTO_RE.test(f
 /** Files in the photo folder that will not be used because of their type (an iPhone's HEIC, say). */
 export const ignoredFiles = (dir) => filesIn(dir).filter((f) => !PHOTO_RE.test(f));
 
+/** A stand-in for the generation-log record that keeps the provider calls. call() hands back the stored entry, which the
+ *  renderers change after their checks; as in the real record an entry without an outcome is 'ok', and the picture that came
+ *  out was drawn by the model of the last 'ok' call. */
+function callLog() {
+  const calls = [], notes = {};
+  return {
+    calls, notes,
+    model: () => [...calls].reverse().find((c) => c.outcome === 'ok')?.model ?? null,
+    record: { note: (f) => Object.assign(notes, f), ran() {}, setPrompt() {}, call: (e) => { const entry = { ...e, outcome: e.outcome ?? 'ok' }; calls.push(entry); return entry; } },
+  };
+}
+
 /** What a vote on the sides means for A and B, using the key the page never sees. */
 export function toAB(vote, key) {
   const side = (s) => (key.left === s ? 'left' : 'right');
@@ -145,6 +157,7 @@ async function describe(args, { photos, all, maxUsd }, out) {
   out('A is today (prompt v2, no new checks). B is all of Phase 5 on (prompt v3, inward edge, both checks).');
   out(`Pass: B wins or ties on at least ${PASS.share * 100}% of pairs, for designs (${PASS.minVoted} or more voted) and for ideas (${PASS.minVoted} or more voted), and no B image is ticked for invented floors or openings.`);
   out('If the check turns B\'s idea down twice, B has nothing to show: that pair is not voted, counts as a loss for B and is listed.');
+  out('An idea pair drawn by two different image models (a refusal or an error) is drawn again once, then left out.');
   out('A photo the photo read rejects is only found out with --yes, so add a spare or two if you can.');
 }
 
@@ -234,17 +247,18 @@ async function render(args, out) {
       // One side of a design pair, as the app draws a design.
       const drawDesign = async (name, spec, id, take) => {
         const cfg = CONFIGS[name];
-        const attempts = [];
+        const attempts = [], log_ = callLog();
         const res = await renderOnPhoto(rt, {
           sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'),
           maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag: `${id} ${name}`,
-          alphaInward: cfg.alphaInward, promptVersion: cfg.promptVersion, edit: cfg.edit, onAttempt: (a) => attempts.push(a),
+          alphaInward: cfg.alphaInward, promptVersion: cfg.promptVersion, edit: cfg.edit, onAttempt: (a) => attempts.push(a), g: log_.record,
         });
+        const model = res.preview ? null : log_.model(); // a layout draft is not a model's picture
         return {
-          image: res.display, nothing: false, failed: res.preview && !res.attempts, unchecked: !!res.unchecked, model: null, scope: res.scope,
+          image: res.display, nothing: false, failed: res.preview && !res.attempts, unchecked: !!res.unchecked, model, scope: res.scope,
           what: res.preview ? 'layout draft' : 'rendered',
           info: {
-            layout_draft: res.preview, attempts: res.attempts, reasons: res.reasons, unchecked: !!res.unchecked, alignment: res.metrics.alignment ?? null, check: res.metrics.check ?? null,
+            model, layout_draft: res.preview, attempts: res.attempts, reasons: res.reasons, unchecked: !!res.unchecked, alignment: res.metrics.alignment ?? null, check: res.metrics.check ?? null,
             rejected: attempts.filter((a) => !a.ok).map((a) => ({ file: keep(`${id}-${name}-take${take}-try${a.n + 1}`, a.display), reasons: a.reasons, check: a.check })),
           },
         };
@@ -252,19 +266,16 @@ async function render(args, out) {
       // One side of an idea pair, as the app draws a first idea: straight on the photo, with its model fallbacks.
       const drawIdea = async (name, spec, id, take) => {
         const cfg = CONFIGS[name];
-        const calls = [], notes = {}, tries = [];
-        const log_ = { // the shape of a generation-log record; call() must hand back the stored entry, which is marked later
-          note: (f) => Object.assign(notes, f), ran() {}, setPrompt() {}, call: (e) => { const entry = { ...e }; calls.push(entry); return entry; },
-        };
-        const got = await renderReelFromPhoto(rt, orig, spec, cat, `${id} ${name}`, early, log_, { sid, rid: `${id}-${name}`, priority: PRIORITY.SOON, isStale: null },
+        const tries = [], log_ = callLog();
+        const got = await renderReelFromPhoto(rt, orig, spec, cat, `${id} ${name}`, early, log_.record, { sid, rid: `${id}-${name}`, priority: PRIORITY.SOON, isStale: null },
           { version: cfg.promptVersion, check: cfg.reelCheck, onAttempt: (a) => tries.push(a) });
         const nothing = got === REEL_REJECTED;
         const image = got && !nothing ? Buffer.from(got) : null;
         return {
-          image, nothing, failed: !nothing && !image, unchecked: !!notes.unchecked, model: [...calls].reverse().find((c) => c.outcome === 'ok')?.model ?? null,
+          image, nothing, failed: !nothing && !image, unchecked: !!log_.notes.unchecked, model: image ? log_.model() : null,
           what: nothing ? 'nothing to show (turned down twice)' : image ? 'rendered' : 'no image',
           info: {
-            shown_nothing: nothing, calls: calls.map((c) => ({ model: c.model, outcome: c.outcome })), unchecked: !!notes.unchecked,
+            model: image ? log_.model() : null, shown_nothing: nothing, calls: log_.calls.map((c) => ({ model: c.model, outcome: c.outcome })), unchecked: !!log_.notes.unchecked,
             rejected: tries.map((a, n) => ({ a, n })).filter((x) => !x.a.ok).map(({ a, n }) => ({ file: keep(`${id}-${name}-take${take}-try${n + 1}`, a.out), reasons: [a.reason], check: a.check })),
           },
         };
@@ -280,7 +291,7 @@ async function render(args, out) {
         if (capHit) break;
         const { id, kind } = job;
         const label = { photo: no, kind, ...(kind === 'design' ? { design: job.design } : { idea: job.idea }) };
-        let sides = null, why = null;
+        let sides = null, why = null, models = null;
         for (let take = 1; take <= 2 && !capHit && !sides; take++) {
           const got = {};
           for (const name of ['A', 'B']) {
@@ -291,13 +302,15 @@ async function render(args, out) {
           if (capHit) break;
           const { A, B } = got;
           if (A.failed && B.failed) { out('Neither side produced an image: the image model is not working. Stopping.'); results.stopped = 'no_images'; save(); return 1; }
-          // A pair is only fair, and only safe to show, when both were drawn the same way and B was really checked.
+          // A pair is only fair, and only safe to show, when B was really checked and both ideas were drawn by the same model.
+          // (A design B ends on another model when the check turns BFL's tries down: that is what the app would show.)
           why = B.unchecked ? 'unchecked' : A.failed || B.failed ? 'no_image'
             : kind === 'idea' && !B.nothing && A.model !== B.model ? 'different_models' : null;
+          models = why === 'different_models' ? [A.model, B.model] : null;
           if (!why) sides = got;
-          else out(`  ${id}: ${why.replace('_', ' ')}${take === 1 ? '; drawing the pair again' : '; left out'}`);
+          else out(`  ${id}: ${why.replace('_', ' ')}${models ? ` (A ${models[0]}, B ${models[1]})` : ''}${take === 1 ? '; drawing the pair again' : '; left out'}`);
         }
-        if (!sides) { if (!capHit) results.skipped.push({ ...label, why }); continue; }
+        if (!sides) { if (!capHit) results.skipped.push({ ...label, why, ...(models ? { models } : {}) }); continue; }
         const { A, B } = sides;
         if (B.nothing) { // nothing to vote on: a loss for B, listed apart
           results.no_image.push({ id, ...label, a_image: keep(`${id}-A`, A.image), A: A.info, B: B.info });
