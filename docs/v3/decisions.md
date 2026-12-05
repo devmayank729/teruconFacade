@@ -273,4 +273,24 @@ Smoke test, real Gemini (Vertex `global`, from a laptop, one question at a time,
 **Page check of `85e9ad7`** (Chrome, headless, fake providers, "Guide me" with glass):
 
 - Passed: no windows option is preselected; the note "stay exactly as they are" appears only after "keep" is tapped; the saved brief has no `existing_windows` until then.
-- **Failed, not changed:** before any answer, the review's "Glass" row already reads "windows: keep them as they are" (`index.html:1776`). So D4.2 point 1 is only partly true. From the code, not seen in the browser: the design descriptions (`index.html:1827`) also say "existing windows and doors untouched" while unanswered. Proposed fix: require `s.windowsAnswered` on both lines.
+- **Failed, not changed:** before any answer, the review's "Glass" row already reads "windows: keep them as they are" (`index.html:1776`). So D4.2 point 1 is only partly true. From the code, not seen in the browser: the design descriptions (`index.html:1827`) also say "existing windows and doors untouched" while unanswered. Proposed fix: require `s.windowsAnswered` on both lines. *Fixed: see D4.7.*
+
+### D4.7 Page wording before the windows question is answered (2026-12-06)
+
+Asked for: the review's "Glass" row and the design descriptions say what the server will do, not "keep".
+
+| Unanswered, and | Review "Glass" row | Design descriptions |
+|---|---|---|
+| no glass amount picked | windows: not answered, so the usual glazing for your building type | with the usual glazing for your building type, existing doors untouched |
+| an amount picked | windows: not answered, so glazing follows the amount you chose | with glazing in the amount you chose, existing doors untouched |
+
+- The second row is my addition: with an amount picked, the server follows it, not the building type ("Minimal glass" gives no new glazing).
+- "Answered" is the same test the page uses when it sends the brief. The descriptions change for every unanswered customer, including those who never see the question.
+- Checked in Chrome on fake providers, four visitors through to the designs page (unanswered; "keep"; "Minimal glass" unanswered; no glass picked). Screenshots in `bench-out/pagecheck-2026-12-06b` (not committed).
+
+Found, **not changed**:
+
+- **With Phase 4 off (the default), answering "keep them as they are" does not stop new glazing.** All four designs got it and their render prompts listed it, next to "keep every window and door opening where it is". So the review note "stay exactly as they are" (`index.html:1755`) and "existing windows and doors untouched" are not fully true. `STRICT_SYSTEMS=1` blocks the new glazing.
+- General statements that windows are kept or locked, shown whatever the answer: `index.html` lines 66, 125, 764, 1495, 1810.
+- A factory or warehouse that picks glass but no amount gets a balanced amount, not its building type's usual minimal one.
+
