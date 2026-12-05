@@ -108,6 +108,11 @@ test('a structure hit on a design is re-rendered and ships; the check is told wh
   assert.match(asked, /the 1st to 3rd floors of the main building/);
   assert.match(asked, /Design idea, /, 'the design idea is named, so bands, frames or a screen are not reported as structure');
   assert.match(asked, /Removing .*parked vehicles/);
+  // the user's rule (decisions.md D5.6): walls between columns may be filled, the design's open spaces may not be closed
+  assert.match(asked, /filling the missing walls between its columns/);
+  assert.match(asked, /open terrace, a roof deck, a loggia or recessed balcony, or an open floor.*Walling or glazing one of those in was not asked for and must be reported/);
+  assert.match(asked, /added_or_moved_openings: .*or an open terrace, loggia or open floor of the design that image 2 walls or glazes in\?/);
+  assert.doesNotMatch(asked, /closing the open floor plates/);
 });
 
 test('every try turned down: the labelled layout draft, as today', async () => {
