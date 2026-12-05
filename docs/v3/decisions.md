@@ -186,3 +186,14 @@ The first run is not voted (`results.md`). One clean run follows these changes.
 4. Design pairs drawn by two different image models are kept.
 5. No separate BFL test: the paid run is stopped if BFL refuses an idea on photo 1. If a kind ends below 14 voted pairs, that is noted and the user adds photos.
 
+### D5.6 The user's decision on the vote, 2026-12-06
+
+The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs ticked invented; ideas 50% with 1). The user's decision, overriding the 80% rule for designs:
+
+1. **Designs switch to v3.** (v3 won 5, v2 won 4, 7 ties.)
+2. **Ideas stay on v2.** (v2 won 8 of 16, v3 won 4.)
+3. The prompt setting is split: `PROMPT_VERSION_FINAL` and `PROMPT_VERSION_REEL`, with `PROMPT_VERSION` as the fallback for both. New defaults: `PROMPT_VERSION_FINAL=v3`, `PROMPT_VERSION_REEL=v2`, `FINAL_STRUCTURE_CHECK=1`, `ALPHA_INWARD=1`, `REEL_CHECK=0`. With `REEL_CHECK` off, ideas are not checked, and D5.5 item 3 (30 s) has no effect.
+4. **The halo is fixed before merging:** a tight building mask that follows the silhouette and never dilates into the sky; exposure and colour matched to the original in a thin ring around the edge; the original sky wherever the mask edge touches sky.
+5. **Check:** closing open terraces or open floors that are part of the building's design counts as invented; filling missing walls between columns is still allowed. This narrows D5.4 item 3.
+6. When the halo fix works and `npm test` is green: set the defaults and merge `v3/perf-design` into `main`. No push; the user looks at the before/after page first.
+

@@ -35,7 +35,7 @@ Files: `load-2026-12-04-p1-{std,slow}-{1,10,20}.json` (`p1-std-1` is the rerun).
 - `render_queue` events are stored (a database write each): about 100 per session in the 20-session ×2.5 run.
 - BFL's reply (limit, Klein pool, `Retry-After`, poll states) and the production latency numbers.
 
-## Phase 5: realism and no invented geometry. Code complete 2026-12-04, **gate not decided**
+## Phase 5: realism and no invented geometry. **Gate failed 2026-12-06; the user switched designs to v3 anyway**
 
 All four settings are off by default (`PROMPT_VERSION=v2`, `ALPHA_INWARD=0`, `REEL_CHECK=0`, `FINAL_STRUCTURE_CHECK=0`), so nothing changes in production until the gate passes. Choices and deviations: `decisions.md` D5.
 
@@ -68,6 +68,20 @@ The saved pictures of the first run, 3 asks each, Gemini only. The table counts 
 | The 4 designs the run showed, together | none | 9 of 12 | 8 of 12 |
 
 Time per ask, direct (no broker): old wording over 15 s in 15 of 24 (median 16 s, longest 51 s); new 12 of 24 (median 14 s, longest 32 s). An idea waits 15 s for its check (`CHECK_LIMIT_S`), then is shown unchecked.
+
+### Clean run (2026-12-05) and the vote (2026-12-06)
+
+`bench-out/compare-2026-12-04T23-37-52` (UTC in the name): 8 photos, designs `modern` and `contemporary` and the first 2 ideas, estimate $5.03 of the $8 cap. Every picture came from BFL's `flux-3-image`; no refusals, no pair left out. Check times and the rest of the run: `morning-A.md`. One voter; votes in `compare-2026-12-04-votes.json`.
+
+| 16 pairs each | v3 won | v2 won | Ties | v3 won or tied | Invented ticked on v3 | Invented ticked on v2 |
+|---|---|---|---|---|---|---|
+| Designs | 5 | 4 | 7 | **75%** (needs 80%) | **2** (`p01-contemporary`, `p07-contemporary`) | 1 (`p02-modern`) |
+| Ideas | 4 | 8 | 4 | **50%** (needs 80%) | **1** (`p03-idea1`) | 1 (`p03-idea2`) |
+
+- v3 won the designs `p02-modern`, `p04-modern`, `p05-contemporary`, `p08-contemporary`, `p08-modern`; v2 won `p01-contemporary`, `p01-modern`, `p06-contemporary`, `p07-contemporary`.
+- v3 won the ideas `p03-idea2`, `p05-idea2`, `p06-idea2`, `p08-idea2`; v2 won `p01-idea1`, `p01-idea2`, `p02-idea2`, `p03-idea1`, `p05-idea1`, `p07-idea1`, `p07-idea2`, `p08-idea1`.
+- **Result: the gate fails for both kinds.** The user's decision (`decisions.md` D5.6): designs switch to v3 anyway; ideas stay on v2.
+- The user also saw a pale halo around the tower on photo 7 (both designs and a v3 idea), to be fixed before merging.
 
 ### To run the gate
 
