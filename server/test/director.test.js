@@ -167,6 +167,40 @@ test('too slow: the solver\'s picks are used after the time limit, logged and sa
   } finally { delete process.env.ART_DIRECTOR; delete process.env.ART_DIRECTOR_TIMEOUT_S; fake.set({ artDirectorDelayS: 0 }); await sleep(3500); }
 });
 
+test('when the director gives up, the request is dropped and not sent again', async () => {
+  Object.assign(process.env, { ART_DIRECTOR: '1', ART_DIRECTOR_TIMEOUT_S: '0.3' });
+  fake.set({ artDirector: second, artDirectorDelayS: 1 });
+  const { artDirector: sent, artDirectorDropped: dropped } = fake.stats.gemini;
+  try {
+    const me = await visitor();
+    await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
+    await finalsDone(me.sid);
+    await sleep(4500); // a client that retries sends again about 1.3 s and 3.6 s after the first request
+    assert.equal(fake.stats.gemini.artDirector - sent, 1);
+    assert.equal(fake.stats.gemini.artDirectorDropped - dropped, 1);
+  } finally { delete process.env.ART_DIRECTOR; delete process.env.ART_DIRECTOR_TIMEOUT_S; fake.set({ artDirectorDelayS: 0 }); }
+});
+
+// The provider's own limit is far away in these: only the caller's signal can end the call.
+for (const [when, set] of [
+  ['while the request is waiting', { artDirector: second, artDirectorDelayS: 3 }],
+  ['while it waits to retry a 503', { artDirector: () => ({ httpError: 503, message: 'busy' }), artDirectorDelayS: 0 }],
+]) {
+  test(`a caller that gives up ${when}: answered at once, nothing more is sent`, async () => {
+    fake.set(set);
+    const sent = fake.stats.gemini.artDirector;
+    const stop = new AbortController();
+    const t = Date.now();
+    setTimeout(() => stop.abort(), 300);
+    try {
+      assert.equal(await rt.gemini.pickDesigns(photo, 'pick', ids, { timeout: 30, signal: stop.signal }), null);
+      assert.ok(Date.now() - t < 1200, `returned ${Date.now() - t} ms after the call, not after the request or the back-off`);
+      await sleep(2000);
+      assert.equal(fake.stats.gemini.artDirector - sent, 1);
+    } finally { fake.set({ artDirectorDelayS: 0 }); }
+  });
+}
+
 test('an API that rejects the schema ("not supported") is one logged fallback, not a stuck design', async () => {
   process.env.ART_DIRECTOR = '1';
   fake.set({ artDirector: () => ({ httpError: 400, message: 'enum is not supported for this model' }), artDirectorDelayS: 0 });

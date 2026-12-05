@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { env } from '../config.js';
 import { LaneBusy } from '../errors.js';
 import { log } from '../log.js';
@@ -98,6 +99,9 @@ export function _resetGeminiCaches() { tokens.clear(); resolved.clear(); parsed.
 
 const resolved = new Map(); // `${vertex}:${var}` -> model name
 
+/** The wait before a retry, cut short when the caller gives up. */
+const backoff = (ms, signal) => (signal ? delay(ms, undefined, { signal }).catch(() => {}) : sleep(ms));
+
 export class Gemini {
   constructor() {
     this.key = env('GEMINI_API_KEY');
@@ -136,12 +140,13 @@ export class Gemini {
   _url(model) { return this.vertex ? `${this.vbase}/${model}:generateContent` : `${this.base}/models/${model}:generateContent`; }
 
   /** `opts.busyMode === 'throw'` (the render broker's mode): a 429 / RESOURCE_EXHAUSTED throws LaneBusy at once, so the broker
-   *  puts the call back in line, instead of this client sleeping and retrying on its own. Other errors keep the short retries. */
+   *  puts the call back in line, instead of this client sleeping and retrying on its own. Other errors keep the short retries.
+   *  `opts.signal` aborted = the caller gave up: the request under way is dropped, nothing is sent again, the answer is null. */
   async _post(varName, parts, cfg, timeout = 90, opts = {}) {
     const body = { contents: [{ role: 'user', parts }], generationConfig: cfg };
     const tried = [];
     for (const model of this._models(varName)) {
-      const res = await this._postOne(model, body, timeout, opts.busyMode === 'throw');
+      const res = await this._postOne(model, body, timeout, opts);
       if (res === 'missing') { tried.push(model); continue; }
       if (res !== null) resolved.set(`${this.vertex}:${varName}`, model);
       return res;
@@ -150,7 +155,7 @@ export class Gemini {
     return null;
   }
 
-  async _postOne(model, body, timeout, throwOnBusy = false) {
+  async _postOne(model, body, timeout, { busyMode, signal } = {}) {
     let last = null, refreshed = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       let headers;
@@ -158,8 +163,10 @@ export class Gemini {
         log.warn('gemini: could not get a Vertex AI token for %s: %s', this.sa?.client_email, errMessage(e));
         return null;
       }
+      if (signal?.aborted) return null;
       try {
-        const r = await fetch(this._url(model), { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout * 1000) });
+        const limit = AbortSignal.timeout(timeout * 1000);
+        const r = await fetch(this._url(model), { method: 'POST', headers, body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, limit]) : limit });
         if (r.status === 401 && this.vertex && !refreshed) {
           refreshed = true;
           await vertexToken(this.sa, true);
@@ -170,10 +177,10 @@ export class Gemini {
           log.info('gemini model %s not available here (HTTP %s); trying the next one', model, r.status);
           return 'missing';
         }
-        if (r.status === 429 && throwOnBusy) throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);
+        if (r.status === 429 && busyMode === 'throw') throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);
         if ([429, 500, 502, 503, 504].includes(r.status)) {
           last = `HTTP ${r.status}`;
-          await sleep(1500 * (attempt + 1));
+          await backoff(1500 * (attempt + 1), signal);
           continue;
         }
         if (r.status >= 400) {
@@ -183,8 +190,9 @@ export class Gemini {
         return await r.json();
       } catch (e) {
         if (e instanceof LaneBusy) throw e;
+        if (signal?.aborted) return null;
         last = errMessage(e);
-        await sleep(1000 * (attempt + 1));
+        await backoff(1000 * (attempt + 1), signal);
       }
     }
     log.warn('gemini %s failed: %s', model, last);

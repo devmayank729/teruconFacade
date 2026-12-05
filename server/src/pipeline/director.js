@@ -108,17 +108,18 @@ export function validatePicks(answer, pool, ids, cat, kept = []) {
   return { picks, art, reasons };
 }
 
-/** Ask once. Always resolves, within `timeoutS` (waiting for a lane slot included), to
+/** Ask once. Giving up drops the Gemini request. Always resolves, within `timeoutS` (waiting for a lane slot included), to
  *  { picks, art, source: 'director'|'partial'|'fallback', reasons, seconds }. */
 export async function directorPicks(rt, { sid, photo, summary, req, pool, cat, priority, timeoutS, kept = [] }) {
   const { rows, ids } = candidateRows(pool, cat);
   const t = now();
   let answer = null, failure = null, late = false, timer = null;
+  const giveUp = new AbortController();
   try {
     const call = rt.viaBroker({ lane: 'gemini', sid, priority, kind: 'director', stale: () => late },
-      (m) => rt.gemini.pickDesigns(photo, directorPrompt(req, summary, rows, cat, kept), ids, { ...m, timeout: timeoutS }));
+      (m) => rt.gemini.pickDesigns(photo, directorPrompt(req, summary, rows, cat, kept), ids, { ...m, timeout: timeoutS, signal: giveUp.signal }));
     call.catch(() => {}); // given up on: it may still fail later
-    const limit = new Promise((resolve) => { timer = setTimeout(() => { late = true; resolve(null); }, timeoutS * 1000); });
+    const limit = new Promise((resolve) => { timer = setTimeout(() => { late = true; giveUp.abort(); resolve(null); }, timeoutS * 1000); });
     answer = await Promise.race([call, limit]);
     if (late) failure = 'timeout';
     else if (!answer) failure = 'no_answer';

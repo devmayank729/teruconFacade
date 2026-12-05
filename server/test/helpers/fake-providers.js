@@ -94,7 +94,7 @@ export async function startFakeProviders(opts = {}) {
 
   const stats = {
     bfl: { submissions: 0, accepted: 0, http429: 0, http422: 0, peakActive: 0, byPath: {}, byKind: {} },
-    gemini: { facts: 0, check: 0, editCheck: 0, image: 0, palette: 0, artDirector: 0, other: 0 },
+    gemini: { facts: 0, check: 0, editCheck: 0, image: 0, palette: 0, artDirector: 0, artDirectorDropped: 0, other: 0 },
     gpu: { requests: 0, cacheMisses: 0, containersStarted: 0, peakConcurrent: 0, warmPings: 0, failed: 0 },
   };
   const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
@@ -191,6 +191,7 @@ export async function startFakeProviders(opts = {}) {
     }
     if ('picks' in props) { // Phase 4: the art director
       stats.gemini.artDirector++;
+      res.on('close', () => { if (!res.writableEnded) stats.gemini.artDirectorDropped++; }); // the caller hung up before the answer
       directorCalls.push({ prompt: (b.contents?.[0]?.parts || []).map((x) => x.text || '').join(''), schema: cfg.responseSchema });
       const answer = state.artDirector || opts.artDirector;
       await sleep((state.artDirectorDelayS ?? draw(lat.gemini.other)) * 1000);
