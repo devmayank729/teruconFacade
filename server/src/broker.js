@@ -6,7 +6,7 @@
 // starts the most urgent one first, and when a provider says "busy" anyway it puts the job back in line instead of failing it.
 //
 // Lanes: "bfl" (FLUX 3 Image and Klein share the account limit) and "gemini". A job is `run(opts, fn)`: `fn` makes the one
-// provider call (submit, poll and download for BFL) and holds its slot until it settles.
+// provider call (submit, poll and download for BFL). An outstanding BFL task retains its slot after a foreground failure.
 //
 // Order inside a lane
 //   1. Strictly by priority number. While a job of priority p is waiting, no job with a higher number starts. A job that
@@ -23,7 +23,7 @@
 // (the page's "rendering" status; it may return false to drop the job).
 import { EventEmitter } from 'node:events';
 import { envNum } from './config.js';
-import { BrokerReject, LaneBusy, StaleJob } from './errors.js';
+import { BflTaskOutstanding, BrokerReject, LaneBusy, StaleJob } from './errors.js';
 import { log } from './log.js';
 import { errMessage } from './util.js';
 
@@ -47,7 +47,8 @@ class Lane {
     this.min = Math.min(this.limit, Math.max(1, Math.floor(min)));
     this.reserve = Math.max(0, Math.floor(reserve));
     this.defaultRunS = defaultRunS;
-    this.eff = this.limit;       // effective limit: lowered for a while after a 429
+    this.warming = false;
+    this.adaptiveLimit = this.limit;       // effective limit: lowered for a while after a 429
     this.holdUntil = 0;          // the lowered limit is kept until then
     this.okSince = 0;            // successes since the last raise
     this.lowerSeq = 0;           // bumped each time the limit is lowered
@@ -59,6 +60,8 @@ class Lane {
     this.runAvg = new Map();     // kind -> moving average of provider seconds
     this.allRunAvg = null;
   }
+
+  get eff() { return this.warming ? this.min : this.adaptiveLimit; }
 
   reserveNow() { return Math.min(this.reserve, Math.max(0, this.eff - 1)); }
 }
@@ -75,7 +78,7 @@ export class RenderBroker extends EventEmitter {
    * clock, timers and randomness can be injected for tests.
    */
   constructor({
-    lanes = {}, perSessionMax = 4, sessionMaxUsd = 0, maxWaitS = 1200, holdS = 60, recoverEvery = 10,
+    lanes = {}, store = null, bflWarmupS = 0, perSessionMax = 4, sessionMaxUsd = 0, maxWaitS = 1200, holdS = 60, recoverEvery = 10,
     now = () => Date.now() / 1000, setTimeout: st = setTimeout, clearTimeout: ct = clearTimeout, random = Math.random,
   } = {}) {
     super();
@@ -94,6 +97,19 @@ export class RenderBroker extends EventEmitter {
     this.spend = new Map();     // sid -> estimated US dollars charged
     this.sessions = new Map();  // sid -> counters (bounded)
     this.pumpTimers = new Set();
+    this.store = store;
+    this.slotHolds = new Set();
+    const bfl = this.lanes.get('bfl');
+    if (bfl && bflWarmupS > 0) {
+      bfl.warming = true;
+      const timer = st(() => {
+        this.pumpTimers.delete(timer);
+        bfl.warming = false;
+        this._pump(bfl);
+      }, bflWarmupS * 1000);
+      timer?.unref?.();
+      this.pumpTimers.add(timer);
+    }
     this.setMaxListeners(50);
   }
 
@@ -251,11 +267,8 @@ export class RenderBroker extends EventEmitter {
         try { stale = !!(await job.stale()); } catch (e) { log.warn('broker %s: stale check failed (%s); running the job', lane.name, errMessage(e)); }
       }
       if (stale) throw new StaleJob();
-      if (this.sessionMaxUsd > 0 && job.estUsd > 0 && this.spent(job.sid) + job.estUsd > this.sessionMaxUsd + 1e-9) {
-        throw new BrokerReject('session_budget', `this session has used its $${this.sessionMaxUsd.toFixed(2)} render allowance`);
-      }
-      // Reserve before the asynchronous start hook: other slots may be starting for this session too.
-      if (job.estUsd > 0) this._charge(job, job.estUsd);
+      // Reserve before the asynchronous start hook so concurrent slots see the charge.
+      if (job.estUsd > 0) await this._charge(job, job.estUsd);
       if (!job.started) {
         job.started = true;
         if (job.onStart && (await job.onStart()) === false) throw new StaleJob();
@@ -269,7 +282,10 @@ export class RenderBroker extends EventEmitter {
         job.runS = this.now() - t0;
       }
     } catch (e) {
-      if (job.state !== 'running' && job.charged > 0) this._charge(job, -job.charged);
+      if ((job.state !== 'running' || e instanceof LaneBusy) && job.charged > 0) {
+        try { await this._charge(job, -job.charged); }
+        catch (refundError) { e = refundError; } // Fail closed if the reservation could not be refunded.
+      }
       if (e instanceof LaneBusy) busy = e; else outcome = { err: e };
     }
 
@@ -277,7 +293,8 @@ export class RenderBroker extends EventEmitter {
       this._busy(lane, job, busy);
       return;
     }
-    lane.inFlight.delete(job);
+    if (outcome.err instanceof BflTaskOutstanding && !this.closed) this._holdBflSlot(lane, job, outcome.err);
+    else lane.inFlight.delete(job);
     this._finishMeta(job, job.runS ?? 0);
     if (outcome.ok) {
       lane.c.done++;
@@ -298,6 +315,32 @@ export class RenderBroker extends EventEmitter {
     this._pump(lane);
   }
 
+  // The foreground call fails immediately. Its outstanding task still occupies this session's slot.
+  _holdBflSlot(lane, job, error) {
+    const controller = new AbortController();
+    let retry;
+    const release = () => {
+      if (!this.slotHolds.delete(release)) return;
+      controller.abort();
+      this._clearTimeout(deadline);
+      if (retry) this._clearTimeout(retry);
+      lane.inFlight.delete(job);
+      this._pump(lane);
+    };
+    const check = async () => {
+      try { if (await error.isFinished(controller.signal)) return release(); }
+      catch { /* A lost poll does not tell us the task finished. */ }
+      if (!controller.signal.aborted) {
+        retry = this._setTimeout(check, 5000);
+        retry?.unref?.();
+      }
+    };
+    const deadline = this._setTimeout(release, 15 * 60 * 1000);
+    deadline?.unref?.();
+    this.slotHolds.add(release);
+    if (error.isFinished) void check();
+  }
+
   /** The provider said "too many requests": back into line (at the head of its priority), lower the limit for a while. */
   _busy(lane, job, e) {
     const t = this.now();
@@ -305,14 +348,13 @@ export class RenderBroker extends EventEmitter {
     lane.busyTimes = lane.busyTimes.filter((x) => t - x <= HOUR_S);
     lane.busyTimes.push(t);
     this._sess(job.sid).busy_429++;
-    if (job.charged > 0) this._charge(job, -job.charged); // not billed: the provider did not take it
     // Something else is using the account (a second process, a script, the BFL playground): fit under what it left us.
     // Only a job sent under the current limit counts; the 429s of a burst sent together lower it once.
     if (job.pickSeq === lane.lowerSeq) {
       const target = Math.max(lane.min, lane.inFlight.size - 1);
-      if (target < lane.eff) {
-        log.warn('broker %s: provider busy with %d of our calls in flight: limit %d -> %d for %ss', lane.name, lane.inFlight.size, lane.eff, target, this.holdS);
-        lane.eff = target;
+      if (target < lane.adaptiveLimit) {
+        log.warn('broker %s: provider busy with %d of our calls in flight: limit %d -> %d for %ss', lane.name, lane.inFlight.size, lane.adaptiveLimit, target, this.holdS);
+        lane.adaptiveLimit = target;
         lane.lowerSeq++;
       }
       lane.holdUntil = t + this.holdS;
@@ -341,11 +383,11 @@ export class RenderBroker extends EventEmitter {
   }
 
   _recover(lane) {
-    if (lane.eff >= lane.limit || this.now() < lane.holdUntil) return;
+    if (lane.adaptiveLimit >= lane.limit || this.now() < lane.holdUntil) return;
     if (++lane.okSince >= this.recoverEvery) {
-      lane.eff++;
+      lane.adaptiveLimit++;
       lane.okSince = 0;
-      log.info('broker %s: limit back up to %d of %d', lane.name, lane.eff, lane.limit);
+      log.info('broker %s: limit back up to %d of %d', lane.name, lane.adaptiveLimit, lane.limit);
     }
   }
 
@@ -363,11 +405,28 @@ export class RenderBroker extends EventEmitter {
 
   spent(sid) { return this.spend.get(sid) || 0; }
 
-  _charge(job, usd) {
+  async _charge(job, usd) {
+    let total;
+    if (this.store) {
+      try {
+        total = await this.store.adjustSpend(job.sid, usd, this.sessionMaxUsd);
+        if (total === null) {
+          const session = await this.store.getSession(job.sid);
+          this._rememberSpend(job.sid, session?.spent_usd ?? 0);
+        }
+      } catch (e) { throw new BrokerReject('budget_store', errMessage(e)); }
+    } else {
+      total = Math.max(0, this.spent(job.sid) + usd);
+      if (usd > 0 && this.sessionMaxUsd > 0 && total > this.sessionMaxUsd + 1e-9) total = null;
+    }
+    if (total === null) throw new BrokerReject('session_budget', `this session has used its $${this.sessionMaxUsd.toFixed(2)} render allowance`);
     job.charged += usd;
-    const total = Math.max(0, this.spent(job.sid) + usd);
-    this.spend.delete(job.sid);
-    this.spend.set(job.sid, total);
+    this._rememberSpend(job.sid, total);
+  }
+
+  _rememberSpend(sid, total) {
+    this.spend.delete(sid);
+    this.spend.set(sid, total);
     if (this.spend.size > MAX_SPEND_ENTRIES) this.spend.delete(this.spend.keys().next().value);
   }
 
@@ -451,6 +510,7 @@ export class RenderBroker extends EventEmitter {
   close() {
     if (this.closed) return;
     this.closed = true;
+    for (const release of this.slotHolds) release();
     for (const lane of this.lanes.values()) {
       for (const job of lane.waiting.splice(0)) {
         if (job.timer) { this._clearTimeout(job.timer); job.timer = null; }
@@ -467,6 +527,7 @@ export class RenderBroker extends EventEmitter {
 /** The broker the settings describe (BROKER_* and *_CONCURRENT in config.js). */
 export function brokerFromEnv(extra = {}) {
   return new RenderBroker({
+    bflWarmupS: 600,
     lanes: {
       bfl: { limit: envNum('BFL_MAX_CONCURRENT', 22), min: envNum('BFL_MIN_CONCURRENT', 8), reserve: envNum('BFL_P0_RESERVE', 0), defaultRunS: 30 },
       gemini: { limit: envNum('GEMINI_MAX_CONCURRENT', 16), min: 4, defaultRunS: 8 },

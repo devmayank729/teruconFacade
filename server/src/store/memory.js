@@ -32,6 +32,15 @@ export class MemoryStore extends Store {
     return d ? clone(d) : null;
   }
 
+  async adjustSpend(sid, usd, cap) {
+    const session = this.sessions.get(sid);
+    if (!session) return null;
+    const total = (session.spent_usd || 0) + usd;
+    if (usd > 0 && cap > 0 && total > cap + 1e-9) return null;
+    session.spent_usd = total;
+    return total;
+  }
+
   async set(sid, updates) {
     const d = this.sessions.get(sid);
     if (!d) return;

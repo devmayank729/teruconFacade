@@ -43,7 +43,7 @@ export class Runtime {
     // Image renders have their own queue. Each holds a slot for its whole provider call (30-100 s), so on a shared queue a
     // few busy sessions would hold up each other's photo reads.
     // With the broker on (BROKER=1) the broker orders the renders and each job waits inside it, so this queue only has to be big enough.
-    this.broker = broker !== undefined ? broker : (envOn('BROKER') ? brokerFromEnv() : null);
+    this.broker = broker !== undefined ? broker : (envOn('BROKER') ? brokerFromEnv({ store: this.store }) : null);
     this.renders = new JobQueue(envNum('TERUCON_RENDER_WORKERS', this.broker ? 512 : 64), 'renders');
     this.queueWatch = new Map(); // sid -> what the page was last told about its waiting renders
     if (this.broker) this._watchQueue();
