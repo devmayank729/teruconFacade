@@ -8,9 +8,14 @@ import { pyJson } from './util.js';
 
 const dumps = (o) => pyJson(o, { sortKeys: false, ascii: false });
 
-/** Which wording the renovation prompts use (PROMPT_VERSION): 'v2' is the original text, 'v3' asks for a re-clad that keeps the
- *  building as it is (v3 plan, Phase 5). The compilers take it as an option and default to v2. */
-export const promptVersion = () => (env('PROMPT_VERSION').trim().toLowerCase() === 'v3' ? 'v3' : 'v2');
+/** Which wording the renovation prompts use: 'v2' is the original text, 'v3' asks for a re-clad that keeps the building as it
+ *  is (v3 plan, Phase 5). `kind` is 'reel' for ideas, anything else is a design. In order: the kind's own setting
+ *  (PROMPT_VERSION_REEL, PROMPT_VERSION_FINAL), then PROMPT_VERSION, then the kind's default. The compilers take the answer as
+ *  an option and default to v2. */
+export function promptVersion(kind) {
+  const own = kind === 'reel' ? 'PROMPT_VERSION_REEL' : 'PROMPT_VERSION_FINAL';
+  return env(own, env('PROMPT_VERSION', env(own))).trim().toLowerCase() === 'v3' ? 'v3' : 'v2';
+}
 
 // v3's opening, the same for ideas and designs: what to change, and what must not.
 const RECLAD = "Re-clad only the parts listed below with the products shown. Keep the building's shape, its floors, and every window, "

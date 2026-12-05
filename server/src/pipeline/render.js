@@ -37,7 +37,7 @@ export async function renderOnPhoto(rt, o) {
   // `inputs.brief` builds the photo context (the user's width, floors and painted mask); `brief` decides the render zone and
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
-    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion(),
+    priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion(kind),
     onAttempt = null } = o;
   const check = o.edit !== undefined ? o.edit : (strictChecks && envOn('FINAL_STRUCTURE_CHECK') ? { limitS: 60, priority: PRIORITY.SOON } : null);
   const tJob = now();

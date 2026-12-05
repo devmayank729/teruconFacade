@@ -163,6 +163,8 @@ test('photo -> Gemini facts -> GPU endpoint (503 then ok, proxy-token headers) -
   }
   const reelCalls = seen.bfl.filter((c) => c.prompt.includes('Image 1 is a photograph'));
   assert.ok(reelCalls.length >= 4 && reelCalls.every((c) => c.nRefs === 1 && c.resolution === '1k'));
+  const { promptVersion } = await import('../src/prompts.js'); // ideas and designs each have their own wording setting
+  assert.ok(reelCalls.every((c) => c.prompt.includes('Re-clad only the parts listed below') === (promptVersion('reel') === 'v3')), 'ideas use theirs');
   assert.ok(seen.bflKeys.has('bfl-e2e-key'));
   ev.close();
 });
@@ -188,6 +190,8 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   assert.ok(calls.length >= 4, 'each design is one FLUX call');
   assert.ok(calls.every((c) => c.resolution === 'match_input' && c.nRefs === 1));
   assert.ok(calls.every((c) => c.prompt.includes('the 1st to 3rd floors') && c.prompt.includes('Leave the ground floor exactly as') && c.prompt.includes('keep the ground floor simple') && c.prompt.includes('parked vehicles')));
+  const { promptVersion } = await import('../src/prompts.js');
+  assert.ok(calls.every((c) => c.prompt.includes('Re-clad only the parts listed below') === (promptVersion('final') === 'v3')), 'designs use their own wording setting');
   // FINAL_STRUCTURE_CHECK picks what the designs are asked: lettering only, or the whole edit check
   const { envOn } = await import('../src/config.js');
   const asked = envOn('FINAL_STRUCTURE_CHECK') ? 'new_text,added_floors_or_balconies,added_or_moved_openings,changed_outside_area,looks_photographic' : 'new_text';

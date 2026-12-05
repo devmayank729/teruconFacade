@@ -176,7 +176,7 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
  *  The settings come from the environment unless given (the comparison script passes both sides explicitly); `onAttempt({ out,
  *  ok, reason, check })` sees every checked draw. */
 export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null,
-  { version = promptVersion(), check = envOn('REEL_CHECK'), onAttempt = null } = {}) {
+  { version = promptVersion('reel'), check = envOn('REEL_CHECK'), onAttempt = null } = {}) {
   const prompt = compileReelPhotoPrompt(spec, cat, brief, { version });
   g.setPrompt(prompt, version);
   let photo = await loadRgb(origBytes, WORK_SIDE);

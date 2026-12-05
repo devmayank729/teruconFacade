@@ -38,7 +38,7 @@ before(async () => {
     DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-edit-check-')), TERUCON_VISION_THREADS: '1',
   });
   for (const k of ['MONGO_URI', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON',
-    'FINAL_STRUCTURE_CHECK', 'REEL_CHECK', 'PROMPT_VERSION', 'ALPHA_INWARD']) delete process.env[k];
+    'FINAL_STRUCTURE_CHECK', 'REEL_CHECK', 'PROMPT_VERSION', 'PROMPT_VERSION_FINAL', 'PROMPT_VERSION_REEL', 'ALPHA_INWARD']) delete process.env[k];
   const { start } = await import('../src/server.js');
   app = await start({ port: 0, settings: false, background: false });
   base = `http://127.0.0.1:${app.port}`;
