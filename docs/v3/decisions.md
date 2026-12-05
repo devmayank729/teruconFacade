@@ -184,10 +184,46 @@ The user approved the plan on 2026-12-04: branch `v3/phase4`; Premium loses its 
 
 ### D4.1 What the code does that the plan does not spell out (check these)
 
-1. **Under `STRICT_SYSTEMS`, no new glazing unless glass was asked for.** "Asked" = new windows, the glass system, a glass share or a glass look. First ideas are planned before any of that is answered, so **they lose their glazing patterns** (ribbon bands, bays).
+1. **Under `STRICT_SYSTEMS`, no new glazing unless glass was asked for.** "Asked" = new windows, the glass system, a glass share or a glass look. First ideas are planned before any of that is answered, so **they lose their glazing patterns** (ribbon bands, bays). *Replaced on 2026-12-05: see D4.2.*
 2. **Price tier:** one step above the budget for every design. When none of the allowed systems is sold within it, the customer's system wins. A design move that cannot be built within it is swapped for another.
-3. **Glass only:** the walls are not reclad in the prompts and no design move is described. **The price estimate and the layout draft still count and draw the walls.** Not changed.
+3. **Glass only:** the walls are not reclad in the prompts and no design move is described. **The price estimate and the layout draft still count and draw the walls.** Not changed. *Fixed on 2026-12-05: see D4.3.*
 4. **Scoped prompts:** a design idea whose main part is out of scope (a stone base when the ground floor is excluded) is not described.
 5. **Art director:** the stored designs are left out of the candidate pool (their tie preference made the same brief look new and re-render). While it is being asked, the brief save answers with nothing to re-render; the designs are queued by a job a few seconds later. "More ideas" waits for it in the request.
 6. **Gemini enum:** the schema uses `{type: STRING, enum: [...]}`, as the photo-facts call already does. Never sent to the real API by the director; an unsupported schema would show as fallbacks, which the review reports.
 7. **Failures around the director** (photo gone, resize worker or store failing) give the solver's picks, kept like any answer; designs and ideas still arrive. "Use this design" while the director is asked answers with that design as being reworked.
+
+### D4.2 Glazing (2026-12-05)
+
+Asked for: no answer means the building type's usual glazing (the niche's `glass_share`: shops and offices get it, industrial gets none); only an explicit "no glass" or "keep existing windows" blocks new glazing; `STRICT_SYSTEMS` applies to cladding systems only.
+
+Decided without you (check these):
+
+1. **The page now sends `existing_windows` only once the windows question is answered.** It pre-filled "keep them as they are" and sent it with every save, so every visitor would have counted as refusing. Nothing is shown as chosen until the customer picks, and the review page promises unchanged windows only then.
+2. **The page has no "no glass" answer**, so only "keep them as they are" blocks. The question appears only after glass is picked (or the reference photo has glass): other customers cannot refuse the usual glazing.
+3. "Keep them as they are" blocks new glass even next to a glass pick or share, except when glass is the only system picked (there would be nothing to design).
+4. "New frame colour" does not block.
+5. A draft saved in the browser before this change, with "keep" chosen, now counts as unanswered.
+
+### D4.3 Glass only: what is drawn, listed and priced (2026-12-05)
+
+- The layout draft paints the glazing (and new frames when asked) and removes what was to be removed; every other pixel is the photo, and the blend mask says so.
+- The estimate has lines for the glazing and frames only, and its area is what a design glazes or frames (the largest of the four), not the whole front.
+- The design's product list holds the glass only; no wall product sample is sent with the render.
+
+Not changed: first-idea labels, swatches and the one-line summary still name wall products; "Minimal glass" with glass as the only pick still draws nothing.
+
+### D4.4 Sticky picks (2026-12-05)
+
+With `ART_DIRECTOR=1`, a like, a "not this", new ideas or "Use this design" no longer asks for all four designs again.
+
+My definitions (check these):
+
+1. **Only with the director on.** With it off, planning is as before (a like still re-renders what it re-rendered). Doing the same there would change default behaviour.
+2. **A design stays** while nothing else it depended on has changed (any other changed answer asks for all four, as before) **unless it became invalid**: a product or its move may no longer be used; a wall product of it is on an idea marked "not this" since the last plan (not if also liked or picked by code in the brief; not for glass only; not for a design chosen with "Use this design"); or "Use this design" was just chosen for it, or elsewhere for an idea with the same move or walls.
+3. "Still allowed" is the solver's own list of products for the slot, not membership in the director's top six (that list shifts with every like). The three-materials / one-bold-pattern rule is not checked again: a stored choice passed it, or nothing could.
+4. Only the invalid designs are asked about; the question names the kept ones. Rejected products are left out of the new candidates while anything else fits.
+5. "Use this design" alone asks nobody: the customer chose. The title and reason are the idea's own, if it had them.
+6. The session stores `pick_state` (what the designs were planned under): a fingerprint, the rejected products and the adoptions.
+
+A "not this" on a product used by all four designs re-picks all four.
+

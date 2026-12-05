@@ -4,7 +4,7 @@
 // everything it depended on, so planning again does not ask again: a different pick would re-render designs, which is paid.
 import { catalogueProducts, SYSTEM_INFO } from '../catalogue.js';
 import { VARIANTS, envNum } from '../config.js';
-import { keepsRules } from '../design.js';
+import { candidatePool, keepsRules, rebuildSpec, sameDesign, stillBuildable } from '../design.js';
 import { StaleJob } from '../errors.js';
 import { log } from '../log.js';
 import { requirementsFrom } from '../requirements.js';
@@ -68,13 +68,15 @@ function factLines(summary) {
   return out.length ? out : ['not read yet'];
 }
 
-export function directorPrompt(req, summary, rows, cat) {
+export function directorPrompt(req, summary, rows, cat, kept = []) {
   return [
     'You are a senior façade designer at Terucon. Image 1 is the customer\'s building.',
     'For each slot, choose one design from that slot\'s candidates. Never invent products or materials.',
     'Choose what suits this building: its proportions (tall narrow fronts suit vertical rhythm, long low fronts suit horizontal '
       + 'lines), its use, its surroundings, the customer\'s budget, likes and dislikes.',
-    'The four choices must look clearly different from each other.',
+    kept.length
+      ? `The choices must look clearly different from each other and from the designs the customer keeps: ${kept.map((s) => s.summary).join(' | ')}`
+      : 'The four choices must look clearly different from each other.',
     'For each choice give a title of at most 4 words and a reason of at most 20 words that a customer understands.',
     'Customer requirements:', ...requirementLines(req, cat),
     'Photo facts:', ...factLines(summary),
@@ -82,15 +84,13 @@ export function directorPrompt(req, summary, rows, cat) {
   ].join('\n');
 }
 
-const sameSlots = (a, b) => ['base', 'ground', 'accent'].every((k) => (a.slots[k] ?? null) === (b.slots[k] ?? null));
-/** Two designs the customer would call the same: the same design move, or the same wall products. */
-const conflicts = (spec, chosen) => chosen.some((c) => (c.move && c.move === spec.move) || sameSlots(c, spec));
+const conflicts = (spec, chosen) => chosen.some((c) => sameDesign(spec, c));
 
 /** The model's answer checked against the pool: { picks: { variant: index }, art: { variant: { title, why } }, reasons }.
  *  A slot whose answer is missing, unknown, a repeat of an earlier design or against the rules takes the solver's pick (the
  *  first candidate that repeats nothing), and its words are not used. */
-export function validatePicks(answer, pool, ids, cat) {
-  const picks = {}, art = {}, reasons = {}, chosen = [];
+export function validatePicks(answer, pool, ids, cat, kept = []) {
+  const picks = {}, art = {}, reasons = {}, chosen = [...kept];
   for (const v of VARIANTS.filter((x) => pool[x])) {
     const a = answer?.picks?.[v];
     let k = a ? ids[v].indexOf(a.id) : -1;
@@ -110,13 +110,13 @@ export function validatePicks(answer, pool, ids, cat) {
 
 /** Ask once. Always resolves, within `timeoutS` (waiting for a lane slot included), to
  *  { picks, art, source: 'director'|'partial'|'fallback', reasons, seconds }. */
-export async function directorPicks(rt, { sid, photo, summary, req, pool, cat, priority, timeoutS }) {
+export async function directorPicks(rt, { sid, photo, summary, req, pool, cat, priority, timeoutS, kept = [] }) {
   const { rows, ids } = candidateRows(pool, cat);
   const t = now();
   let answer = null, failure = null, late = false, timer = null;
   try {
     const call = rt.viaBroker({ lane: 'gemini', sid, priority, kind: 'director', stale: () => late },
-      (m) => rt.gemini.pickDesigns(photo, directorPrompt(req, summary, rows, cat), ids, { ...m, timeout: timeoutS }));
+      (m) => rt.gemini.pickDesigns(photo, directorPrompt(req, summary, rows, cat, kept), ids, { ...m, timeout: timeoutS }));
     call.catch(() => {}); // given up on: it may still fail later
     const limit = new Promise((resolve) => { timer = setTimeout(() => { late = true; resolve(null); }, timeoutS * 1000); });
     answer = await Promise.race([call, limit]);
@@ -126,7 +126,7 @@ export async function directorPicks(rt, { sid, photo, summary, req, pool, cat, p
     failure = e instanceof StaleJob ? 'timeout' : 'error';
     log.warn('art director call failed: %s', errMessage(e));
   } finally { clearTimeout(timer); }
-  const checked = validatePicks(answer, pool, ids, cat);
+  const checked = validatePicks(answer, pool, ids, cat, kept);
   const bad = Object.keys(checked.reasons).length;
   const source = failure || bad === Object.keys(pool).length ? 'fallback' : bad ? 'partial' : 'director';
   const reasons = failure ? { all: failure } : checked.reasons;
@@ -137,18 +137,78 @@ export async function directorPicks(rt, { sid, photo, summary, req, pool, cat, p
 }
 
 /** Everything a choice depended on. */
-export function directionKey(photoId, req, pool) {
+export function directionKey(photoId, req, pool, kept = null) {
+  const brief = (s) => [s.move, s.slots, s.glass.pattern, s.glass.product];
   return stableHash({
     photo: photoId, req,
-    pool: Object.fromEntries(Object.entries(pool).map(([v, list]) => [v, list.map((s) => [s.move, s.slots, s.glass.pattern, s.glass.product])])),
+    pool: Object.fromEntries(Object.entries(pool).map(([v, list]) => [v, list.map(brief)])),
+    ...(Object.keys(kept || {}).length ? { kept: Object.fromEntries(Object.entries(kept).map(([v, s]) => [v, brief(s)])) } : {}),
   }).slice(0, 24);
+}
+
+/** Sticky picks: a like, a "not this" or new ideas do not throw the director's choice away. While nothing else the choice
+ *  depended on has changed since the designs were last planned, a design stays unless it became invalid:
+ *   - a product of it is no longer in the catalogue or may no longer be used there, or its design move is no longer usable;
+ *   - one of its wall products is on an idea marked "not this" since then (not if the same product is also liked or was
+ *     picked in the brief; not for glass only, where no wall product is applied; not for a design the customer chose with
+ *     "Use this design");
+ *   - the customer chose "Use this design" for it since then, or chose for another design an idea that looks the same.
+ *  Returns { ctx, state }: ctx.kept = { variant: spec } and ctx.exclude (rejected products, left out of the new
+ *  candidates), and the state to store with the designs. When anything else changed, ctx comes back as it was. */
+export function stickyPicks(sess, { brief, ctx, cat }) {
+  const ph = sess.photo || {};
+  // The question as it would be with no reaction, idea or adoption: unchanged means only those can have happened.
+  const quiet = { ...ctx, likes: new Set(), nots: new Set(), reel: [], adopted: {}, stored: {} };
+  const req = requirementsFrom(brief, ph.summary, cat, quiet);
+  if (ctx.req) quiet.req = req;
+  const basis = `${directionKey(ph.photo_id ?? null, req, candidatePool(brief, cat, quiet))}${ctx.req ? ':strict' : ''}`;
+  const pinned = new Set(Object.values(brief.swatches || {}).filter(Boolean));
+  const rejected = [...ctx.nots].filter((id) => !ctx.likes.has(id) && !pinned.has(id)).sort();
+  const state = { basis, nots: rejected, adopted: { ...ctx.adopted } };
+  const before = sess.pick_state || {};
+  if (before.basis !== basis) return { ctx, state };
+
+  const fresh = new Set(rejected.filter((id) => !(before.nots || []).includes(id)));
+  const idea = (rid) => (ctx.reel.find((i) => i.reel_id === rid) || {}).spec;
+  const newlyAdopted = Object.entries(ctx.adopted).filter(([v, rid]) => (before.adopted || {})[v] !== rid && idea(rid));
+  const keepWalls = !!requirementsFrom(brief, ph.summary, cat, ctx).keepWalls;
+  const kept = {};
+  for (const v of VARIANTS) {
+    const stored = ((sess.finals || {})[v] || {}).spec;
+    if (!stored?.slots || newlyAdopted.some(([a]) => a === v)) continue;
+    if (!stillBuildable(stored, v, brief, cat, ctx)) continue;
+    if (!keepWalls && !ctx.adopted[v] && Object.values(stored.slots).some((id) => fresh.has(id))) continue;
+    if (newlyAdopted.some(([, rid]) => sameDesign(stored, idea(rid)))) continue;
+    kept[v] = rebuildSpec(stored, v, brief, cat, ctx);
+  }
+  return { ctx: { ...ctx, kept, exclude: new Set(rejected) }, state };
+}
+
+/** How the four designs are to be planned with the director: { ctx, state, pool (designs still to be chosen), ask }.
+ *  `ask` is false when nothing is left to ask about: every design is kept, or the only ones that are not are ideas the
+ *  customer just adopted (their own choice, one candidate each). */
+export function designQuestion(sess, { brief, ctx: from, cat }) {
+  const { ctx, state } = stickyPicks(sess, { brief, ctx: from, cat });
+  const pool = candidatePool(brief, cat, ctx);
+  const ask = !ctx.kept || Object.keys(pool).some((v) => !ctx.adopted[v]);
+  return { ctx, state, pool, ask };
+}
+
+/** The ideas' own titles for designs the customer adopted and nobody was asked about. */
+export function adoptedArt(ctx, pool) {
+  const out = {};
+  for (const v of Object.keys(pool)) {
+    const item = ctx.reel.find((i) => i.reel_id === ctx.adopted[v]) || {};
+    if (item.title) out[v] = { title: item.title, why: item.why };
+  }
+  return out;
 }
 
 /** What the director would be asked now, and its saved answer if there is one: { key, req, saved }. */
 export function savedDirection(sess, { brief, ctx, cat, pool }) {
   const ph = sess.photo || {};
   const req = requirementsFrom(brief, ph.summary, cat, ctx);
-  const key = directionKey(ph.photo_id ?? null, req, pool);
+  const key = directionKey(ph.photo_id ?? null, req, pool, ctx.kept);
   return { key, req, saved: getPath(sess, `art.${key}`) || null };
 }
 
@@ -188,6 +248,7 @@ export async function direct(rt, sid, sess, { brief, ctx, cat, pool, priority })
           const photo = Buffer.from((await rt.vision.run('smallPhoto', { image: orig })).image);
           result = await directorPicks(rt, {
             sid, photo, summary: ph.summary, req, pool, cat, priority, timeoutS: envNum('ART_DIRECTOR_TIMEOUT_S', 4),
+            kept: Object.values(ctx.kept || {}),
           });
         }
       } catch (e) {

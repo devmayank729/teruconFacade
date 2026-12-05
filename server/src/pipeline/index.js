@@ -1,11 +1,11 @@
 import { PRIORITY } from '../broker.js';
 import { VARIANTS, envOn } from '../config.js';
-import { candidatePool, reelItems } from '../design.js';
+import { reelItems } from '../design.js';
 import { log } from '../log.js';
 import { errMessage } from '../util.js';
 import { planContext } from '../requirements.js';
 import { BUSY_FINAL } from './common.js';
-import { direct } from './director.js';
+import { designQuestion, direct } from './director.js';
 import { crmJob, estimateJob, finalJob, hdJob, queueFinals } from './finals.js';
 import { photoJob, referenceJob } from './photo.js';
 import { addReelRound, reelJob } from './reel.js';
@@ -21,8 +21,8 @@ export const directJob = {
     try {
       const brief = sess.brief || {};
       const cat = await rt.catalogue();
-      const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
-      await direct(rt, sid, sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx), priority: PRIORITY.FINAL });
+      const { ctx, pool, ask } = designQuestion(sess, { brief, ctx: planContext(brief, cat, sess, envOn('STRICT_SYSTEMS')), cat });
+      if (ask) await direct(rt, sid, sess, { brief, ctx, cat, pool, priority: PRIORITY.FINAL });
     } catch (e) { log.warn('art director %s: could not ask: %s', sid.slice(0, 8), errMessage(e)); }
     // Always queue: it finds the answer (or asks about a newer brief), and reports plan_failed if planning itself is broken.
     const changed = await queueFinals(rt, sid);

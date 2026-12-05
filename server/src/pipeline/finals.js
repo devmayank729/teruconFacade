@@ -1,7 +1,7 @@
 // The four final designs: planning, queueing, rendering, the measured estimate, HD download and the CRM hand-off.
 import { PRIORITY } from '../broker.js';
 import { VARIANTS, VARIANT_LABEL, env, envOn } from '../config.js';
-import { candidatePool, clientLines, planFinals, reelItems } from '../design.js';
+import { clientLines, planFinals, reelItems } from '../design.js';
 import { RenderError } from '../errors.js';
 import { log } from '../log.js';
 import { bflPriceUsd } from '../pricing.js';
@@ -10,7 +10,7 @@ import { planContext } from '../requirements.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
 import { maybeRenderReel } from './reel.js';
-import { answeredHere, savedDirection } from './director.js';
+import { adoptedArt, answeredHere, designQuestion, savedDirection } from './director.js';
 import { renderOnPhoto } from './render.js';
 
 const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x : {});
@@ -42,15 +42,22 @@ export async function queueFinalsLocked(rt, sid, force = false) {
   if (!sess) return [];
   const brief = sess.brief || {};
   const cat = await rt.catalogue();
-  let specs;
+  let specs, pickState = null;
   try {
-    const ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
+    let ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
     // ART_DIRECTOR: its choice is asked for outside this session lock (the 'direct' job queues the designs afterwards).
+    // Designs it already chose stay unless they became invalid (sticky picks, director.js).
     if (envOn('ART_DIRECTOR') && rt.gemini.enabled && (sess.photo || {}).photo_id) {
-      const question = savedDirection(sess, { brief, ctx, cat, pool: candidatePool(brief, cat, ctx) });
-      const saved = question.saved || answeredHere(rt, sid, question.key);
-      // Nothing is queued yet: the marker tells a caller that the designs will follow.
-      if (!saved) { rt.dispatch('direct', sid, 'finals'); return Object.assign([], { directing: true }); }
+      const question = designQuestion(sess, { brief, ctx, cat });
+      ctx = question.ctx;
+      pickState = question.state;
+      let saved = { picks: {}, art: adoptedArt(ctx, question.pool) };
+      if (question.ask) {
+        const asked = savedDirection(sess, { brief, ctx, cat, pool: question.pool });
+        saved = asked.saved || answeredHere(rt, sid, asked.key);
+        // Nothing is queued yet: the marker tells a caller that the designs will follow.
+        if (!saved) { rt.dispatch('direct', sid, 'finals'); return Object.assign([], { directing: true }); }
+      }
       ctx.picks = saved.picks;
       ctx.art = saved.art;
     }
@@ -60,6 +67,7 @@ export async function queueFinalsLocked(rt, sid, force = false) {
     await rt.emit(sid, 'server_error', { code: 'plan_failed', text: 'We could not plan the designs from the current catalogue. Please try again later.', retryable: true });
     return [];
   }
+  if (pickState && stableHash(pickState) !== stableHash(sess.pick_state ?? null)) await rt.store.set(sid, { pick_state: pickState });
   const photoReady = (sess.photo || {}).status === 'ready';
   const changed = [], updates = {};
   const hashes = Object.fromEntries(Object.entries(specs).map(([v, spec]) => [v, planHashFor(spec, brief, sess)]));

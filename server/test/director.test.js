@@ -7,9 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeProviders } from './helpers/fake-providers.js';
-import { defaultCatalogue } from '../src/catalogue.js';
+import { catalogueProducts, defaultCatalogue } from '../src/catalogue.js';
 import { VARIANTS } from '../src/config.js';
-import { candidatePool, designContext } from '../src/design.js';
+import { candidatePool, designContext, sameDesign } from '../src/design.js';
 import { candidateRows, clipWords, validatePicks } from '../src/pipeline/director.js';
 
 const cat = defaultCatalogue();
@@ -283,24 +283,138 @@ test('"Use this design" while the director is on says that design is being rewor
   } finally { delete process.env.ART_DIRECTOR; }
 });
 
-test('what one like costs at the next save, with and without the director (measured, not asserted)', async () => {
+// ---- sticky picks: a reaction keeps every design that is still valid
+
+const specsOf = async (sid) => Object.fromEntries(Object.entries((await sessionOf(sid)).finals).map(([v, f]) => [v, f.spec]));
+const hashesOf = async (sid) => Object.fromEntries(Object.entries((await sessionOf(sid)).finals).map(([v, f]) => [v, f.plan_hash]));
+const wallIds = (spec) => Object.values(spec.slots).filter(Boolean);
+
+/** A visitor with four ideas and four finished designs. `save()` saves the brief again; `costOf(act)` says what a step and the
+ *  save after it cost: director calls, the slots of the last call, and the designs whose plan changed. */
+async function designed() {
+  const me = await visitor();
+  await ideasDone(me.sid);
+  let rev = 2;
+  const save = async (extra) => {
+    await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, ++rev, extra), me.tok);
+    await sleep(500);
+    await settled();
+    await finalsDone(me.sid);
+  };
+  await save();
+  const costOf = async (act, extra) => {
+    const calls = fake.stats.gemini.artDirector, before_ = await hashesOf(me.sid);
+    await act();
+    await save(extra);
+    const now_ = await hashesOf(me.sid);
+    const asked = fake.stats.gemini.artDirector - calls;
+    return {
+      calls: asked, renders: VARIANTS.filter((v) => now_[v] !== before_[v]),
+      asked: asked ? Object.keys(fake.directorCalls.at(-1).schema.properties.picks.properties) : [],
+    };
+  };
+  const react = (rid, reaction) => async () => assert.equal((await j('POST', `/sessions/${me.sid}/reactions`, { reel_id: rid, reaction }, me.tok)).status, 204);
+  const ideas = (await sessionOf(me.sid)).reel.order;
+  return { ...me, save, costOf, react, ideas };
+}
+/** A copy of the first idea (already drawn, so nothing renders it) made of the given wall products. */
+async function addIdea(sid, rid, slots) {
+  const r = (await sessionOf(sid)).reel;
+  const like = r.items[r.order[0]];
+  const item = { ...like, reel_id: rid, spec: { ...like.spec, slots, move: null }, move: null, reaction: null };
+  await rt.store.set(sid, { [`reel.items.${rid}`]: item, 'reel.order': [...r.order, rid] });
+}
+/** The wall product on the fewest designs, and the designs that hold it. */
+function rarest(specs) {
+  const held = new Map();
+  for (const v of VARIANTS) for (const id of new Set(wallIds(specs[v]))) held.set(id, [...(held.get(id) || []), v]);
+  return [...held].sort((a, b) => a[1].length - b[1].length)[0];
+}
+
+async function likesCost(on) {
+  if (on) process.env.ART_DIRECTOR = '1';
+  try {
+    const me = await designed();
+    const steps = [];
+    for (const rid of me.ideas.slice(0, 3)) steps.push(await me.costOf(me.react(rid, 'like')));
+    return steps;
+  } finally { delete process.env.ART_DIRECTOR; }
+}
+
+test('sticky picks: a like asks nobody and re-renders nothing, never more than without the director', async () => {
   fake.set({ artDirector: second, artDirectorDelayS: 0 });
-  for (const on of [false, true]) {
-    if (on) process.env.ART_DIRECTOR = '1';
-    try {
-      const me = await visitor();
-      await settled();
-      await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 2), me.tok);
-      await finalsDone(me.sid);
-      await settled();
-      const at = { calls: fake.stats.gemini.artDirector, renders: fake.stats.bfl.accepted };
-      const rid = (await sessionOf(me.sid)).reel.order[0];
-      assert.equal((await j('POST', `/sessions/${me.sid}/reactions`, { reel_id: rid, reaction: 'like' }, me.tok)).status, 204);
-      await j('PATCH', `/sessions/${me.sid}/brief`, brief(me.pid, 3), me.tok);
-      await sleep(1000);
-      await settled();
-      await finalsDone(me.sid);
-      console.log(`MEASURED director ${on ? 'on' : 'off'}: one like then save = ${fake.stats.gemini.artDirector - at.calls} director call(s), ${fake.stats.bfl.accepted - at.renders} design render(s)`);
-    } finally { delete process.env.ART_DIRECTOR; }
-  }
+  const off = await likesCost(false), on = await likesCost(true);
+  console.log(`MEASURED three likes, one save each: director off ${off.map((s) => s.renders.length)} design render(s); on ${on.map((s) => s.renders.length)} render(s), ${on.map((s) => s.calls)} call(s)`);
+  on.forEach((step, i) => {
+    assert.ok(step.renders.length <= off[i].renders.length, `like ${i + 1}: ${step.renders.length} > ${off[i].renders.length}`);
+    assert.deepEqual([step.calls, step.renders], [0, []], `like ${i + 1}`);
+  });
+});
+
+test('sticky picks: "not this" asks only about the designs holding that idea\'s products; the others stay', async () => {
+  process.env.ART_DIRECTOR = '1';
+  fake.set({ artDirector: second, artDirectorDelayS: 0 });
+  try {
+    const me = await designed();
+    const specs = await specsOf(me.sid);
+    const [product, holders] = rarest(specs);
+    assert.ok(holders.length < 4, `the fixture has a product that is not on all four designs (${product} on ${holders})`);
+    await addIdea(me.sid, 'reel_no', { base: null, ground: null, accent: product });
+    const step = await me.costOf(me.react('reel_no', 'not'));
+    console.log(`MEASURED "not this" on a product of ${holders.length} design(s): ${step.calls} call(s) about ${step.asked.length}, ${step.renders.length} render(s)`);
+    assert.equal(step.calls, 1);
+    assert.deepEqual(step.asked, VARIANTS.filter((v) => holders.includes(v)), 'only the invalid designs are asked about');
+    assert.deepEqual(step.renders, step.asked, 'and only they are rendered again');
+    const after = await specsOf(me.sid);
+    for (const v of VARIANTS) assert.ok(!wallIds(after[v]).includes(product), `${v} still holds the rejected product`);
+    for (const v of VARIANTS.filter((x) => !holders.includes(x))) assert.equal(after[v].title, specs[v].title);
+    const asked = fake.directorCalls.at(-1);
+    assert.match(asked.prompt, /and from the designs the customer keeps: /);
+
+    // nothing more happens: the same rejection is not new any more, and a like still changes nothing
+    assert.deepEqual(await me.costOf(async () => {}), { calls: 0, renders: [], asked: [] });
+    assert.deepEqual(await me.costOf(me.react(me.ideas[0], 'like')), { calls: 0, renders: [], asked: [] });
+
+    // an idea that shares no product with any design
+    const used = new Set(VARIANTS.flatMap((v) => wallIds(after[v])));
+    const unused = catalogueProducts(cat).find((p) => p.system !== 'glass' && !used.has(p.id)).id;
+    await addIdea(me.sid, 'reel_other', { base: unused, ground: null, accent: null });
+    assert.deepEqual(await me.costOf(me.react('reel_other', 'not')), { calls: 0, renders: [], asked: [] });
+  } finally { delete process.env.ART_DIRECTOR; }
+});
+
+test('sticky picks: a changed answer asks about all four again, with or without a like', async () => {
+  process.env.ART_DIRECTOR = '1';
+  fake.set({ artDirector: second, artDirectorDelayS: 0 });
+  try {
+    const me = await designed();
+    const step = await me.costOf(me.react(me.ideas[0], 'like'), { notes: 'more shade on the front' });
+    assert.equal(step.calls, 1);
+    assert.deepEqual(step.asked, VARIANTS);
+  } finally { delete process.env.ART_DIRECTOR; }
+});
+
+test('sticky picks: "Use this design" reworks that design only, and nobody is asked about the customer\'s own choice', async () => {
+  process.env.ART_DIRECTOR = '1';
+  fake.set({ artDirector: second, artDirectorDelayS: 0 });
+  try {
+    const me = await designed();
+    const specs = await specsOf(me.sid);
+    const items = (await sessionOf(me.sid)).reel.items;
+    // an idea that looks like none of the OTHER designs, so only its own design has to change
+    const rid = me.ideas.find((r) => VARIANTS.every((v) => v === items[r].style || !sameDesign(specs[v], items[r].spec)));
+    assert.ok(rid, 'the fixture has such an idea');
+    const calls = fake.stats.gemini.artDirector;
+    const reply = await (await j('POST', `/sessions/${me.sid}/adopt`, { reel_id: rid }, me.tok)).json();
+    await sleep(500);
+    await settled();
+    await finalsDone(me.sid);
+    const after = await specsOf(me.sid);
+    assert.deepEqual(reply.rerender, [reply.variant]);
+    assert.equal(fake.stats.gemini.artDirector, calls, 'the customer chose: no director call');
+    assert.deepEqual(after[reply.variant].slots.base, items[rid].spec.slots.base);
+    assert.equal(after[reply.variant].move, items[rid].move);
+    for (const v of VARIANTS.filter((x) => x !== reply.variant)) assert.deepEqual(after[v].slots, specs[v].slots, v);
+    assert.deepEqual(await me.costOf(me.react(me.ideas[0], 'like')), { calls: 0, renders: [], asked: [] }, 'and it stays');
+  } finally { delete process.env.ART_DIRECTOR; }
 });

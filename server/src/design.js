@@ -210,10 +210,10 @@ function unary(p, f, slot, style, brief, ctx, catPalettes) {
 
 const NONE = -1;
 
-/** Exact search over (base, ground, accent) catalogue products. Returns up to topK specs, best first. `soft` (the
- *  reel) keeps the brief's systems, colours and looks as preferences but drops the hard limits; `move` steers products
- *  towards what can build that design move. */
-export function solveVariant(variant, brief, cat, ctx, taken = null, topK = 1, soft = false, move = null) {
+/** What the solver may use for each wall slot of a design: the hard limits only (no ranking). Returns { cand: { base, ground,
+ *  accent }, adopted: the idea the customer adopted for this design, or null, prods: every wall product — `cand` holds these
+ *  same objects, which the solver relies on }. */
+export function slotCandidates(variant, brief, cat, ctx, soft = false, move = null) {
   const style = STYLE_PRESETS[variant];
   const mv = move ? DESIGN_MOVES[move] : undefined;
   const prods = catalogueProducts(cat).filter((p) => p.system !== 'glass');
@@ -224,7 +224,6 @@ export function solveVariant(variant, brief, cat, ctx, taken = null, topK = 1, s
   const req = ctx.req || null;
   const okSystem = (p) => !req || req.wallSystems.includes(p.system);
   const maxTier = budgetTier(brief) + 1 + (req ? 0 : style.tier_shift);
-  const prefer = soft ? null : obj(ctx.stored)[variant] || null; // exact ties go to the design already stored for this variant
   let adopted = null;
   const rid = obj(ctx.adopted)[variant];
   if (rid) adopted = (arr(ctx.reel).find((i) => i.reel_id === rid) || {}).spec ?? null;
@@ -256,6 +255,23 @@ export function solveVariant(variant, brief, cat, ctx, taken = null, topK = 1, s
       if (a.length) c = a; else { const b = prods.filter((p) => carries(p) && okSystem(p) && (!req || (p.tier ?? 1) <= maxTier)); if (b.length) c = b; }
     }
     cand[slot] = c;
+  }
+  return { cand, adopted, prods };
+}
+
+/** Exact search over (base, ground, accent) catalogue products. Returns up to topK specs, best first. `soft` (the
+ *  reel) keeps the brief's systems, colours and looks as preferences but drops the hard limits; `move` steers products
+ *  towards what can build that design move. */
+export function solveVariant(variant, brief, cat, ctx, taken = null, topK = 1, soft = false, move = null) {
+  const style = STYLE_PRESETS[variant];
+  const mv = move ? DESIGN_MOVES[move] : undefined;
+  const prefer = soft ? null : obj(ctx.stored)[variant] || null; // exact ties go to the design already stored for this variant
+  const { cand, adopted, prods } = slotCandidates(variant, brief, cat, ctx, soft, move);
+  // ctx.exclude (sticky picks, director.js): products the customer rejected are left out while something else can fill the slot.
+  // Not from a design the customer chose with "Use this design".
+  for (const slot of ctx.exclude && !adopted ? ['base', 'ground', 'accent'] : []) {
+    const left = cand[slot].filter((p) => !ctx.exclude.has(p.id));
+    if (left.length) cand[slot] = left;
   }
   const palMap = new Map(arr(cat.palettes).map((p) => [p.k, p]));
   const feats = new Map(prods.map((p) => [p.id, productFeatures(p)]));
@@ -732,9 +748,32 @@ function picked(pool, v, ctx) {
   return art ? { ...spec, title: art.title, why: art.why } : spec;
 }
 
+/** Two designs the customer would call the same: the same design move, or the same wall products. */
+export const sameDesign = (a, b) => (!!a.move && a.move === b.move) || ['base', 'ground', 'accent'].every((k) => (a.slots[k] ?? null) === (b.slots[k] ?? null));
+
+/** Whether a stored design could still be built under this brief: its products are in the catalogue and the solver may use
+ *  them for their slots, and its design move is still usable. Preferences (likes, colours) are not limits. */
+export function stillBuildable(spec, variant, brief, cat, ctx) {
+  if (spec.move && !(Object.hasOwn(DESIGN_MOVES, spec.move) && moveFit(spec.move, brief, moveCtx(ctx), true) !== null)) return false;
+  const { cand } = slotCandidates(variant, brief, cat, ctx, false, spec.move || null);
+  return ['base', 'ground', 'accent'].every((slot) => {
+    const id = obj(spec.slots)[slot] ?? null;
+    return id === null ? slot === 'accent' : cand[slot].some((p) => p.id === id);
+  });
+}
+
+/** A stored design planned again from the same products and move, so that what the brief says today applies to it. Planning
+ *  it from an unchanged brief gives the same plan hash: it is not rendered again. */
+export function rebuildSpec(stored, variant, brief, cat, ctx) {
+  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
+  const { base, ground, accent } = stored.slots;
+  const spec = buildSpec(variant, byid.get(base), byid.get(ground), accent ? byid.get(accent) : null, brief, cat, ctx, Number(stored.score) || 0, stored.move || null);
+  return stored.title ? { ...spec, title: stored.title, why: stored.why } : spec;
+}
+
 function finalChoices(brief, cat, ctx) {
   ctx = moveCtx(ctx);
-  const fixed = {};
+  const fixed = Object.fromEntries(Object.entries(obj(ctx.kept)).map(([v, s]) => [v, s.move])); // kept designs hold their move
   for (const [v, rid] of Object.entries(obj(ctx.adopted))) {
     const item = arr(ctx.reel).find((i) => i.reel_id === rid);
     if (item && item.move) fixed[v] = item.move;
@@ -746,15 +785,20 @@ function finalChoices(brief, cat, ctx) {
  *  the solver's top picks for the ones before, so the first candidate is today's pick unless a rule removes it. An adopted
  *  idea ("Use this design") is the customer's own pick: its design has no other candidates.
  *  The designs the session already holds are left out of the context: their tie preference would reorder the candidates after
- *  the first plan, so the same brief would look like a new question and be asked (and drawn) again. */
+ *  the first plan, so the same brief would look like a new question and be asked (and drawn) again.
+ *  `ctx.kept` = { variant: spec }: designs that stay (sticky picks). They get no pool, and the others avoid repeating them. */
 export function candidatePool(brief, cat, ctx) {
   const c = finalChoices(brief, cat, { ...ctx, stored: {} });
-  const pool = {}, taken = [];
+  const kept = obj(c.ctx.kept);
+  const pool = {}, taken = Object.values(kept);
   for (const v of VARIANTS) {
+    if (kept[v]) continue;
     const ranked = solveVariant(v, brief, cat, c.ctx, taken, POOL_SIZE, false, c.moves[v]);
     if (!ranked.length) throw new Error(`the catalogue has no product that can build the ${v} design`);
     const ok = obj(c.ctx.adopted)[v] ? [] : ranked.filter((s) => keepsRules(s, cat));
-    pool[v] = ok.length ? ok : [ranked[0]];
+    const list = ok.length ? ok : [ranked[0]];
+    const unlike = list.filter((s) => !Object.values(kept).some((k) => sameDesign(s, k)));
+    pool[v] = unlike.length ? unlike : list;
     taken.push(ranked[0]);
   }
   return pool;
@@ -763,7 +807,7 @@ export function candidatePool(brief, cat, ctx) {
 export function planFinals(brief, cat, ctx) {
   if (ctx.picks) {
     const pool = candidatePool(brief, cat, ctx);
-    return Object.fromEntries(VARIANTS.map((v) => [v, picked(pool[v], v, ctx)]));
+    return Object.fromEntries(VARIANTS.map((v) => [v, obj(ctx.kept)[v] || picked(pool[v], v, ctx)]));
   }
   const c = finalChoices(brief, cat, ctx);
   const specs = {}, taken = [];
