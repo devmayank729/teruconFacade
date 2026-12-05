@@ -5,7 +5,7 @@
 - Your three fixes are done, tested and committed. Nothing is pushed or merged into `main`, no branch is deleted, `server/.env` is not committed.
 - **The art director cannot work with its 4 s limit.** Real Gemini took 8 to 15 s when it answered. All 10 test questions would have fallen back.
 - **Don't run the paid review yet.** It uses the same 4 s limit, and it has 8 photos where it needs 10.
-- No BFL or other image-model call. The only paid calls were the Gemini smoke test: about $0.08, plus anything billed for requests that never answered.
+- No BFL or other image-model call. The only paid calls were the Gemini smoke test: $0.08 for answered requests, about $0.13 at worst if the 5 unanswered ones are billed too (an estimate; your Vertex billing has the real figure).
 
 ## What I did
 
@@ -58,7 +58,7 @@ Designs rendered again / art-director calls, fake providers, 5 sessions, one sav
 | Falls back at 10 s / 15 s / 20 s | 9 / 3 / 3 of 10 |
 | Answers that failed our checks | 0 of 9 |
 | Share of output tokens spent thinking | 87% |
-| Cost | $0.08 for answered requests; hung ones report no usage. The script's spend stop, priced 2.2 times higher, counted $0.18 |
+| Cost | $0.08 for answered requests. Hung ones report no usage: billed like answered ones they would add about $0.05 (estimate). The script's spend stop, priced 2.2 times higher, counted $0.18 |
 
 **Is 4 s enough? No.** **Proposed timeout: 20 s.** I did not change it. The designs would start that much later, and it is too slow for first ideas (`ART_DIRECTOR_REEL`) or "More ideas".
 
@@ -90,7 +90,8 @@ Full list: `decisions.md` D4.2 to D4.5. The ones to check:
 4. **Sticky picks only with the director on.** With it off, a like re-renders as it does today.
 5. **What makes a pick invalid:** a product or design move no longer allowed; "not this" on one of its wall products; or "Use this design". Any other changed answer asks about all four again, as before.
 6. **"Use this design" asks nobody**: the customer already chose.
-7. **One blocked command.** After the merge I tried the Phase 5 comparison dry run as an extra check you had not asked for. Auto mode refused it. I did not retry or work around it.
+7. **The page changed without a setting** (the plan asks for one for behaviour changes). Without it the glazing rule would never apply, since every visitor sent "keep". `85e9ad7` makes nothing show as chosen until the customer picks; `git revert 85e9ad7` undoes that part alone, but the page would then promise unchanged windows to customers who may get new glass.
+8. **One blocked command.** After the merge I tried the Phase 5 comparison dry run as an extra check you had not asked for. Auto mode refused it. I did not retry or work around it.
 
 ## What I need from you
 

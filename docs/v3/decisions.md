@@ -232,7 +232,7 @@ A "not this" on a product used by all four designs re-picks all four.
 `server/scripts/director-smoke.mjs`: 8 bench photos, 10 questions (2 photos again with a showroom brief), 30 s per request, no image rendered. Raw answers in `bench-out/` (not committed). Run from a laptop against the Vertex `global` endpoint, not from where the server runs.
 
 External facts, read 2026-12-05:
-- Price of `gemini-3.8-flash`: $0.75 per 1M input and $3.75 per 1M output (thinking included) until 2026-12-31, $1.50 / $7.50 from 2027: <https://aistudio.google.com/docs/pricing>.
+- Price of `gemini-3.8-flash`: $0.75 per 1M input and $3.75 per 1M output (thinking included) until 2026-12-31, $1.50 / $7.50 from 2027: <https://aistudio.google.com/docs/pricing>. That is the AI Studio price page; the calls went through Vertex AI, whose price page could not be read (a search summary showed the same global price).
 - Thinking on `gemini-3.8-flash`: default "medium"; "low" is the lowest level; it cannot be turned off: <https://aistudio.google.com/docs/thinking>. That page names the field of another API (`thinking_level`); the field for the call we make was not checked.
 
 Measured:
