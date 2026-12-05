@@ -3511,7 +3511,7 @@ def compile_reel_photo_prompt(spec: dict, cat: dict, brief: Optional[dict] = Non
         "Facade elements:", json.dumps(reel_rows(spec, cat), ensure_ascii=False),
         *client_lines(brief or {}),
         "Show the building completed and cared for: remove scaffolding, bamboo poles, construction fencing and "
-        "sheeting, loose cables, debris and stains, and any watermark, caption or logo overlaid on the photo.",
+        "sheeting, loose cables, debris and stains.",
         "Rules: use only the listed materials and colours; do not add floors or new openings; no text, letters, "
         "numbers, logos or signage on the building. Photorealistic architectural photograph in soft daylight, sharp "
         "detail, natural shadows and reflections.",
