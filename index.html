@@ -1540,7 +1540,7 @@ class Component extends DCLogic {
     return [B(Object.assign({ key: 'glook', isSeg: true, part: P[0], min: 140, options: this.seg(GLASS_LOOK, g.appearance, v => this.setSpec('glass', 'appearance', v)) }, head || {})),
       B({ key: 'gtint', isChips: true, part: P[1], options: this.chips(VIS.glass[0].o, v => g.colour === v, v => this.setSpec('glass', 'colour', v)) })];
   }
-  windowsB(part) { const s = this.state; return B({ key: 'windows', isSeg: true, part: part || 'Your existing windows', min: 170, options: this.seg(WINDOWS, s.windows, v => this.setState({ windows: v, windowsAnswered: true })) }); }
+  windowsB(part) { const s = this.state; return B({ key: 'windows', isSeg: true, part: part || 'Your existing windows', min: 170, options: this.seg(WINDOWS, s.windowsAnswered || s.windows !== 'keep' ? s.windows : null, v => this.setState({ windows: v, windowsAnswered: true })) }); }
   avoidB(qid) { const s = this.state; return B(Object.assign({ key: 'avoid', isChips: true, options: this.chips(AVOID, x => s.avoid.indexOf(x) >= 0, x => this.toggleIn('avoid', x), true) }, H(qid, 'Anything you want us to avoid?', 'Tap your deal-breakers. They shape all four designs.', 'Optional'))); }
   notesB() { const s = this.state; return B({ key: 'notes', isText: true, part: 'Notes', value: s.notes, ph: 'Anything else? e.g. keep the ground floor simple', aria: 'Notes', onChange: e => this.set('notes', e.target.value) }); }
   // Card and lightbox frames take the photo's own shape, so a portrait house is never cropped to 3:2.
@@ -1752,7 +1752,7 @@ class Component extends DCLogic {
         b.push(this.photoB('ref', H(e ? 'D3-11' : 'D2-11', 'Have a design you like?', 'Add a photo of a facade you like. We use it as a reference only; your choices above still lead.', 'Optional'), 'ref'));
         b.push(this.reelB('step')); break; }
       case 'review': { b.push(B(Object.assign({ key: 'review', isReview: true, rows: this.reviewRows() }, H('', 'Your brief', 'Tap Edit on any line to change it.'))));
-        const notes = []; if (s.windows === 'keep') notes.push({ t: 'Your existing windows, doors and railings stay exactly as they are.' });
+        const notes = []; if (s.windows === 'keep' && s.windowsAnswered) notes.push({ t: 'Your existing windows, doors and railings stay exactly as they are.' });
         notes.push({ t: 'Only Terucon catalogue systems are used. Any extra idea from the AI is labelled as an optional suggestion.' }, { t: 'You get four interpretations: Modern, Contemporary, Minimalist and Premium.' });
         b.push(B({ key: 'guard', isNote: true, part: 'Always on', notes }), this.toggleB('disclaimer', DISCLAIMER, '', s.disclaimer, () => this.flip('disclaimer'), { part: 'Before we start' })); break; }
     }
