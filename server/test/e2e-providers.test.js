@@ -52,6 +52,8 @@ async function startFake() {
           storeys: [[738, 920, 'ground'], [557, 738, 'floor'], [375, 557, 'floor'], [193, 375, 'floor']].map(([y0, y1, kind]) => ({ kind, counted: true, box_2d: [y0, 192, y1, 808] })),
         };
       }
+      // the edit check (REEL_CHECK, FINAL_STRUCTURE_CHECK) needs every answer, or it counts as no answer
+      else if ('added_floors_or_balconies' in props) out = { new_text: lettering, added_floors_or_balconies: false, added_or_moved_openings: false, changed_outside_area: false, looks_photographic: 4 };
       else if ('new_text' in props) out = { new_text: lettering };
       else if ('palette' in props) out = { palette: ['#b5653d', '#e3ddd1'], style: 'contemporary', systems: [{ key: 'terracotta' }, { key: 'glass', sub: 'curtain' }], finish: 'matte', pattern: 'horizontal', has_glass: true };
       return send(res, 200, { candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }] });
@@ -177,7 +179,7 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   const r = await api('PATCH', `/sessions/${sid}/brief`, { json: brief });
   assert.equal(r.status, 200);
   assert.equal((await r.json()).rerender.length, 4);
-  const before = seen.bfl.length;
+  const before = seen.bfl.length, asksBefore = seen.gemini.length;
   await ev.waitFor((e) => e.name === 'final_ready' && ev.events.filter((x) => x.name === 'final_ready').length >= 4, 120000);
   const finals = ev.events.filter((x) => x.name === 'final_ready');
   assert.equal(new Set(finals.map((f) => f.data.variant)).size, 4);
@@ -186,7 +188,10 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   assert.ok(calls.length >= 4, 'each design is one FLUX call');
   assert.ok(calls.every((c) => c.resolution === 'match_input' && c.nRefs === 1));
   assert.ok(calls.every((c) => c.prompt.includes('the 1st to 3rd floors') && c.prompt.includes('Leave the ground floor exactly as') && c.prompt.includes('keep the ground floor simple') && c.prompt.includes('parked vehicles')));
-  assert.ok(seen.gemini.some((g) => g.schema === 'new_text'), 'the lettering check ran');
+  // FINAL_STRUCTURE_CHECK picks what the designs are asked: lettering only, or the whole edit check
+  const { envOn } = await import('../src/config.js');
+  const asked = envOn('FINAL_STRUCTURE_CHECK') ? 'new_text,added_floors_or_balconies,added_or_moved_openings,changed_outside_area,looks_photographic' : 'new_text';
+  assert.ok(seen.gemini.slice(asksBefore).some((g) => g.schema === asked), 'the check of the designs ran');
   const est = (await ev.waitFor((e) => e.name === 'estimate_ready'))[0].data;
   assert.ok(est.low_inr > 0 && est.high_inr > est.low_inr && est.lines.length);
   // the shown copy is <= 1600 px; HD is the full ~4 MP canvas, with no second render
