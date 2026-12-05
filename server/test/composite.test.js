@@ -97,6 +97,10 @@ test('colour match: the render\'s own sky left inside the outline takes the phot
   const wide = Uint8Array.from(gen);
   for (let y = BLOCK.top * K; y < BLOCK.top * K + 10; y++) for (let x2 = 34 * K; x2 < 38 * K; x2++) wide.set(PALE_SKY, (y * W + x2) * 3);
   for (let y = BLOCK.top * K + 14; y < BLOCK.top * K + 18; y++) for (let x2 = 34 * K; x2 < 38 * K; x2++) wide.set(PALE_SKY, (y * W + x2) * 3);
+  // the model's sky is not one shade: it brightens a little further in, in small steps
+  for (let y = BLOCK.top * K; y < BLOCK.top * K + 10; y++) {
+    for (let x2 = 34 * K; x2 < 38 * K; x2++) wide.set(PALE_SKY.map((v) => v + 3 * (y - BLOCK.top * K)), (y * W + x2) * 3);
+  }
   const both = matchSkyEdge(wide, photo, zone, sky, W, H);
   assert.ok(gap(px(both, 36 * K, BLOCK.top * K + 9)) < 0.1 * gap(before), `ten pixels in: ${px(both, 36 * K, BLOCK.top * K + 9)}`);
   assert.deepEqual(px(both, 36 * K, BLOCK.top * K + 16), PALE_SKY, 'sky-coloured but not joined to the sky: left alone');

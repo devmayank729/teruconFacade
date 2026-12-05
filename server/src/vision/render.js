@@ -288,26 +288,38 @@ export function compositeAlpha(zone, sky, h, w, W, H, feather, inward) {
   return a;
 }
 
-// At the sky edge: a larger channel difference between photo and render than this is not "the same sky". A render pixel within
-// SKY_SOFT (per channel, roughly) of the render's own sky is partly corrected near the edge; within SKY_RENDER it is that sky.
-const SKY_SAME = 90, SKY_SOFT = 24, SKY_RENDER = 14;
+// At the sky edge: a channel difference between photo and render above SKY_SAME is not "the same sky", and one of SKY_KEPT or
+// less means the model left that sky as it was (it repaints only a patch, in more than one shade). The render's sky is followed
+// into the outline while neighbouring pixels differ by at most SKY_STEP and stay within SKY_NEAR (per channel, roughly) of the
+// repainted sky around; within SKY_SOFT a pixel in the thin edge band is partly corrected.
+const SKY_SAME = 90, SKY_KEPT = 6, SKY_STEP = 6, SKY_NEAR = 32, SKY_SOFT = 24;
 
-/** Exposure and colour at the sky edge, all at canvas size. Photo minus render is measured on sky just outside the zone, where both
- *  should show the same sky, and added inside the outline to (1) the render's own sky left there, followed from the edge through
- *  pixels that match it closely: the new building is narrower than an old crane or scaffold; and (2) softly, in a thin band along
- *  the edge, to pixels that partly look like it. New cladding is not pulled toward the colours around it. Returns a corrected copy. */
+/** Exposure and colour at the sky edge, all at canvas size, measured on sky just outside the zone, where photo and render should
+ *  show the same sky. Inside the outline: (1) the render's own sky left there (the new building is narrower than an old crane or
+ *  scaffold), followed from the edge, takes the photo's sky colour nearby; (2) in a thin band along the edge, pixels that partly
+ *  look like it move toward it by the photo - render difference. New cladding is not pulled toward the colours around it.
+ *  Returns a corrected copy. */
 export function matchSkyEdge(gen, photo, zone, sky, W, H) {
   const diag = Math.hypot(W, H), reach = Math.max(4, Math.round(0.008 * diag)), depth = Math.max(reach, Math.round(0.04 * diag));
   const toZone = cv.distanceToZero(np.not(zone), H, W), toSky = cv.distanceToZero(np.not(sky), H, W);
   const k = Math.max(1, Math.round(reach / 4)), gw = Math.ceil(W / k), gh = Math.ceil(H / k); // measured on a k times smaller grid
-  const sums = Array.from({ length: 7 }, () => new Float32Array(gw * gh)); // count, 3 x (photo - render), 3 x render
+  const repainted = (i) => {
+    const apart = Math.max(...[0, 1, 2].map((c) => Math.abs(photo[3 * i + c] - gen[3 * i + c])));
+    return apart > SKY_KEPT && apart <= SKY_SAME;
+  };
+  // [0] count and [1..3] the photo's sky over all the sky near the zone; over the repainted part of it, [4] count,
+  // [5..7] photo - render and [8..10] the render
+  const sums = Array.from({ length: 11 }, () => new Float32Array(gw * gh));
   for (let y = 0, i = 0; y < H; y++) {
     for (let x = 0; x < W; x++, i++) {
       if (!sky[i] || toZone[i] > reach) continue;
-      if ([0, 1, 2].some((c) => Math.abs(photo[3 * i + c] - gen[3 * i + c]) > SKY_SAME)) continue;
-      const g = Math.floor(y / k) * gw + Math.floor(x / k);
+      const g = Math.floor(y / k) * gw + Math.floor(x / k), paint = repainted(i);
       sums[0][g] += 1;
-      for (let c = 0; c < 3; c++) { sums[1 + c][g] += photo[3 * i + c] - gen[3 * i + c]; sums[4 + c][g] += gen[3 * i + c]; }
+      if (paint) sums[4][g] += 1;
+      for (let c = 0; c < 3; c++) {
+        sums[1 + c][g] += photo[3 * i + c];
+        if (paint) { sums[5 + c][g] += photo[3 * i + c] - gen[3 * i + c]; sums[8 + c][g] += gen[3 * i + c]; }
+      }
     }
   }
   const smooth = sums.map((s) => cv.gaussF32(s, gh, gw, Math.max(1, (2 * reach) / k)));
@@ -315,39 +327,44 @@ export function matchSkyEdge(gen, photo, zone, sky, W, H) {
     const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
     return (plane[y0 * gw + x0] * (1 - tx) + plane[y0 * gw + x1] * tx) * (1 - ty) + (plane[y1 * gw + x0] * (1 - tx) + plane[y1 * gw + x1] * tx) * ty;
   };
-  // the local sky near pixel i: { n, fx, fy, far } with far = mean squared channel distance of the render from its sky there
+  // the sky near pixel i: { fx, fy, n (all sky), m (repainted), far = mean squared channel distance from the repainted sky }
   const local = (i) => {
     const x = i % W, y = (i - x) / W;
     const fx = clamp((x + 0.5) / k - 0.5, 0, gw - 1), fy = clamp((y + 0.5) / k - 0.5, 0, gh - 1);
-    const n = at(smooth[0], fx, fy);
-    if (n < 1e-3) return null; // no sky measured nearby
+    const n = at(smooth[0], fx, fy), m = at(smooth[4], fx, fy);
+    if (n < 1e-3 || m < 1e-3) return null; // no repainted sky measured nearby
     let far = 0;
-    for (let c = 0; c < 3; c++) far += (gen[3 * i + c] - at(smooth[4 + c], fx, fy) / n) ** 2;
-    return { n, fx, fy, far: far / 3 };
+    for (let c = 0; c < 3; c++) far += (gen[3 * i + c] - at(smooth[8 + c], fx, fy) / m) ** 2;
+    return { fx, fy, n, m, far: far / 3 };
   };
-  // follow the render's sky from the sky edge into the outline
+  // follow the render's sky from the sky edge into the outline, one small step at a time
   const same = new Uint8Array(W * H), queue = [];
-  const step = (j) => {
+  const step = (j, from) => {
     if (sky[j] || same[j] || toSky[j] > depth) return;
+    if ([0, 1, 2].some((c) => Math.abs(gen[3 * j + c] - gen[3 * from + c]) > SKY_STEP)) return;
     const l = local(j);
-    if (l && l.far <= SKY_RENDER ** 2) { same[j] = 1; queue.push(j); }
+    if (l && l.far <= SKY_NEAR ** 2) { same[j] = 1; queue.push(j); }
   };
   const around = (i) => {
     const x = i % W;
-    if (x > 0) step(i - 1);
-    if (x < W - 1) step(i + 1);
-    if (i >= W) step(i - W);
-    if (i < W * (H - 1)) step(i + W);
+    if (x > 0) step(i - 1, i);
+    if (x < W - 1) step(i + 1, i);
+    if (i >= W) step(i - W, i);
+    if (i < W * (H - 1)) step(i + W, i);
   };
-  for (let i = 0; i < W * H; i++) if (sky[i]) around(i);
+  for (let i = 0; i < W * H; i++) if (sky[i] && repainted(i)) around(i);
   while (queue.length) around(queue.pop());
   const out = Uint8Array.from(gen);
   for (let i = 0; i < W * H; i++) {
     if (sky[i] || !(same[i] || toSky[i] <= reach)) continue;
     const l = local(i);
     if (!l) continue;
-    const t = same[i] ? 1 : Math.min(1, 2 * (1 - toSky[i] / reach)) * Math.exp(-l.far / (2 * SKY_SOFT ** 2));
-    for (let c = 0; c < 3; c++) out[3 * i + c] = clamp(Math.round(gen[3 * i + c] + (t * at(smooth[1 + c], l.fx, l.fy)) / l.n), 0, 255);
+    if (same[i]) {
+      for (let c = 0; c < 3; c++) out[3 * i + c] = clamp(Math.round(at(smooth[1 + c], l.fx, l.fy) / l.n), 0, 255);
+      continue;
+    }
+    const t = Math.min(1, 2 * (1 - toSky[i] / reach)) * Math.exp(-l.far / (2 * SKY_SOFT ** 2)); // full, then fading inward
+    for (let c = 0; c < 3; c++) out[3 * i + c] = clamp(Math.round(gen[3 * i + c] + (t * at(smooth[5 + c], l.fx, l.fy)) / l.m), 0, 255);
   }
   return out;
 }
