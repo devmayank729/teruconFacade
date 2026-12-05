@@ -9,7 +9,7 @@ import {
 import { applyFloorRead, drawFloorLines, readFloors as readFloorsFromPhoto } from './floors.js';
 import { compose, editRegion } from './compose.js';
 import {
-  blend, buildCtx, canvasSize, eccAlign, fitCanvas, regionFor, renderZone, smallCopy, softAlpha,
+  buildCtx, canvasSize, compositeRender, eccAlign, fitCanvas, regionFor, renderZone, smallCopy,
 } from './render.js';
 import { heuristicReference } from './reference.js';
 import { syntheticContext } from './synthetic.js';
@@ -100,11 +100,7 @@ export const tasks = {
     try { gen = await loadRgb(buf(p.gen), 8192); } catch { return { badImage: true }; }
     const got = `${gen.w}x${gen.h}`;
     gen = await fitCanvas(gen, W, H);
-    const diag = Math.hypot(W, H);
-    const alpha = softAlpha(rz.zone, ctx.h, ctx.w, W, H, Math.max(1.5, 0.0012 * diag), !!p.alphaInward);
-    const keep = cv.resizeTo(rz.align, ctx.h, ctx.w, 1, W, H, true);
-    const { img: aligned, ncc } = eccAlign(gen.data, photo.data, keep, W, H);
-    const out = blend(aligned, photo.data, alpha);
+    const { out, alpha, ncc } = compositeRender(ctx, rz, photo, gen.data, !!p.alphaInward);
     const disp = smallCopy({ data: out, w: W, h: H }, DISPLAY_SIDE);
     let small = null;
     if (p.wantSmall) {

@@ -5,7 +5,7 @@ import * as np from './np.js';
 import { loadNpz } from '../npz.js';
 import { loadRgb, lanczosResize } from './image.js';
 import {
-  WORK_SIDE, WALL, buildingLevels, buildingWidth, buildZones, componentList, floorBands, floorMasks, levelHeights,
+  WORK_SIDE, SKY, WALL, buildingLevels, buildingWidth, buildZones, componentList, floorBands, floorMasks, levelHeights,
   mainBuildingMask,
 } from './perception.js';
 import { editRegion, floorIndices, maskBbox1000 } from './compose.js';
@@ -244,6 +244,125 @@ export function blend(gen, photo, alpha) {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------- composite (v3 Phase 5: no halo against the sky)
+// An image model repaints a loose, blocky patch around the building it edits, and its sky there is paler (or deeper) than the
+// photo's. So a render may supply building pixels only, and the sky outside the building is always the photo's.
+
+/** The sky outside the building: sky-labelled areas that reach beyond the building mask. Sky seen only through the building (the
+ *  open bays of an unfinished frame) is part of the building, which a design may close. */
+export function outerSky(labels, building, h, w) {
+  const sky = np.eqLabel(labels, SKY);
+  const { labels: part } = cv.components(sky, h, w, 4);
+  const reaches = new Set();
+  for (let i = 0; i < sky.length; i++) if (sky[i] && !building[i]) reaches.add(part[i]);
+  const out = new Uint8Array(sky.length);
+  for (let i = 0; i < sky.length; i++) out[i] = sky[i] && reaches.has(part[i]) ? 1 : 0;
+  return out;
+}
+
+/** What a render may supply: the main building's own pixels inside the render zone, plus the vehicles and people the brief asked
+ *  to remove; never the outer sky. Nothing is dilated past the building's outline. A removal patch that touches the sky (a mobile
+ *  crane with its boom against it) is left alone: it could only go with the render's sky, and half removed it looks broken.
+ *  Work grid: { zone, sky }. */
+export function compositeZone(ctx, rz) {
+  const { A, h, w } = ctx;
+  const sky = outerSky(A.labels, A.building, h, w);
+  const gone = np.and(morph(rz.region.cleanup, h, w, 'dilate', Math.max(1, Math.trunc(0.004 * Math.hypot(h, w)))), np.not(sky));
+  const bySky = morph(sky, h, w, 'dilate', 1), { labels: patch } = cv.components(gone, h, w, 8), against = new Set();
+  for (let i = 0; i < gone.length; i++) if (gone[i] && bySky[i]) against.add(patch[i]);
+  const zone = new Uint8Array(h * w);
+  for (let i = 0; i < zone.length; i++) zone[i] = rz.zone[i] && !sky[i] && (A.building[i] || (gone[i] && !against.has(patch[i]))) ? 1 : 0;
+  return { zone, sky };
+}
+
+/** The blend weight of a composite at canvas size: the usual soft edge (see softAlpha), and against the sky a tight one, about a
+ *  pixel of anti-aliasing, so that the wide edge does not leave a rim of the old building along the outline. Exactly 0 wherever
+ *  the nearest work pixel is outer sky and, with `inward`, wherever it is outside the zone. */
+export function compositeAlpha(zone, sky, h, w, W, H, feather, inward) {
+  const a = inward ? softAlpha(np.or(zone, sky), h, w, W, H, feather, true) : softAlpha(zone, h, w, W, H, feather);
+  const at = (mask) => cv.resizeTo(mask, h, w, 1, W, H, true);
+  const clear = softAlpha(np.not(sky), h, w, W, H, 0.6), skyAt = at(sky), zoneAt = inward ? at(zone) : null;
+  for (let i = 0; i < a.length; i++) a[i] = skyAt[i] || (zoneAt && !zoneAt[i]) ? 0 : Math.min(a[i], clear[i]);
+  return a;
+}
+
+// At the sky edge: a larger channel difference between photo and render than this is not "the same sky". A render pixel within
+// SKY_SOFT (per channel, roughly) of the render's own sky is partly corrected near the edge; within SKY_RENDER it is that sky.
+const SKY_SAME = 90, SKY_SOFT = 24, SKY_RENDER = 14;
+
+/** Exposure and colour at the sky edge, all at canvas size. Photo minus render is measured on sky just outside the zone, where both
+ *  should show the same sky, and added inside the outline to (1) the render's own sky left there, followed from the edge through
+ *  pixels that match it closely: the new building is narrower than an old crane or scaffold; and (2) softly, in a thin band along
+ *  the edge, to pixels that partly look like it. New cladding is not pulled toward the colours around it. Returns a corrected copy. */
+export function matchSkyEdge(gen, photo, zone, sky, W, H) {
+  const diag = Math.hypot(W, H), reach = Math.max(4, Math.round(0.008 * diag)), depth = Math.max(reach, Math.round(0.04 * diag));
+  const toZone = cv.distanceToZero(np.not(zone), H, W), toSky = cv.distanceToZero(np.not(sky), H, W);
+  const k = Math.max(1, Math.round(reach / 4)), gw = Math.ceil(W / k), gh = Math.ceil(H / k); // measured on a k times smaller grid
+  const sums = Array.from({ length: 7 }, () => new Float32Array(gw * gh)); // count, 3 x (photo - render), 3 x render
+  for (let y = 0, i = 0; y < H; y++) {
+    for (let x = 0; x < W; x++, i++) {
+      if (!sky[i] || toZone[i] > reach) continue;
+      if ([0, 1, 2].some((c) => Math.abs(photo[3 * i + c] - gen[3 * i + c]) > SKY_SAME)) continue;
+      const g = Math.floor(y / k) * gw + Math.floor(x / k);
+      sums[0][g] += 1;
+      for (let c = 0; c < 3; c++) { sums[1 + c][g] += photo[3 * i + c] - gen[3 * i + c]; sums[4 + c][g] += gen[3 * i + c]; }
+    }
+  }
+  const smooth = sums.map((s) => cv.gaussF32(s, gh, gw, Math.max(1, (2 * reach) / k)));
+  const at = (plane, fx, fy) => { // bilinear sample of a small-grid plane
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
+    return (plane[y0 * gw + x0] * (1 - tx) + plane[y0 * gw + x1] * tx) * (1 - ty) + (plane[y1 * gw + x0] * (1 - tx) + plane[y1 * gw + x1] * tx) * ty;
+  };
+  // the local sky near pixel i: { n, fx, fy, far } with far = mean squared channel distance of the render from its sky there
+  const local = (i) => {
+    const x = i % W, y = (i - x) / W;
+    const fx = clamp((x + 0.5) / k - 0.5, 0, gw - 1), fy = clamp((y + 0.5) / k - 0.5, 0, gh - 1);
+    const n = at(smooth[0], fx, fy);
+    if (n < 1e-3) return null; // no sky measured nearby
+    let far = 0;
+    for (let c = 0; c < 3; c++) far += (gen[3 * i + c] - at(smooth[4 + c], fx, fy) / n) ** 2;
+    return { n, fx, fy, far: far / 3 };
+  };
+  // follow the render's sky from the sky edge into the outline
+  const same = new Uint8Array(W * H), queue = [];
+  const step = (j) => {
+    if (sky[j] || same[j] || toSky[j] > depth) return;
+    const l = local(j);
+    if (l && l.far <= SKY_RENDER ** 2) { same[j] = 1; queue.push(j); }
+  };
+  const around = (i) => {
+    const x = i % W;
+    if (x > 0) step(i - 1);
+    if (x < W - 1) step(i + 1);
+    if (i >= W) step(i - W);
+    if (i < W * (H - 1)) step(i + W);
+  };
+  for (let i = 0; i < W * H; i++) if (sky[i]) around(i);
+  while (queue.length) around(queue.pop());
+  const out = Uint8Array.from(gen);
+  for (let i = 0; i < W * H; i++) {
+    if (sky[i] || !(same[i] || toSky[i] <= reach)) continue;
+    const l = local(i);
+    if (!l) continue;
+    const t = same[i] ? 1 : Math.min(1, 2 * (1 - toSky[i] / reach)) * Math.exp(-l.far / (2 * SKY_SOFT ** 2));
+    for (let c = 0; c < 3; c++) out[3 * i + c] = clamp(Math.round(gen[3 * i + c] + (t * at(smooth[1 + c], l.fx, l.fy)) / l.n), 0, 255);
+  }
+  return out;
+}
+
+/** One render onto the photo, both at canvas size: aligned, matched at the sky edge, blended inside compositeZone.
+ *  `rz` = renderZone(). Returns { out, alpha, ncc }. */
+export function compositeRender(ctx, rz, photo, gen, inward) {
+  const { w: W, h: H } = photo;
+  const keep = cv.resizeTo(rz.align, ctx.h, ctx.w, 1, W, H, true);
+  const { img: aligned, ncc } = eccAlign(gen, photo.data, keep, W, H);
+  const { zone, sky } = compositeZone(ctx, rz);
+  const alpha = compositeAlpha(zone, sky, ctx.h, ctx.w, W, H, Math.max(1.5, 0.0012 * Math.hypot(W, H)), inward);
+  const up = (mask) => cv.resizeTo(mask, ctx.h, ctx.w, 1, W, H, true);
+  const matched = matchSkyEdge(aligned, photo.data, up(zone), up(sky), W, H);
+  return { out: blend(matched, photo.data, alpha), alpha, ncc };
 }
 
 // ---------------------------------------------------------------- alignment
