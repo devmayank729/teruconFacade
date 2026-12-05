@@ -11,8 +11,9 @@
 //          --out DIR (bench-out)
 //
 // The photos are only read. Each is read once on this machine (no Gemini), then the director is asked about the four designs
-// exactly as in production (same prompt, schema and small photo), but with a generous time limit, so that the real time of
-// every answer is seen. "Over the limit" is then counted against the current ART_DIRECTOR_TIMEOUT_S.
+// exactly as in production (same prompt, schema, thinking level and small photo), but with a generous time limit, so that the
+// real time of every answer is seen. As in production, a question given up on is dropped, not sent again. "Over the limit" is
+// then counted against the current ART_DIRECTOR_TIMEOUT_S.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,7 +114,7 @@ for (let i = 0; i < plan.length && requests.length < args.maxRequests && usd() <
   const from = requests.length;
   const t = performance.now();
   let answer = null, error = null;
-  try { answer = await gemini.pickDesigns(small, prompt, ids, { timeout: args.timeout }); } catch (e) { error = e.message; }
+  try { answer = await gemini.pickDesigns(small, prompt, ids, { timeout: args.timeout, signal: AbortSignal.timeout(args.timeout * 1000) }); } catch (e) { error = e.message; }
   const seconds = Math.round((performance.now() - t) / 10) / 100;
   const checked = validatePicks(answer, pool, ids, cat);
   const call = {

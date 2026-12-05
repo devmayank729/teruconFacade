@@ -141,6 +141,7 @@ test('ART_DIRECTOR: the designs take its choices and words; asked once, and savi
     assert.match(asked.prompt, /You are a senior façade designer at Terucon/);
     assert.match(asked.prompt, /Allowed systems: acp, glass/);
     assert.match(asked.prompt, /Floors: \d/);
+    assert.deepEqual(asked.thinking, { thinkingLevel: 'LOW' });
     assert.deepEqual(asked.schema.properties.picks.properties.modern.properties.id.type, 'STRING');
     assert.ok(asked.schema.properties.picks.properties.modern.properties.id.enum.length >= 2);
 
@@ -200,6 +201,23 @@ for (const [when, set] of [
     } finally { fake.set({ artDirectorDelayS: 0 }); }
   });
 }
+
+test('thinking "low" goes to the models that have the setting; gemini-2.5 would refuse the request', async () => {
+  const { _resetGeminiCaches } = await import('../src/providers/gemini.js');
+  fake.set({ artDirector: second, artDirectorDelayS: 0 });
+  const models = process.env.GEMINI_TEXT_MODEL;
+  try {
+    for (const [model, thinking] of [['gemini-3.8-flash', { thinkingLevel: 'LOW' }], ['gemini-2.5-flash', undefined]]) {
+      process.env.GEMINI_TEXT_MODEL = model;
+      _resetGeminiCaches();
+      assert.ok(await rt.gemini.pickDesigns(photo, 'pick', ids, { timeout: 5 }));
+      assert.deepEqual(fake.directorCalls.at(-1).thinking, thinking, model);
+    }
+  } finally {
+    if (models === undefined) delete process.env.GEMINI_TEXT_MODEL; else process.env.GEMINI_TEXT_MODEL = models;
+    _resetGeminiCaches(); // or the last model would be remembered as the one that works
+  }
+});
 
 test('an API that rejects the schema ("not supported") is one logged fallback, not a stuck design', async () => {
   process.env.ART_DIRECTOR = '1';

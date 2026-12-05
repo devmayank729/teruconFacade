@@ -89,7 +89,7 @@ export async function startFakeProviders(opts = {}) {
   const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
   const editPrompts = []; // the text of every edit check, for tests
   const bflPrompts = []; // the prompt of every accepted BFL render
-  const directorCalls = []; // { prompt, schema } of every art-director call
+  const directorCalls = []; // { prompt, schema, thinking } of every art-director call
   const draw = ([mean, spread]) => Math.max(0.05, mean + (rand() * 2 - 1) * spread) * timeScale;
 
   const stats = {
@@ -192,7 +192,7 @@ export async function startFakeProviders(opts = {}) {
     if ('picks' in props) { // Phase 4: the art director
       stats.gemini.artDirector++;
       res.on('close', () => { if (!res.writableEnded) stats.gemini.artDirectorDropped++; }); // the caller hung up before the answer
-      directorCalls.push({ prompt: (b.contents?.[0]?.parts || []).map((x) => x.text || '').join(''), schema: cfg.responseSchema });
+      directorCalls.push({ prompt: (b.contents?.[0]?.parts || []).map((x) => x.text || '').join(''), schema: cfg.responseSchema, thinking: cfg.thinkingConfig });
       const answer = state.artDirector || opts.artDirector;
       await sleep((state.artDirectorDelayS ?? draw(lat.gemini.other)) * 1000);
       const out = answer ? answer(b) : {};

@@ -141,12 +141,13 @@ export class Gemini {
 
   /** `opts.busyMode === 'throw'` (the render broker's mode): a 429 / RESOURCE_EXHAUSTED throws LaneBusy at once, so the broker
    *  puts the call back in line, instead of this client sleeping and retrying on its own. Other errors keep the short retries.
-   *  `opts.signal` aborted = the caller gave up: the request under way is dropped, nothing is sent again, the answer is null. */
+   *  `opts.signal` aborted = the caller gave up: the request under way is dropped, nothing is sent again, the answer is null.
+   *  `opts.thinkingLevel` is sent to Gemini 3 and later only: an older model refuses the whole request. */
   async _post(varName, parts, cfg, timeout = 90, opts = {}) {
-    const body = { contents: [{ role: 'user', parts }], generationConfig: cfg };
     const tried = [];
     for (const model of this._models(varName)) {
-      const res = await this._postOne(model, body, timeout, opts);
+      const generationConfig = opts.thinkingLevel && /^gemini-[3-9]/.test(model) ? { ...cfg, thinkingConfig: { thinkingLevel: opts.thinkingLevel } } : cfg;
+      const res = await this._postOne(model, { contents: [{ role: 'user', parts }], generationConfig }, timeout, opts);
       if (res === 'missing') { tried.push(model); continue; }
       if (res !== null) resolved.set(`${this.vertex}:${varName}`, model);
       return res;
@@ -357,13 +358,14 @@ export class Gemini {
   }
 
   /** The art director (v3 plan, Phase 4): for each variant in `ids`, one of its candidate ids with a title and a reason.
-   *  The ids are an enum in the schema (the form the photo-facts call already uses); the caller still checks them. */
+   *  The ids are an enum in the schema (the form the photo-facts call already uses); the caller still checks them. Asked with
+   *  thinking "low", the lowest gemini-3.8-flash has: the designs wait for this answer. */
   async pickDesigns(photo, prompt, ids, { timeout = 4, ...opts } = {}) {
     const slot = (list) => ({
       type: 'OBJECT', properties: { id: { type: 'STRING', enum: list }, title: { type: 'STRING' }, why: { type: 'STRING' } }, required: ['id', 'title', 'why'],
     });
     const picks = { type: 'OBJECT', properties: Object.fromEntries(Object.entries(ids).map(([v, list]) => [v, slot(list)])), required: Object.keys(ids) };
-    return this.askJson(prompt, [photo], { type: 'OBJECT', properties: { picks }, required: ['picks'] }, timeout, opts);
+    return this.askJson(prompt, [photo], { type: 'OBJECT', properties: { picks }, required: ['picks'] }, timeout, { thinkingLevel: 'LOW', ...opts });
   }
 
   /** Did an edit invent text or structure? One call: image 1 is the photo, image 2 the edit; `allowed` says what was asked
