@@ -18,6 +18,8 @@
 | `7e1e87b` | c. The art director's picks are sticky. |
 | `f42e76e` | Smoke test script and its numbers. |
 
+`v3/perf-design` got one more commit (`4358546`, idea check limit of 30 s) a few minutes after my merge. **It is not in this branch.** It belongs to the Phase 5 run, so I left it.
+
 Each fix has tests. All four Phase 4 settings still default to off. **The page changes are not behind a setting**: the page now sends no windows answer until one is given, which the server treats as "keep" when the settings are off. I did not open the page in a browser; I only checked that its script parses.
 
 ## Test results
