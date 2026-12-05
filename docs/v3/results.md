@@ -37,7 +37,7 @@ Files: `load-2026-12-04-p1-{std,slow}-{1,10,20}.json` (`p1-std-1` is the rerun).
 
 ## Phase 5: realism and no invented geometry. **Gate failed 2026-12-06; the user switched designs to v3 anyway**
 
-All four settings are off by default (`PROMPT_VERSION=v2`, `ALPHA_INWARD=0`, `REEL_CHECK=0`, `FINAL_STRUCTURE_CHECK=0`), so nothing changes in production until the gate passes. Choices and deviations: `decisions.md` D5.
+Defaults since the user's decision (`decisions.md` D5.6), on `v3/perf-design` only: `PROMPT_VERSION_FINAL=v3`, `PROMPT_VERSION_REEL=v2`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=1`, `REEL_CHECK=0`. **Not merged into `main`:** the check change below did not do what was asked, so the merge waits for the user. Choices and deviations: `decisions.md` D5. With these defaults, `npm test`: 208 passed, 0 failed, 1 skipped, of 209 (2026-12-06). The figures in the first three points below are from before these changes.
 
 - `npm test`: 201 passed, 0 failed, 1 skipped (needs a real MongoDB), 202 in all (2026-12-05).
 - Smoke run with all four on (3 sessions, fake providers, 0.2 × time, nothing written): 3 of 3 sessions complete; 36 checks (8 ideas and 4 designs each); none turned down, none unchecked. The fakes say nothing about how often the real check rejects, or how long it takes.
@@ -82,6 +82,41 @@ Time per ask, direct (no broker): old wording over 15 s in 15 of 24 (median 16 s
 - v3 won the ideas `p03-idea2`, `p05-idea2`, `p06-idea2`, `p08-idea2`; v2 won `p01-idea1`, `p01-idea2`, `p02-idea2`, `p03-idea1`, `p05-idea1`, `p07-idea1`, `p07-idea2`, `p08-idea1`.
 - **Result: the gate fails for both kinds.** The user's decision (`decisions.md` D5.6): designs switch to v3 anyway; ideas stay on v2.
 - The user also saw a pale halo around the tower on photo 7 (both designs and a v3 idea), to be fixed before merging.
+
+### The halo (2026-12-06)
+
+**Cause.** The image model repaints a loose, blocky patch around the building and its sky there differs from the photo's (it does this on ideas too, which are never composited). With scope "all" the composite took the whole frame except other buildings, sky included.
+
+**Fix** (`d0dda11`, `ba0aa18`; choices in D5.7): the render supplies building pixels only, never the sky outside the building, with a 1 px edge there; the render's sky left inside the outline takes the photo's sky colour.
+
+**Measured** on 6 new v3 design renders of photos 7, 4 and 3 with the raw output saved (estimate $0.60 of $2), before any JPEG step. Sky within 40 px of the building identical to the photo: **1.3–10.2% before, 100% after** on all six. Mean colour difference there (ΔE2000): 4.2–10.6 before, 0 after. The composite takes about 0.81 s a design instead of 0.57 s (median, 4 MP).
+
+Before/after page (not in git): `bench-out/halo-2026-12-05T21-42-52/index.html`.
+
+**The v3 idea halo is not fixed:** ideas are not composited. Ideas stay on v2.
+
+### The check with the user's new rule (2026-12-06)
+
+`a392b17`: closing an open terrace, loggia or open floor of the design counts as invented; filling missing walls between columns stays allowed. All 64 voted pictures, asked twice (`node scripts/check-votes.mjs <run folder> --yes --passes 2`; estimate $0.89 of $1). "Invented" = the check answers added floors, balconies or openings.
+
+| | Pass 1 | Pass 2 |
+|---|---|---|
+| Of the 5 pictures the user ticked, called invented | **0** | **1** |
+| Of the 59 not ticked, called invented | **6** | **4** |
+| Same verdict as the user | 53 of 64 | 56 of 64 |
+
+**The check does not match the user's judgement.** One that never flags anything would agree on 59 of 64. The two passes disagree on 9 of 64, and with 5 ticks the catch count is within noise.
+
+| Ticked picture | What the check answered |
+|---|---|
+| `p01-contemporary` v3 | nothing in pass 1; moved openings in pass 2 |
+| `p02-modern` v2 | only "outside the building changed" (a warning), both passes |
+| `p03-idea1` v3, `p03-idea2` v2 | only "outside the building changed", both passes |
+| `p07-contemporary` v3 | nothing, both passes |
+
+- "Outside the building changed" was true on 3 of the 5 ticked pictures, and on 20 and 16 of the 59 others.
+- On the 16 v3 designs the run had also checked (2 ticked): the earlier wording caught 0 and flagged 0 others; the new one caught 0 and flagged 2.
+- The v3 design prompt asks to "show the renovated part completed and cared for" and does not say to keep open terraces or floors open. With the check on, this may cause rejections and layout drafts on buildings that have them.
 
 ### To run the gate
 

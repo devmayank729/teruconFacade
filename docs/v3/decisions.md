@@ -197,3 +197,13 @@ The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs tick
 5. **Check:** closing open terraces or open floors that are part of the building's design counts as invented; filling missing walls between columns is still allowed. This narrows D5.4 item 3.
 6. When the halo fix works and `npm test` is green: set the defaults and merge `v3/perf-design` into `main`. No push; the user looks at the before/after page first.
 
+### D5.7 Choices made while carrying out D5.6, 2026-12-06 (not asked; the user can overrule)
+
+1. **Composite:** building pixels only: the main building's outline, not grown, and never the sky outside it. Sky seen only through an open frame counts as building, so open bays can be closed. Ground, trees, street and neighbours now come from the photo; before, the whole frame except other buildings came from the render.
+2. **Anything above the old outline is trimmed.** That includes a new parapet, which D5.5 item 2 allows (the check accepts it, the composite removes it). Rebar on an unfinished roof stays in the picture.
+3. **Wires:** the "remove wires" area is a strip of sky above the roof. The composite never takes the render's sky, so wires against the sky are no longer removed.
+4. **Vehicles and people** are removed only if their patch does not touch the sky; the mobile crane on photo 3 is now kept.
+5. **Floor and zone renders** now stop at the building's outline (the old dilation into open air is gone). Covered by the fake-provider tests only; no real render was made with a scoped brief.
+6. **Check:** one wording change, same answer format. Measured (`results.md`), and not reworded again.
+7. **The merge into `main` is held:** the check change did not do what was asked, and the user's rule for this round is to stop on a failure. The user chooses: merge as it is, merge with the earlier check wording, or merge with `FINAL_STRUCTURE_CHECK=0`.
+
