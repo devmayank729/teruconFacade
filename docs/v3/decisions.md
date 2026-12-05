@@ -292,5 +292,5 @@ Found, **not changed**:
 
 - **With Phase 4 off (the default), answering "keep them as they are" does not stop new glazing.** All four designs got it and their render prompts listed it, next to "keep every window and door opening where it is". So the review note "stay exactly as they are" (`index.html:1755`) and "existing windows and doors untouched" are not fully true. `STRICT_SYSTEMS=1` blocks the new glazing.
 - General statements that windows are kept or locked, shown whatever the answer: `index.html` lines 66, 125, 764, 1495, 1810.
-- A factory or warehouse that picks glass but no amount gets a balanced amount, not its building type's usual minimal one.
+- **The new wording is wrong for one customer:** a factory or warehouse that picks glass but no amount. It says "the usual glazing for your building type" (minimal), but the server gives it a balanced amount.
 
