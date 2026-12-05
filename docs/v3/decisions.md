@@ -189,7 +189,7 @@ The user approved the plan on 2026-12-04: branch `v3/phase4`; Premium loses its 
 3. **Glass only:** the walls are not reclad in the prompts and no design move is described. **The price estimate and the layout draft still count and draw the walls.** Not changed. *Fixed on 2026-12-05: see D4.3.*
 4. **Scoped prompts:** a design idea whose main part is out of scope (a stone base when the ground floor is excluded) is not described.
 5. **Art director:** the stored designs are left out of the candidate pool (their tie preference made the same brief look new and re-render). While it is being asked, the brief save answers with nothing to re-render; the designs are queued by a job a few seconds later. "More ideas" waits for it in the request.
-6. **Gemini enum:** the schema uses `{type: STRING, enum: [...]}`, as the photo-facts call already does. Never sent to the real API by the director; an unsupported schema would show as fallbacks, which the review reports.
+6. **Gemini enum:** the schema uses `{type: STRING, enum: [...]}`, as the photo-facts call already does. Sent to the real API on 2026-12-05 and accepted (D4.5).
 7. **Failures around the director** (photo gone, resize worker or store failing) give the solver's picks, kept like any answer; designs and ideas still arrive. "Use this design" while the director is asked answers with that design as being reworked.
 
 ### D4.2 Glazing (2026-12-05)
@@ -226,4 +226,24 @@ My definitions (check these):
 6. The session stores `pick_state` (what the designs were planned under): a fingerprint, the rejected products and the adoptions.
 
 A "not this" on a product used by all four designs re-picks all four.
+
+### D4.5 Director smoke test, real Gemini (2026-12-05). No default changed
+
+`server/scripts/director-smoke.mjs`: 8 bench photos, 10 questions (2 photos again with a showroom brief), 30 s per request, no image rendered. Raw answers in `bench-out/` (not committed). Run from a laptop against the Vertex `global` endpoint, not from where the server runs.
+
+External facts, read 2026-12-05:
+- Price of `gemini-3.8-flash`: $0.75 per 1M input and $3.75 per 1M output (thinking included) until 2026-12-31, $1.50 / $7.50 from 2027: <https://aistudio.google.com/docs/pricing>.
+- Thinking on `gemini-3.8-flash`: default "medium"; "low" is the lowest level; it cannot be turned off: <https://aistudio.google.com/docs/thinking>. That page names the field of another API (`thinking_level`); the field for the call we make was not checked.
+
+Measured:
+- Every successful answer came from `gemini-3.8-flash`. The enum schema was accepted; all 9 answers passed our checks (ids, repeats, rules).
+- Time of the 9 requests that answered: 7.7 to 14.9 s, median 13.2 s.
+- 5 of 14 requests had no response after 30 s.
+- Time per question, retries included: p50 14.0 s, p90 45.5 s, max 96.0 s (that one never answered).
+- Fallbacks: at 4 s, 10 of 10. At 10 s, 9. At 15 s or 20 s, 3 (the ones with a hung request).
+- Tokens: 52,248 input, 1,535 answer, 9,920 thinking (87% of output). Answered requests cost $0.08 at the published price; the hung ones report no usage.
+
+**4 s is not enough.** Proposed `ART_DIRECTOR_TIMEOUT_S=20` (above the slowest answer seen, with room for the queue), **not applied**: the designs would start that much later, and it is too slow for `ART_DIRECTOR_REEL` or "More ideas". Better to try first, with your word: thinking level "low" for this call, then measure again from the server's region.
+
+Found while testing, **not changed**: when the director gives up, the provider code keeps going. It treats its own time-out as a retryable error, so with a 4 s limit and a slower answer one question sends 3 requests over 18 s (checked against the fake provider).
 
