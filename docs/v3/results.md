@@ -37,7 +37,7 @@ Files: `load-2026-12-04-p1-{std,slow}-{1,10,20}.json` (`p1-std-1` is the rerun).
 
 ## Phase 5: realism and no invented geometry. **Gate failed 2026-12-06; the user switched designs to v3 anyway**
 
-Defaults since the user's decision (`decisions.md` D5.6), on `v3/perf-design` only: `PROMPT_VERSION_FINAL=v3`, `PROMPT_VERSION_REEL=v2`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=1`, `REEL_CHECK=0`. **Not merged into `main`:** the check change below did not do what was asked, so the merge waits for the user. Choices and deviations: `decisions.md` D5. With these defaults, `npm test`: 208 passed, 0 failed, 1 skipped, of 209 (2026-12-06). The figures in the first three points below are from before these changes.
+Defaults since the user's decisions (`decisions.md` D5.6 and D5.8): `PROMPT_VERSION_FINAL=v3`, `PROMPT_VERSION_REEL=v2`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=0`, `REEL_CHECK=0`. Choices and deviations: `decisions.md` D5. With these defaults, `npm test`: 208 passed, 0 failed, 1 skipped, of 209 (2026-12-06). The figures in the first three points below are from before these changes.
 
 - `npm test`: 201 passed, 0 failed, 1 skipped (needs a real MongoDB), 202 in all (2026-12-05).
 - Smoke run with all four on (3 sessions, fake providers, 0.2 × time, nothing written): 3 of 3 sessions complete; 36 checks (8 ideas and 4 designs each); none turned down, none unchecked. The fakes say nothing about how often the real check rejects, or how long it takes.

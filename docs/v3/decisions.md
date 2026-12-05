@@ -208,3 +208,10 @@ The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs tick
 7. **The merge into `main` is held:** the check change did not do what was asked, and the user's rule for this round is to stop on a failure. The user chooses: merge as it is, merge with the earlier check wording, or merge with `FINAL_STRUCTURE_CHECK=0`.
 8. **The halo fix has no setting.** It changes every design render, the HD copy (made from the new blend mask) and ideas drawn after the photo read. `FINAL_STRUCTURE_CHECK=0` does not turn it off; reverting `d0dda11` and `ba0aa18` would. The plan puts behaviour changes behind settings; the user asked for this one as a fix, and no flag was added.
 
+### D5.8 The user's choice on the held merge, 2026-12-06
+
+1. **`FINAL_STRUCTURE_CHECK=0` by default** (option c): on the 64 voted pictures the check caught at most 1 of the 5 invented marks and wrongly flagged 4-6, so it costs re-renders without protecting anything. Its code is kept for later (the new wording of D5.6 item 5 included).
+2. The user looked at the halo page and approved it.
+3. Then, in order: fast-forward `main` to `v3/perf-design`; merge the Phase 1 review fixes (`29bbada`) into `main`; merge `origin/main` (the watermark hotfix) into `main`. No push; the user pushes.
+4. Follow-up on `v3/perf-design`, not merged: one sentence in the v3 design prompt, "Keep open terraces and balconies open; do not enclose them with glass or walls.", tried on photo 1.
+
