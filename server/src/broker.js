@@ -254,11 +254,12 @@ export class RenderBroker extends EventEmitter {
       if (this.sessionMaxUsd > 0 && job.estUsd > 0 && this.spent(job.sid) + job.estUsd > this.sessionMaxUsd + 1e-9) {
         throw new BrokerReject('session_budget', `this session has used its $${this.sessionMaxUsd.toFixed(2)} render allowance`);
       }
+      // Reserve before the asynchronous start hook: other slots may be starting for this session too.
+      if (job.estUsd > 0) this._charge(job, job.estUsd);
       if (!job.started) {
         job.started = true;
         if (job.onStart && (await job.onStart()) === false) throw new StaleJob();
       }
-      if (job.estUsd > 0) this._charge(job, job.estUsd);
       job.state = 'running';
       this._emit('run', job);
       const t0 = this.now();
@@ -268,6 +269,7 @@ export class RenderBroker extends EventEmitter {
         job.runS = this.now() - t0;
       }
     } catch (e) {
+      if (job.state !== 'running' && job.charged > 0) this._charge(job, -job.charged);
       if (e instanceof LaneBusy) busy = e; else outcome = { err: e };
     }
 
