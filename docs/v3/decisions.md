@@ -206,4 +206,5 @@ The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs tick
 5. **Floor and zone renders** now stop at the building's outline (the old dilation into open air is gone). Covered by the fake-provider tests only; no real render was made with a scoped brief.
 6. **Check:** one wording change, same answer format. Measured (`results.md`), and not reworded again.
 7. **The merge into `main` is held:** the check change did not do what was asked, and the user's rule for this round is to stop on a failure. The user chooses: merge as it is, merge with the earlier check wording, or merge with `FINAL_STRUCTURE_CHECK=0`.
+8. **The halo fix has no setting.** It changes every design render, the HD copy (made from the new blend mask) and ideas drawn after the photo read. `FINAL_STRUCTURE_CHECK=0` does not turn it off; reverting `d0dda11` and `ba0aa18` would. The plan puts behaviour changes behind settings; the user asked for this one as a fix, and no flag was added.
 
