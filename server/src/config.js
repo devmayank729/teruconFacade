@@ -57,7 +57,7 @@ export const DEFAULTS = {
   STRICT_SYSTEMS: '0',             // 1 = only the customer's cladding systems (else the niche's likely ones) in every slot; no new glass if they kept the windows
   ART_DIRECTOR: '0',               // 1 = one Gemini call chooses among the solver's candidates for the four designs
   ART_DIRECTOR_REEL: '0',          // 1 = the same for the ideas (planning then runs as a job before the first idea)
-  ART_DIRECTOR_TIMEOUT_S: '4',     // after this the solver's picks are used (logged as art_director_fallback)
+  ART_DIRECTOR_TIMEOUT_S: '9.3',   // after this the solver's picks are used (logged as art_director_fallback); measured p90 + 2 s (D4.6)
   SCOPED_PROMPTS: '0',             // 1 = prompts list only the wall parts and glazing in scope, plus what must stay as it is
   BFL_MAX_CONCURRENT: '22',        // BFL allows 24 active tasks per account; two spare for the admin playground and scripts
   BFL_MIN_CONCURRENT: '8',         // a 429 never lowers the limit under this

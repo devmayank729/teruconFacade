@@ -89,7 +89,7 @@ const gemini = new Gemini();
 if (!gemini.enabled) { console.log('No Gemini credentials.'); process.exit(1); }
 if (gemini.vertex) await vertexToken(gemini.sa); // production holds a token already: it is not part of a choice's time
 const cat = defaultCatalogue();
-const limit = envNum('ART_DIRECTOR_TIMEOUT_S', 4);
+const limit = envNum('ART_DIRECTOR_TIMEOUT_S', 9.3);
 const run = path.join(args.out, `director-smoke-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
 fs.mkdirSync(run, { recursive: true });
 console.log(`Gemini: ${gemini.vertex ? `Vertex AI, ${gemini.location}` : 'API key'}; production limit ${limit} s; asking with ${args.timeout} s. Results: ${run}`);

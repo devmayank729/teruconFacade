@@ -247,3 +247,30 @@ Measured:
 
 Found while testing, **not changed**: when the director gives up, the provider code keeps going. It treats its own time-out as a retryable error, so with a 4 s limit and a slower answer one question sends 3 requests over 18 s (checked against the fake provider).
 
+
+### D4.6 Director: no re-send, thinking "low", limit 9.3 s; page check (2026-12-06)
+
+- **Re-send bug fixed.** When the director gives up, the Gemini request is aborted and nothing more is sent, also while the client waits to retry a 429 or 5xx. Other Gemini calls retry as before. The new tests failed on the old code first (3 requests where 1 is expected).
+- **Thinking "low"** for the director only, sent as `generationConfig.thinkingConfig.thinkingLevel: "LOW"` to Gemini 3 and later. Gemini 2.5, the last fallback model, refuses the field (<https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thinking>).
+
+Smoke test, real Gemini (Vertex `global`, from a laptop, one question at a time, no image rendered). The model was pinned to `gemini-3.8-flash` for the measurement. Credentials: the main checkout's `server/.env`, read only. Raw answers: `bench-out/director-smoke-2026-12-05T22-06-19` (not committed).
+
+| Measure | Value |
+|---|---|
+| Questions / requests / answered | 10 / 10 / 10 (10 bench photos, all asked as "Business centre") |
+| p50 / p90 / fastest / slowest | 4.0 / 7.3 / 3.1 / 8.1 s |
+| Over the limit at 4 / 6 / 8 / 9.3 s | 6 / 2 / 1 / 0 of 10 |
+| Choices turned down by our checks | 0 |
+| Thinking tokens reported | none (87% of output on 2026-12-05) |
+| Cost | $0.05 at list price; the script's stop counter, priced high, said $0.11 (cap $0.30) |
+| Gemini took the solver's first candidate | modern 10, premium 5, contemporary 2, minimalist 0 of 10 |
+
+- **`ART_DIRECTOR_TIMEOUT_S` is now 9.3** (p90 + 2 s, not rounded), as the default in `config.js`. **0 of 10 over it is an in-sample figure:** the limit comes from the same 10 questions. Expect some fallbacks in use; the check speed test saw one "low" answer take 66.8 s.
+- **`ART_DIRECTOR_REEL` stays off (finals only).** The call would add 4.0 s at the median, 7.3 s at p90 and up to 9.3 s before the first idea.
+- `ART_DIRECTOR` stays off by default.
+- This worktree's `server/.env` still holds the old key, which Google refuses. A paid run from here needs `--settings` pointing at a file with the new one.
+
+**Page check of `85e9ad7`** (Chrome, headless, fake providers, "Guide me" with glass):
+
+- Passed: no windows option is preselected; the note "stay exactly as they are" appears only after "keep" is tapped; the saved brief has no `existing_windows` until then.
+- **Failed, not changed:** before any answer, the review's "Glass" row already reads "windows: keep them as they are" (`index.html:1776`). So D4.2 point 1 is only partly true. From the code, not seen in the browser: the design descriptions (`index.html:1827`) also say "existing windows and doors untouched" while unanswered. Proposed fix: require `s.windowsAnswered` on both lines.

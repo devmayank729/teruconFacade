@@ -248,7 +248,7 @@ export async function direct(rt, sid, sess, { brief, ctx, cat, pool, priority })
         else {
           const photo = Buffer.from((await rt.vision.run('smallPhoto', { image: orig })).image);
           result = await directorPicks(rt, {
-            sid, photo, summary: ph.summary, req, pool, cat, priority, timeoutS: envNum('ART_DIRECTOR_TIMEOUT_S', 4),
+            sid, photo, summary: ph.summary, req, pool, cat, priority, timeoutS: envNum('ART_DIRECTOR_TIMEOUT_S', 9.3),
             kept: Object.values(ctx.kept || {}),
           });
         }

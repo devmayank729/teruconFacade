@@ -360,7 +360,7 @@ export class Gemini {
   /** The art director (v3 plan, Phase 4): for each variant in `ids`, one of its candidate ids with a title and a reason.
    *  The ids are an enum in the schema (the form the photo-facts call already uses); the caller still checks them. Asked with
    *  thinking "low", the lowest gemini-3.8-flash has: the designs wait for this answer. */
-  async pickDesigns(photo, prompt, ids, { timeout = 4, ...opts } = {}) {
+  async pickDesigns(photo, prompt, ids, { timeout = 9.3, ...opts } = {}) {
     const slot = (list) => ({
       type: 'OBJECT', properties: { id: { type: 'STRING', enum: list }, title: { type: 'STRING' }, why: { type: 'STRING' } }, required: ['id', 'title', 'why'],
     });
