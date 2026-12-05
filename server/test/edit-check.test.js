@@ -86,11 +86,14 @@ test('hard reasons from an answer: text, and added floors, balconies or openings
 });
 
 test('off: designs get today\'s lettering question, not the edit check', async () => {
-  const { res, checks, editChecks } = await render({}, { structure: true });
-  assert.equal(res.preview, false);
-  assert.equal(res.attempts, 1);
-  assert.equal(editChecks, 0);
-  assert.equal(checks, 1, 'the lettering check, as before');
+  process.env.FINAL_STRUCTURE_CHECK = '0';
+  try {
+    const { res, checks, editChecks } = await render({}, { structure: true });
+    assert.equal(res.preview, false);
+    assert.equal(res.attempts, 1);
+    assert.equal(editChecks, 0);
+    assert.equal(checks, 1, 'the lettering check, as before');
+  } finally { delete process.env.FINAL_STRUCTURE_CHECK; }
 });
 
 test('a structure hit on a design is re-rendered and ships; the check is told what was intended', async () => {

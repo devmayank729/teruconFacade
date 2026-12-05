@@ -52,7 +52,7 @@ test('each kind takes its own setting, then PROMPT_VERSION, then its default; on
   const set = (vars) => { for (const n of names) delete process.env[n]; Object.assign(process.env, vars); };
   const both = () => [promptVersion('final'), promptVersion('reel')];
   try {
-    set({}); assert.deepEqual(both(), ['v2', 'v2'], 'the defaults');
+    set({}); assert.deepEqual(both(), ['v3', 'v2'], 'the defaults');
     set({ PROMPT_VERSION: 'v2' }); assert.deepEqual(both(), ['v2', 'v2']);
     set({ PROMPT_VERSION: 'v3' }); assert.deepEqual(both(), ['v3', 'v3']);
     set({ PROMPT_VERSION: 'v2', PROMPT_VERSION_FINAL: 'v3' }); assert.deepEqual(both(), ['v3', 'v2']);

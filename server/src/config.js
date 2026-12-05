@@ -47,12 +47,13 @@ export const DEFAULTS = {
   // The render broker (v3 plan, Phase 1): one fair priority queue in front of BFL and Gemini. On by default since the Phase 1 gate.
   // 0 = every render calls its provider directly, as before.
   BROKER: '1',
-  // Phase 5 (realism, no invented geometry). Off until the Phase 5 gate.
-  ALPHA_INWARD: '0',               // 1 = the blend edge lies inside the scope: no generated pixel passes it
-  PROMPT_VERSION_FINAL: 'v2',      // the four designs; v3 = "re-clad only the listed parts, keep every window and door where it is"
+  // Phase 5 (realism, no invented geometry), as the user decided on the vote (docs/v3/decisions.md D5.6): designs on v3 with the
+  // inward edge and the structure check; ideas stay on v2, unchecked.
+  ALPHA_INWARD: '1',               // 1 = the blend edge lies inside the scope: no generated pixel passes it
+  PROMPT_VERSION_FINAL: 'v3',      // the four designs; v3 = "re-clad only the listed parts, keep every window and door where it is"
   PROMPT_VERSION_REEL: 'v2',       // ideas
   PROMPT_VERSION: '',              // v2 or v3 for both kinds, when a kind's own setting is not set
-  FINAL_STRUCTURE_CHECK: '0',      // 1 = designs are also rejected for added floors, balconies or windows
+  FINAL_STRUCTURE_CHECK: '1',      // 1 = designs are also rejected for added floors, balconies or windows
   REEL_CHECK: '0',                 // 1 = ideas are checked for text and added structure; one retry, else the idea fails
   BENCH_MAX_USD: '5',              // a paid script (scripts/compare.mjs) refuses a render that would pass this estimate
   BFL_MAX_CONCURRENT: '22',        // BFL allows 24 active tasks per account; two spare for the admin playground and scripts
