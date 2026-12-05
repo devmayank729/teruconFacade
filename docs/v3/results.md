@@ -87,8 +87,30 @@ All settings off (`STRICT_SYSTEMS=0`, `ART_DIRECTOR=0`, `ART_DIRECTOR_REEL=0`, `
 - Smoke run with all four on (3 sessions, fake providers): 3 of 3 complete. The load test's fake director answers nothing, so all 11 asks were fallbacks.
 - `npm test`: 231 passed, 0 failed, 1 skipped (needs a real MongoDB), 232 in all.
 - One like, then a brief save (fake providers): today 3 designs re-render and no director call; with `ART_DIRECTOR=1`, 4 designs and 1 call. The fake always picks the second candidate, so the real number can differ.
-- No paid call. The art director has never been sent to the real Gemini.
+- No paid call on 2026-12-04. The numbers above are from before the fixes below.
 
 ### To run the gate
 
 From `server/`: `node scripts/compare.mjs --review --max-usd 10` lists photos and cost without calling anything; add `--yes` only on the user's "go" (10 photos: 80 renders, about $8). Then `node scripts/compare.mjs --vote <run folder>`. Pass: spec audit 100%; Phase 4 suits the building better on at least 6 of 10 photos; the fallback rate and the first-idea call time are accepted.
+
+## Phase 4 fixes and director smoke test, 2026-12-05. **Gate still not run**
+
+The glazing rule, glass-only drawing and pricing, and sticky director picks: `decisions.md` D4.2 to D4.4.
+
+`npm test` after each step (passed / in all; 0 failed each time; 1 skipped needs a real MongoDB): merge of `v3/perf-design` 233 / 234; glazing 236 / 237; glass only 241 / 242; sticky picks 244 / 245.
+
+**Sticky picks, designs rendered again / art-director calls** (fake providers, 5 sessions, one save after each step). The director-off column is unchanged by the fix; ranges are over the sessions, which are seeded differently.
+
+| Step | Director off | Director on, before | Director on, after |
+|---|---|---|---|
+| 1st like | 3 to 4 / 0 | 4 / 1 | 0 / 0 |
+| 2nd like | 0 / 0 | 0 / 1 | 0 / 0 |
+| 3rd like | 2 / 0 | 3 / 1 | 0 / 0 |
+| "not this" on a product held by one design (new session) | 2 to 3 / 0 | 3 / 1 | 1 / 1 |
+
+The fake director always picks the second candidate, so real counts can differ for "not this"; a like asks nobody.
+
+**Director smoke test, real Gemini** (`gemini-3.8-flash`, 10 questions, 14 requests; details in D4.5): per question p50 14.0 s, p90 45.5 s; per answered request 7.7 to 14.9 s; 5 requests hung past 30 s. At the current 4 s limit 10 of 10 fall back; at 20 s, 3 of 10. **4 s is not enough.** Proposed 20 s; not changed.
+
+**Review dry run** (`--review --max-usd 10`, nothing called): 8 photos, 64 renders, about $6.40 before retries; 16 director calls and the photo reads not counted. It needs 10 voted photos, so it cannot pass with 8.
+
