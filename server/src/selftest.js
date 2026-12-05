@@ -196,11 +196,13 @@ export async function selftestRender(cat, specs, outDir = '') {
 
   // the full job path with the stand-in provider
   const media = new Media(fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-selftest-')));
-  const sid = 'a'.repeat(32), pid = 'ph_selftest';
+  const store = new MemoryStore();
+  const { _id: sid } = await store.createSession('D2');
+  const pid = 'ph_selftest';
   await media.put(`s/${sid}/photo/${pid}/orig.jpg`, origJpeg);
   const bfl = new FakeBFL();
   const vision = new VisionPool(0);
-  const rt = new Runtime({ store: new MemoryStore(), media, bfl, vision, gemini: { enabled: false, mode: false } });
+  const rt = new Runtime({ store, media, bfl, vision, gemini: { enabled: false, mode: false } });
   rt.catalogue = async () => cat;
   const sess = { _id: sid, photo: { photo_id: pid } };
   const inputs = { ...base, cacheKey: 'st2' };

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeProviders } from './helpers/fake-providers.js';
-import { watchPriorityOrder } from '../src/broker.js';
+import { brokerFromEnv, watchPriorityOrder } from '../src/broker.js';
 
 const photo = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'facade4_14m.jpg'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,7 +23,11 @@ before(async () => {
   });
   for (const k of ['MONGO_URI', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON']) delete process.env[k];
   const { start } = await import('../src/server.js');
-  app = await start({ port: 0, settings: false, background: false });
+  const { Runtime } = await import('../src/runtime.js');
+  const { MemoryStore } = await import('../src/store/memory.js');
+  const store = new MemoryStore();
+  const runtime = new Runtime({ store, broker: brokerFromEnv({ store, bflWarmupS: 0 }) });
+  app = await start({ port: 0, settings: false, background: false, runtime });
   base = `http://127.0.0.1:${app.port}`;
   rt = app.rt;
   watch = watchPriorityOrder(rt.broker);
@@ -79,7 +83,7 @@ async function visitor() {
 }
 
 test('BROKER=1: BFL answers 429, the broker requeues, and every idea and design still arrives', { timeout: 180000 }, async () => {
-  assert.ok(rt.broker, 'the runtime built a broker from BROKER=1');
+  assert.ok(rt.broker, 'the runtime has a steady-state broker');
   assert.equal(rt.renders.limit, 512, 'the render pool is 512 with the broker on (its default)');
   const people = await Promise.all([visitor(), visitor()]);
   for (const p of people) {
@@ -156,6 +160,7 @@ test('the broker is on when BROKER is not set, with the 512-slot render pool', a
     const on = new Runtime({ store: rt.store, media: rt.media, bfl: rt.bfl, gemini: rt.gemini, vision: rt.vision });
     assert.ok(on.broker, 'on by default since the Phase 1 gate');
     assert.equal(on.renders.limit, 512);
+    assert.equal(on.broker.stats().lanes.bfl.effective_limit, 2, 'startup uses BFL_MIN_CONCURRENT');
     on.broker.close();
   } finally { if (prev === undefined) delete process.env.BROKER; else process.env.BROKER = prev; }
 });

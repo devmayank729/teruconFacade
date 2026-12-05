@@ -1,0 +1,29 @@
+# Phase 1 production deploy checklist
+
+**Release status:** the independent review in `docs/v3/review-phase1.md` found unresolved high-severity concurrency and budget limitations. The worktree's pre-existing cost-reservation fix is uncommitted and is not part of the review commits. Resolve the release risks, include and review the desired budget fix, and run the complete `npm test` in an environment where local test APIs are authorized before releasing. No deploy or production data access was performed as part of this review.
+
+## Configuration
+
+- [ ] Keep the existing production secrets and provider settings (`SIGNING_KEY`, `ADMIN_TOKEN`, `MONGO_URI`, `BFL_API_KEY`, one Gemini credential option, and deployment-specific proxy, media and CORS settings). Never copy filled secrets into source control or logs.
+- [ ] Explicitly set `BROKER=1` for a broker-on release. It already defaults to 1; remove any existing `BROKER=0` override when enabling it. Environment variables supplied by the service manager override `.env`.
+- [ ] Start with `BFL_MAX_CONCURRENT=22`, `BFL_MIN_CONCURRENT=8`, `BFL_P0_RESERVE=0`, `GEMINI_MAX_CONCURRENT=16`, `BROKER_SESSION_MAX_INFLIGHT=4`, `BROKER_MAX_WAIT_S=1200`, `SESSION_MAX_USD=3.00`, `GEMINI_IMAGE_USD=0.05`, and `TERUCON_INSTANCES=1`, unless the operator has chosen different values based on the account and desired trade-offs. These are the code defaults; adding them explicitly makes the deployment auditable. `SESSION_MAX_USD=0` disables the guard and `BROKER_MAX_WAIT_S=0` disables that waiting timeout.
+- [ ] Remove a stale `TERUCON_RENDER_WORKERS` override so the broker-on default is 512 and broker-off default is 64. A deliberately chosen lower override places a FIFO in front of the priority broker. Leave `BFL_BUSY_WAIT_S` at the established value if present: it still applies to direct calls, including the broker-off rollback and scripts.
+- [ ] Confirm BFL account limits and the billing assumptions with the provider independently. The cap is an estimate held in one process, resets at restart or eviction, and excludes Gemini text; it is not a billing guarantee. `BFL_MIN_CONCURRENT` must not exceed capacity available to this process if the account is shared.
+
+## Process and restart
+
+- [ ] Run exactly **one** API process using the BFL account: one replica, one worker, no Node cluster or process-manager multi-instance mode. Set `TERUCON_INSTANCES=1`, but verify the actual replica and worker counts: the setting only emits a warning when above one and does not enforce it. Coordinate any other scripts, playgrounds or services sharing the account.
+- [ ] Avoid overlapping old and new processes during rollout. Even after the old process exits, BFL may still be running accepted tasks; the new broker starts with empty counters and does not recover those tasks. If outstanding tasks cannot be confirmed complete, postpone traffic or start conservatively and monitor 429s; no fixed wait proves completion.
+- [ ] Confirm persistent Mongo and media are reachable in the deployment's normal operational procedure. Startup marks interrupted generation records and unfinished session work as interrupted/failed rather than replaying it; visitors may need to retry. In-memory store contents and spend counters are lost on restart.
+
+## First hour
+
+- [ ] Watch the authenticated admin overview's queue card and protected `/health?deep=1`: BFL/Gemini in-flight and queued counts by priority, effective limit, busy 429s in the last hour, average wait/run, and priority violations. The admin card shows the BFL lane; detailed health contains both lanes. Compare BFL `http429` with submissions and investigate persistent 429s, queues that only grow, `lane_timeout`, or `session_budget` rejections. A zero priority-violation count does not demonstrate fairness or prevent starvation.
+- [ ] Watch server logs for `broker ... start`, `provider busy`, `limit ... -> ...`, `limit back up`, `PRIORITY VIOLATION`, `stale check failed`, `lane_timeout`, `session_budget`, `bfl_timeout`, `bfl_unreachable`, `bfl_unavailable`, and recovery messages. Check successful completions after the hold: the limit rises only after ten successes per step, not automatically after 60 seconds. Escalate sustained 429s or ambiguous submit/poll failures; avoid increasing concurrency to mask them.
+- [ ] In the admin generation log, inspect failures, interrupted records, layout drafts, provider fallback, wait and provider times, and `usd_est` per session. Compare estimates with provider billing when available; price and `match_input` assumptions are unverified. In `bfl_stats`, compare `unsplit_s.n` with `queued_s.n` and inspect `reported_cost` if BFL supplies it. Check that queue messages clear on the page and that users receive first ideas, finals and downloads.
+- [ ] Keep manual observation lightweight; do not run a load test against production as part of this checklist.
+
+## Rollback
+
+- [ ] For the fastest configuration rollback, set `BROKER=0` in the actual service environment, restart the **single** process without overlap, and verify the broker is off. This restores direct provider calls and the default 64 render workers, but is not exactly the prior code on all error paths; it removes the broker's concurrency control and session cost guard and restores the old BFL busy/fallback behavior. Existing accepted BFL tasks may still be active across the restart.
+- [ ] For a code rollback, use the normal release process to revert the appropriate Phase 1 commits in reverse dependency order, review the resulting diff, test it, and deploy it as a new revision. The five review fix commits are `a29df97`, `7727255`, `f231453`, `a1d6a07`, and `0180593` in reverse order. Reverting only those fixes does **not** remove Phase 1. Preserve the separate prompt hotfix if it is still wanted, and account for any later commits and the uncommitted budget change when preparing the rollback.

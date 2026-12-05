@@ -1,13 +1,13 @@
 // Black Forest Labs FLUX client (the photoreal renders).
 import { env } from '../config.js';
-import { LaneBusy, RenderError } from '../errors.js';
+import { BflTaskOutstanding, LaneBusy, RenderError } from '../errors.js';
 import { log } from '../log.js';
 import { b64, errMessage, now, sleep } from '../util.js';
 
 export { RenderError };
 
 const MAX_RESULT_BYTES = 80 * 1024 * 1024;
-const CONNECT_ERRORS = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+const CONNECT_ERRORS = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
 
 function errCode(e) { return e?.cause?.code || e?.code; }
 
@@ -84,13 +84,30 @@ export class BFL {
     } catch { return false; }
   }
 
+  async #readStatus(url, signal) {
+    const res = await fetch(url, { headers: { 'x-key': this.key, accept: 'application/json' }, signal, redirect: 'error' });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`poll returned HTTP ${res.status}`);
+    }
+    return res.json();
+  }
+
+  #outstanding(code, message, poll) {
+    if (!poll) return new BflTaskOutstanding(code, message);
+    return new BflTaskOutstanding(code, message, async (signal) => {
+      const result = await this.#readStatus(poll, AbortSignal.any([signal, AbortSignal.timeout(30000)]));
+      return ['Ready', 'Error', 'Failed'].includes(result?.status);
+    });
+  }
+
   /** resolution "match_input" keeps the first reference's exact size (an edit that keeps the photo's geometry).
    *  Every call logs where its time went: how long BFL took to accept it (and the busy answers first), the wait in BFL's
    *  queue, the render itself and the download, so slow runs can be traced from the log. Returns a Buffer.
    *
    *  `opts.busyMode`: by default a 429 (or 5xx) is waited out here, with back-off, for up to BFL_BUSY_WAIT_S, then the call
    *  fails with `bfl_busy`. With 'throw' (the render broker's mode) a 429 throws LaneBusy at once so the broker can put the
-   *  job back in line; 5xx and connection errors are still retried here, and when those run out the call fails with
+   *  job back in line. Lost gateway acknowledgements retain the slot. Other 5xx and definite connection failures are retried here, ending in
    *  `bfl_unavailable` (not `bfl_busy`: the account was not the problem). */
   async generate(path, prompt, refs, resolution, aspect = 'auto', timeout = 300, tag = '', opts = {}) {
     try {
@@ -134,12 +151,18 @@ export class BFL {
         bs.net_errors++;
         // Retry only when the request certainly never reached BFL (so a retry cannot bill twice).
         if (CONNECT_ERRORS.has(errCode(e)) && ++netTries < 3) { await sleep(1000 * netTries); continue; }
+        if (!CONNECT_ERRORS.has(errCode(e))) throw new BflTaskOutstanding('bfl_unreachable', errMessage(e));
         throw new RenderError('bfl_unreachable', errMessage(e));
       }
       if (r.status === 429) { bs.http429++; ps.http429++; } else if (r.status >= 500) bs.http5xx++; else if (r.status >= 400) bs.http4xx++;
       if (r.status === 429 && throwOnBusy) {
         await r.arrayBuffer().catch(() => {});
         throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);
+      }
+      if (throwOnBusy && (r.status === 502 || r.status === 504)) {
+        // The gateway lost the upstream response. Reposting could start a second paid task.
+        await r.body?.cancel();
+        throw new BflTaskOutstanding('bfl_unavailable', `gateway returned HTTP ${r.status}`);
       }
       if (r.status === 429 || r.status >= 500) {
         busy++;
@@ -170,7 +193,9 @@ export class BFL {
         }
       }
       if (r.status >= 400) throw new RenderError('bfl_rejected', `HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      job = await r.json();
+      try { job = await r.json(); }
+      catch (e) { throw new BflTaskOutstanding('bfl_bad_response', errMessage(e)); }
+      if (!job?.polling_url && !job?.id) throw new BflTaskOutstanding('bfl_bad_response', 'missing task handle');
       break;
     }
     if (!job) {
@@ -183,8 +208,9 @@ export class BFL {
     if (Number.isFinite(reported)) { bs.reported_n++; bs.reported_cost += reported; }
     bs.accepted++;
     bs.t.accepted.add(tAcc - t0);
-    const poll = job.polling_url || `${this.base}/v1/get_result?id=${job.id}`;
-    if (!this.trustedHost(poll)) throw new RenderError('bfl_bad_url', 'polling URL is not a BFL address');
+    const byId = job.id ? `${this.base}/v1/get_result?id=${encodeURIComponent(job.id)}` : null;
+    const poll = job.polling_url || byId;
+    if (!this.trustedHost(poll)) throw this.#outstanding('bfl_bad_url', 'polling URL is not a BFL address', byId);
     const deadline = now() + timeout;
     let delay = 0.5, tWork = null;
     while (now() < deadline) {
@@ -192,10 +218,10 @@ export class BFL {
       delay = Math.min(delay * 1.25, 1.5);
       let g;
       try {
-        g = await (await fetch(poll, { headers: { 'x-key': this.key, accept: 'application/json' }, signal: AbortSignal.timeout(30000) })).json();
+        g = await this.#readStatus(poll, AbortSignal.timeout(30000));
       } catch { continue; }
-      const st = String(g.status ?? '');
-      if (tWork === null && ((g.progress !== undefined && g.progress !== null && g.progress !== 0) || !['Pending', 'Queued', ''].includes(st))) tWork = now();
+      const st = String(g?.status ?? '');
+      if (tWork === null && ((g?.progress !== undefined && g.progress !== null && g.progress !== 0) || !['Pending', 'Queued', ''].includes(st))) tWork = now();
       if (st === 'Ready') {
         const url = g.result?.sample;
         if (!url || !/^https:\/\//i.test(url) && !/^http:\/\/(127\.0\.0\.1|localhost)/i.test(url)) throw new RenderError('bfl_empty', 'no sample in result');
@@ -215,9 +241,12 @@ export class BFL {
         return buf;
       }
       if (['Error', 'Failed', 'Content Moderated', 'Request Moderated', 'Task not found'].includes(st)) {
-        throw new RenderError('bfl_' + st.toLowerCase().replaceAll(' ', '_'), JSON.stringify(g.details ?? '').slice(0, 200));
+        const code = 'bfl_' + st.toLowerCase().replaceAll(' ', '_');
+        const detail = JSON.stringify(g.details ?? '').slice(0, 200);
+        if (st !== 'Error' && st !== 'Failed') throw this.#outstanding(code, detail, poll);
+        throw new RenderError(code, detail);
       }
     }
-    throw new RenderError('bfl_timeout', 'render took too long');
+    throw this.#outstanding('bfl_timeout', 'render took too long', poll);
   }
 }

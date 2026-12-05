@@ -10,6 +10,14 @@ export class RenderError extends Error {
   }
 }
 
+/** The submit may still occupy a BFL slot. A lost acknowledgement can leave no polling handle. */
+export class BflTaskOutstanding extends RenderError {
+  constructor(code, text, isFinished = null) {
+    super(code, text);
+    this.isFinished = isFinished;
+  }
+}
+
 /** Thrown by a provider adapter, in `busyMode: 'throw'`, when the provider answered "too many requests". The broker puts
  *  the job back in line instead of failing it. Never a failed attempt. */
 export class LaneBusy extends Error {
