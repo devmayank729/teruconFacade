@@ -277,20 +277,19 @@ Smoke test, real Gemini (Vertex `global`, from a laptop, one question at a time,
 
 ### D4.7 Page wording before the windows question is answered (2026-12-06)
 
-Asked for: the review's "Glass" row and the design descriptions say what the server will do, not "keep".
+Asked for: the review's "Glass" row and the design descriptions say what the server will do, not "keep". Revised the same day, on the user's answers: name the amount; fix the factory and warehouse case.
 
-| Unanswered, and | Review "Glass" row | Design descriptions |
+| Unanswered, and | Review "Glass" row says | Design descriptions say |
 |---|---|---|
-| no glass amount picked | windows: not answered, so the usual glazing for your building type | with the usual glazing for your building type, existing doors untouched |
-| an amount picked | windows: not answered, so glazing follows the amount you chose | with glazing in the amount you chose, existing doors untouched |
+| no glass picked, or glass with no amount | windows: not answered, so the usual glazing for your building type | with the usual glazing for your building type, and existing doors untouched |
+| an amount picked | windows: not answered, so minimal (or balanced, or maximum) glazing, as you chose | with minimal (balanced, maximum) glazing, as you chose, and existing doors untouched |
+| factory or warehouse, glass among the systems, no amount | windows: not answered, so balanced glazing | with balanced glazing, and existing doors untouched |
 
-- The second row is my addition: with an amount picked, the server follows it, not the building type ("Minimal glass" gives no new glazing).
+- One helper, `glazeNow()` (`index.html`, beside `hasGlass()`), builds the phrase for both places. The factory branch mirrors the server's own test: glass in the systems the page sends (a glass reference with no glass system does not count), building type industrial, no amount. The server then lifts its usual "minimal" to balanced (`design.js` `pickGlass`).
 - "Answered" is the same test the page uses when it sends the brief. The descriptions change for every unanswered customer, including those who never see the question.
-- Checked in Chrome on fake providers, four visitors through to the designs page (unanswered; "keep"; "Minimal glass" unanswered; no glass picked). Screenshots in `bench-out/pagecheck-2026-12-06b` (not committed).
+- Checked in Chrome on fake providers, nine visitors through to the designs page: office with no amount, minimal, maximum; factory with no amount, minimal, and with no glass picked; and (earlier) glass unanswered, "keep", no glass. In every case the wording matched what the server planned (new glazing on all four designs, or on none). Screenshots in `bench-out/pagecheck-2026-12-06b` and `-06c` (not committed). No real BFL call.
 
 Found, **not changed**:
 
-- **With Phase 4 off (the default), answering "keep them as they are" does not stop new glazing.** All four designs got it and their render prompts listed it, next to "keep every window and door opening where it is". So the review note "stay exactly as they are" (`index.html:1755`) and "existing windows and doors untouched" are not fully true. `STRICT_SYSTEMS=1` blocks the new glazing.
-- General statements that windows are kept or locked, shown whatever the answer: `index.html` lines 66, 125, 764, 1495, 1810.
-- **The new wording is wrong for one customer:** a factory or warehouse that picks glass but no amount. It says "the usual glazing for your building type" (minimal), but the server gives it a balanced amount.
-
+- **With Phase 4 off (the default), answering "keep them as they are" does not stop new glazing.** All four designs got it and their render prompts listed it, next to "keep every window and door opening where it is". So the review note "stay exactly as they are" (`index.html:1755`) and "existing windows and doors untouched" are not fully true. `STRICT_SYSTEMS=1` blocks the new glazing. Agreed 2026-12-06: leave the "keep" wording until the Phase 4 review. If Phase 4 does not pass, soften it then, together with the general statements that windows are kept or locked (`index.html` lines 66, 125, 764, 1495 and 1810).
+- **"Maximum glazing, as you chose" is false when the customer also ticks "Overly commercial look".** The server lowers maximum to balanced for that dislike (`design.js` `pickGlass`). The old wording ("the amount you chose") had the same gap. A fix is one more condition in `glazeNow()` (maximum becomes balanced when `avoid` has `commercial`). Not made: not asked for.
