@@ -71,6 +71,11 @@ export const DEFAULTS = {
   TERUCON_VISION_THREADS: '',
   TRUST_PROXY: '',
   RATE_LIMIT: '1',
+  // Phase 2.1 / 2.4 / 3
+  SWATCH_CACHE_SIZE: '64',
+  MAX_SWATCH_REFS: '4',
+  FINAL_GEMINI_AFTER_CHECK_FAIL: '0',
+  REEL_KLEIN_FALLBACK: '1',
 };
 
 export function env(name, dflt) {

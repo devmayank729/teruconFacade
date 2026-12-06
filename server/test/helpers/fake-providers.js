@@ -87,6 +87,7 @@ export async function startFakeProviders(opts = {}) {
   // true / false, or "true for the next N checks"
   const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
   const editPrompts = []; // the text of every edit check, for tests
+  const bflRequests = []; // accepted request reference counts and prompts
   const bflPrompts = []; // the prompt of every accepted BFL render
   const draw = ([mean, spread]) => Math.max(0.05, mean + (rand() * 2 - 1) * spread) * timeScale;
 
@@ -132,6 +133,7 @@ export async function startFakeProviders(opts = {}) {
     tasks.set(id, { path, acceptedAt: t, pendingUntil: t + pend, readyAt: t + total, ref: (b.images || [])[0] || null, kind, refused });
     stats.bfl.accepted++;
     bflPrompts.push(b.prompt);
+    bflRequests.push({ path, prompt: b.prompt, nRefs: (b.images || []).length });
     bump(stats.bfl.byKind, kind);
     stats.bfl.peakActive = Math.max(stats.bfl.peakActive, active(t));
     sweep(t);
@@ -279,11 +281,14 @@ export async function startFakeProviders(opts = {}) {
     }
   });
   server.keepAliveTimeout = 65_000;
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve(); });
+  });
   const base = `http://127.0.0.1:${server.address().port}`;
 
   return {
-    base, stats, timeScale, editPrompts, bflPrompts,
+    base, stats, timeScale, editPrompts, bflPrompts, bflRequests,
     /** Settings that point the app at these fakes (apply with Object.assign(process.env, fake.env())). */
     env: () => ({
       BFL_API_KEY: 'bfl-fake-key', BFL_BASE: base, GEMINI_API_KEY: 'gem-fake-key', GEMINI_BASE: base,

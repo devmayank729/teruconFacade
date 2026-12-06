@@ -8,6 +8,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIVE_WINDOW_S, queryGenerations, summarize, viewState } from '../src/genlog.js';
 import { MemoryStore } from '../src/store/memory.js';
+import sharp from 'sharp';
+import { validateCatalogue } from '../src/app.js';
+import { defaultCatalogue } from '../src/catalogue.js';
 
 const fx = (n) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', n));
 const TOKEN = 'admin-test-token-0123456789abcdef';
@@ -37,6 +40,70 @@ async function newSession(headers = {}) {
 }
 const adminGet = async (p) => { const r = await fetch(base + p, { headers: A }); return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : null, res: r }; };
 const gens = async (sid) => (await adminGet(`/admin/api/generations?sid=${sid}&limit=200`)).body.items;
+
+test('HTTP swatch upload stores a normalized JPEG and catalogue dimensions', async () => {
+  const image = await sharp({ create: { width: 1600, height: 800, channels: 3, background: '#abcdef' } }).png().toBuffer();
+  const form = new FormData();
+  form.append('file', new Blob([image], { type: 'image/png' }), 'sample.png');
+  const res = await fetch(`${base}/admin/swatch/TIPL-SB826`, { method: 'POST', headers: A, body: form });
+  assert.equal(res.status, 200, await res.clone().text());
+  const { img_key } = await res.json();
+  const cat = (await adminGet('/admin/catalogue')).body;
+  const product = cat.systems.flatMap((s) => s.products).find((p) => p.id === 'TIPL-SB826');
+  assert.equal(product.img_key, img_key);
+  assert.deepEqual([product.img_w, product.img_h], [1024, 512]);
+  const meta = await sharp(await rt.media.get(img_key)).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ['jpeg', 1024, 512]);
+  const cached = await sharp(await rt.swatch(product.id)).metadata();
+  assert.deepEqual([cached.format, cached.width, cached.height], ['jpeg', 1024, 512]);
+  const form2 = new FormData();
+  form2.append('file', new Blob([image], { type: 'image/png' }), 'sample.png');
+  const second = await fetch(`${base}/admin/swatch/TIPL-SB826`, { method: 'POST', headers: A, body: form2 });
+  assert.equal(second.status, 200);
+  assert.notEqual((await second.json()).img_key, img_key);
+});
+
+test('catalogue validation rejects empty names and names containing any product id', async () => {
+  for (const kind of ['empty', 'own', 'other']) {
+    const cat = defaultCatalogue();
+    const [a, b] = cat.systems[0].products;
+    a.name = kind === 'empty' ? '  ' : kind === 'own' ? `finish ${a.id.toLowerCase()}` : `finish ${b.id}`;
+    assert.throws(() => validateCatalogue(structuredClone(cat)), (e) => e.status === 400 && /name/i.test(e.text));
+    const res = await fetch(`${base}/admin/catalogue`, { method: 'PUT', headers: { ...A, ...J }, body: JSON.stringify(cat) });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).text, /name/i);
+  }
+});
+
+test('admin writes return errors and invalidate swatches when the subsequent refresh fails', async () => {
+  const productId = 'TIPL-SB826';
+  const image = await sharp({ create: { width: 20, height: 10, channels: 3, background: '#abc' } }).png().toBuffer();
+  const originalPut = rt.store.putCatalogue;
+  const originalGet = rt.store.getCatalogue;
+  let failNext = false;
+  rt.store.putCatalogue = async function (...args) { await originalPut.apply(this, args); failNext = true; };
+  rt.store.getCatalogue = async function (...args) {
+    if (failNext) { failNext = false; throw new Error('simulated refresh failure'); }
+    return originalGet.apply(this, args);
+  };
+  try {
+    assert.ok(await rt.swatch(productId));
+    const cat = await rt.catalogue();
+    let res = await fetch(`${base}/admin/catalogue`, { method: 'PUT', headers: { ...A, ...J }, body: JSON.stringify(cat) });
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).text, /write was saved.*could not be refreshed/i);
+    assert.equal(await rt.swatch(productId), null);
+    await rt.catalogue(true, { strict: true });
+    assert.ok(await rt.swatch(productId));
+    const form = new FormData(); form.append('file', new Blob([image], { type: 'image/png' }), 'sample.png');
+    res = await fetch(`${base}/admin/swatch/${productId}`, { method: 'POST', headers: A, body: form });
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).text, /write was saved.*could not be refreshed/i);
+    assert.equal(await rt.swatch(productId), null);
+    await rt.catalogue(true, { strict: true });
+    assert.ok(await rt.swatch(productId));
+  } finally { rt.store.putCatalogue = originalPut; rt.store.getCatalogue = originalGet; }
+});
 
 /** Open the visitor's event stream; resolves handles to read events and to hang up. */
 async function listen(sid, tok) {

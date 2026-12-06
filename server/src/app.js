@@ -77,7 +77,7 @@ export function validateCatalogue(cat) {
       if (ids.has(p.id)) bad('bad_product', `Duplicate product id: ${p.id}`);
       ids.add(p.id);
       p.hex = '#' + String(p.hex).replace(/^#/, '').toUpperCase();
-      if (typeof p.name !== 'string' || !p.name) p.name = p.id;
+      if (typeof p.name !== 'string' || !p.name.trim()) bad('bad_product', `Product ${p.id} needs a non-empty name.`);
       if (p.system !== undefined && p.system !== s.key) bad('bad_product', `Product ${p.id} is listed under ${s.key} but says system ${p.system}.`);
       p.system = s.key;
       if (p.tier === undefined) p.tier = 1;
@@ -89,6 +89,9 @@ export function validateCatalogue(cat) {
   }
   if (total > 3000) bad('bad_catalogue', 'Too many products (3000 at most).');
   if (!nonGlass) bad('bad_catalogue', 'The catalogue needs at least one cladding product (not glass), or no design can be planned.');
+  for (const s of cat.systems) for (const p of s.products) for (const id of ids) {
+    if (p.name.toLowerCase().includes(id.toLowerCase())) bad('bad_product', `Product ${p.id}: name must not contain a product id (${id}).`);
+  }
   return cat;
 }
 
@@ -504,36 +507,47 @@ export function createApp(rt) {
 
   // ---- admin
   const admin = [rl.adminFails, (req, res, next) => (adminOk(req) ? next() : next(new ApiError(401, 'unauthorized', 'Admin token required.')))];
+  const refreshAfterWrite = async () => {
+    try { await rt.catalogue(true, { strict: true }); }
+    catch (e) {
+      log.warn('admin catalogue refresh failed: %s', errMessage(e));
+      throw new ApiError(503, 'catalogue_refresh_failed', 'The write was saved, but the catalogue could not be refreshed. Swatches are unavailable until refresh succeeds.');
+    }
+  };
 
-  app.get('/admin/catalogue', ...admin, async (req, res) => { res.json(jsonable(await rt.catalogue(true))); });
+  app.get('/admin/catalogue', ...admin, async (req, res) => { res.json(jsonable(await rt.catalogue())); });
 
   app.put('/admin/catalogue', ...admin, ...jsonBody(4 * 1024 * 1024), async (req, res) => {
     const cat = validateCatalogue(req.body);
     if (!cat.version) cat.version = 'admin-' + new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15).replace(/(\d{8})(\d{6})/, '$1-$2');
     await rt.lock('admin:catalogue', async () => {
+      rt.invalidateSwatches();
       await rt.store.putCatalogue(cleanClientJson(cat, 0, 12, 100000));
-      await rt.catalogue(true);
+      await refreshAfterWrite();
     });
     res.json({ ok: true, version: cat.version });
   });
 
   app.post('/admin/swatch/:pid', ...admin, upload(MAX_SMALL), async (req, res) => {
     let img;
-    try { img = await loadRgb(req.file.buffer, 768); } catch (e) {
+    try { img = await loadRgb(req.file.buffer, 1024); } catch (e) {
       if (e instanceof NotAnImage) throw new ApiError(415, 'not_an_image', 'That file is not an image we can read.');
       throw e;
     }
     const pid = req.params.pid;
     const key = await rt.lock('admin:catalogue', async () => {
-      const cat = structuredClone(await rt.catalogue(true));
+      const cat = structuredClone(await rt.catalogue(true, { strict: true }));
       let hit = null;
       for (const s of cat.systems || []) for (const p of s.products || []) if (p.id === pid) hit = p;
       if (!hit) return null;
-      const k = `catalogue/swatch/${pid.replace(/[^A-Za-z0-9_-]/g, '_')}-${Math.floor(now())}.jpg`;
+      const k = `catalogue/swatch/${pid.replace(/[^A-Za-z0-9_-]/g, '_')}-${crypto.randomBytes(16).toString('hex')}.jpg`;
       await rt.media.put(k, await toJpeg(img.data, img.w, img.h, 90));
       hit.img_key = k;
+      hit.img_w = img.w;
+      hit.img_h = img.h;
+      rt.invalidateSwatches();
       await rt.store.putCatalogue(cat);
-      await rt.catalogue(true);
+      await refreshAfterWrite();
       return k;
     });
     if (!key) throw new ApiError(404, 'product_not_found', 'No product with that id.');

@@ -1,4 +1,7 @@
 import { stableHash, getPath } from '../util.js';
+import { envNum } from '../config.js';
+import { catalogueProducts } from '../catalogue.js';
+import { log } from '../log.js';
 
 export const MAX_PHOTO = 15 * 1024 * 1024;
 export const MIN_PHOTO_SIDE = 320;  // below this the photo is refused
@@ -7,7 +10,6 @@ export const MAX_SMALL = 6 * 1024 * 1024;
 export const REEL_ROUND = 4;        // ideas per round
 export const MAX_REEL_ITEMS = 16;   // four rounds per session at most (each idea is one paid render)
 export const REEL_BUSY_S = 240;     // "More ideas" waits while the last round is still rendering, but never longer than this
-export const MAX_SWATCHES = 2;      // real swatch photos only (admin uploads)
 export const REEL_MIN_SIDE = 1024;  // small uploads are upscaled to this long side before the reel render
 export const HD_MIN_SIDE = 1800;    // a final at least this long on its long side is its own HD download
 export const DISPLAY_SIDE = 1600;   // long side of the copy the results page shows (the full render is the HD file)
@@ -41,3 +43,30 @@ export async function loadPhotoInputs(rt, sess, brief) {
 }
 
 export { getPath };
+
+const missingSwatches = new Set();
+const logMissingSwatch = (id) => {
+  if (!missingSwatches.has(id)) { missingSwatches.add(id); log.info('swatch_missing %s', id); }
+};
+
+/** Select distinct cached references in slot order; image 1 is always the building photo. */
+export async function collectSwatches(rt, spec, cat, scope = {}) {
+  const limit = Math.max(0, Math.min(9, Math.trunc(envNum('MAX_SWATCH_REFS', 4))));
+  if (!limit) return { refs: [], images: {} };
+  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
+  const groundIn = scope.mode !== 'floors' || (scope.floors || []).some((floor) => Math.trunc(Number(floor)) === 0);
+  const ids = [spec.slots?.base, groundIn ? spec.slots?.ground : null, spec.slots?.accent, spec.glass?.pattern !== 'none' ? spec.glass?.product : null];
+  const images = {}, refs = [], seen = new Set();
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const p = byid.get(id);
+    if (refs.length >= limit) continue;
+    if (!p?.img_key) { logMissingSwatch(id); continue; }
+    const data = await rt.swatch?.(id);
+    if (!data) { logMissingSwatch(id); continue; }
+    refs.push(data);
+    images[id] = refs.length + 1;
+  }
+  return { refs, images };
+}

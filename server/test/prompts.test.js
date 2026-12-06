@@ -10,8 +10,9 @@ const V2 = JSON.parse(fs.readFileSync(new URL('./fixtures/prompts-v2.json', impo
 const RECLAD = "Re-clad only the parts listed below with the products shown. Keep the building's shape, its floors, and every window, door and balcony exactly where they are.";
 
 test('v2, and no option at all, give the same text as before Phase 5', () => {
-  assert.deepEqual(promptCases(), V2);
-  assert.deepEqual(promptCases({ version: 'v2' }), V2);
+  const expected = { ...V2, final_floors_swatch_retry: V2.final_floors_swatch_retry.replace('\nElements, boxes', '\nIn the element rows below, ref_image_0 is image 1; ref_image_1 and higher are images 2 and higher, the product samples.\nElements, boxes') };
+  assert.deepEqual(promptCases(), expected);
+  assert.deepEqual(promptCases({ version: 'v2' }), expected);
 });
 
 test('v3: the new opening in ideas and designs; the scope, materials, cleanup and rules lines stay', () => {
@@ -41,6 +42,17 @@ test('v3 designs say once how the box rows\' ref_image names map to image number
   assert.deepEqual(mapping(v3.final_mask), ['In the element rows below, ref_image_0 is image 1.']);
   assert.deepEqual(mapping(v3.final_all), [], 'no element rows, nothing to explain');
   assert.ok(v3.final_floors_swatch_retry.includes('"from": "ref_image_1"'), 'the box rows keep BFL\'s own names');
+});
+
+test('both versions explain sample numbering, without inventing a photo row', () => {
+  const { cat, finals, swatchRows } = promptSpecs();
+  for (const version of ['v2', 'v3']) {
+    const all = compileFinalPrompt(finals.modern, cat, { mode: 'all' }, 0, swatchRows, [], null, { version });
+    assert.ok(all.includes('In the element rows below, ref_image_1 and higher are images 2 and higher, the product samples.'));
+    assert.ok(!all.includes('In the element rows below, ref_image_0'));
+    const boxed = compileFinalPrompt(finals.modern, cat, { mode: 'mask', box: [0, 0, 1000, 1000] }, 0, swatchRows, [], null, { version });
+    assert.ok(boxed.includes('ref_image_0 is image 1; ref_image_1 and higher are images 2 and higher'));
+  }
 });
 
 test('a second try at an idea adds the strict line (and only then)', () => {
