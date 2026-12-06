@@ -8,7 +8,7 @@
 //   node scripts/staging.mjs ... --yes                                                          paid
 //
 // The cap is counted on what BFL REPORTS it charged (the `cost` of each submit answer: credits, 1 credit = $0.01), not on our list
-// estimate (about twice the bill while BFL's promotion runs). A new BFL call is refused (it fails like a provider error, so the usual
+// estimate (about twice the bill on FLUX 3.1 while BFL's promotion runs; the same on FLUX 3). A new BFL call is refused (it fails like a provider error, so the usual
 // fallbacks apply) when the reported spend, plus the list estimate of every call BFL has not accepted yet, plus this call's estimate
 // would pass the cap. Price surprise: the first call of each kind (idea, design, HD copy) that BFL accepts is checked: if its reported
 // cost is more than 25% above its estimate, every further BFL call is refused (the run ends and says why). Nothing retries a paid call.
@@ -19,7 +19,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadEnvFile, env } from '../src/config.js';
 import { RenderError } from '../src/errors.js';
-import { bflModelId, bflPriceUsd } from '../src/pricing.js';
+import { bflFamily, bflModelId, bflPriceUsd } from '../src/pricing.js';
 import { summariseGenerations } from './genlog-report.mjs';
 import { runSession } from './loadtest.mjs';
 
@@ -117,7 +117,7 @@ export async function main(argv = process.argv.slice(2)) {
   const est = sessionEstimateUsd(args.more);
   console.log(`Staging run: ${args.sessions} visitor(s), photos ${names.join(', ')}`);
   console.log(`Models: designs ${bflModelId(env('BFL_FINAL_PATH'))}, ideas ${bflModelId(env('BFL_REEL_PATH'))}. One visitor at list prices: ${args.more ? 8 : 4} ideas at $${est.idea.toFixed(3)} + 4 designs at $${est.design.toFixed(3)} = $${est.total.toFixed(2)};`
-    + ` ${args.sessions} visitors about $${(est.total * args.sessions).toFixed(2)} at list (BFL bills about half while its promotion runs, until 17 December). Cap $${args.maxUsd.toFixed(2)}, counted on BFL's reported cost.`);
+    + ` ${args.sessions} visitors about $${(est.total * args.sessions).toFixed(2)} at list${[env('BFL_FINAL_PATH'), env('BFL_REEL_PATH')].some((p) => bflFamily(p) === 'flux31') ? ' (BFL bills about half on FLUX 3.1 while its promotion runs, until 17 December)' : ''}. Cap $${args.maxUsd.toFixed(2)}, counted on BFL's reported cost.`);
   if (!args.yes) { console.log('Dry run: nothing was called. Add --yes to spend.'); return 0; }
   for (const k of ['BFL_API_KEY', 'PERCEPTION_URL']) if (!env(k)) { console.log(`${k} is not set in server/.env; stopping`); return 1; }
 
