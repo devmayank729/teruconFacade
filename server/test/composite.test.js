@@ -115,3 +115,56 @@ test('a whole composite: every outer-sky pixel is byte for byte the photo\'s, th
   assert.equal(alpha.length, W * H);
   assert.ok(Number.isFinite(ncc));
 });
+
+// ------------------------------------------------------------------ the rim: a tight edge wherever the building meets something that is not building
+const FEATHER = 3.5;
+
+test('tight edge against the ground: full weight right up to the outline, where the earlier edge faded over a dozen pixels', () => {
+  const { zone, sky, free } = compositeZone(ctx, rz);
+  assert.equal(free[34 * w + 30], 1, 'the ground below the block');
+  assert.equal(free[26 * w + 30], 0, 'inside the block');
+  const tight = compositeAlpha(zone, free, h, w, W, H, FEATHER, true), before = compositeAlpha(zone, sky, h, w, W, H, FEATHER, true);
+  const x = 30 * K, y = BLOCK.bottom * K - 3; // three canvas pixels inside the foot of the wall
+  assert.ok(tight[y * W + x] > 0.9, `tight: ${tight[y * W + x]}`);
+  assert.ok(before[y * W + x] < 0.3, `earlier: ${before[y * W + x]}`);
+  for (let yy = BLOCK.bottom * K; yy < H; yy++) assert.equal(tight[yy * W + x], 0, 'nothing of the render below the outline');
+});
+
+test('inside the building (a floors scope) the wide edge stays, so new wall fades into old; against the sky the same zone is tight', () => {
+  const sel = new Uint8Array(w * h);
+  for (let y = 8; y < 22; y++) for (let x = 18; x < 42; x++) sel[y * w + x] = 1;
+  const { zone, free } = compositeZone(ctx, { zone: sel, align: all, region: { cleanup: new Uint8Array(w * h) } });
+  assert.equal(free[24 * w + 30], 0, 'wall below the scope is building: not a free neighbour');
+  const a = compositeAlpha(zone, free, h, w, W, H, FEATHER, true), x = 30 * K;
+  assert.ok(a[(22 * K - 3) * W + x] < 0.3, `three pixels above the scope's lower edge: ${a[(22 * K - 3) * W + x]}`);
+  assert.ok(a[(BLOCK.top * K + 3) * W + x] > 0.9, `three pixels under the roof line: ${a[(BLOCK.top * K + 3) * W + x]}`);
+});
+
+test('a removal patch keeps the wide edge: nothing near it is made tight', () => {
+  const { zone, sky, free } = compositeZone(ctx, rz);
+  assert.equal(free[36 * w + 3], 0, 'ground beside the vehicle the brief removes');
+  assert.equal(free[36 * w + 52], 1, 'ground far from it');
+  const tight = compositeAlpha(zone, free, h, w, W, H, FEATHER, true), before = compositeAlpha(zone, sky, h, w, W, H, FEATHER, true);
+  for (let y = 33 * K; y < H; y++) for (let x = 2 * K; x < 14 * K; x++) assert.ok(Math.abs(tight[y * W + x] - before[y * W + x]) < 1e-6, `${x},${y}`);
+});
+
+test('other buildings, and the margin kept around them, are free neighbours too', () => {
+  const labels2 = Uint8Array.from(labels), full = Uint8Array.from(building), zoneIn = new Uint8Array(w * h).fill(1);
+  for (let y = 12; y < 30; y++) { for (let x = 40; x < 52; x++) { labels2[y * w + x] = WALL; full[y * w + x] = 1; } zoneIn[y * w + 39] = 0; } // a neighbour touching the block
+  const ctx2 = { A: { labels: labels2, building, building_all: full }, h, w };
+  const { zone, free } = compositeZone(ctx2, { zone: zoneIn, align: all, region: { cleanup: new Uint8Array(w * h) } });
+  assert.equal(free[20 * w + 45], 1, 'the neighbour');
+  assert.equal(free[20 * w + 39], 1, 'the margin renderZone keeps around it');
+  assert.equal(free[20 * w + 35], 0, 'our own wall');
+  const a = compositeAlpha(zone, free, h, w, W, H, FEATHER, true);
+  assert.ok(a[(20 * K) * W + 39 * K - 3] > 0.9, `three pixels from the margin: ${a[(20 * K) * W + 39 * K - 3]}`);
+});
+
+test('a whole composite with the tight edge: the foot of the wall is the render\'s, the ground below is byte for byte the photo\'s', () => {
+  const groundPhoto = paint((x, y) => (y >= 32 * K ? [90, 85, 80] : inBlock(x, y) ? OLD : PHOTO_SKY));
+  const { out } = compositeRender(ctx, rz, { data: groundPhoto, w: W, h: H }, gen, true);
+  const x = 30 * K;
+  for (const c of [0, 1, 2]) assert.ok(Math.abs(px(out, x, BLOCK.bottom * K - 3)[c] - NEW[c]) <= 3, 'three pixels above the outline: the render, within the anti-aliasing');
+  assert.deepEqual(px(out, x, BLOCK.bottom * K - 6), NEW, 'six pixels above it: all render');
+  for (let y = BLOCK.bottom * K; y < H; y++) assert.deepEqual(px(out, x, y), [90, 85, 80], `row ${y}`);
+});

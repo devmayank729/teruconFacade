@@ -265,7 +265,7 @@ export function outerSky(labels, building, h, w) {
 /** What a render may supply: the main building's own pixels inside the render zone, plus the vehicles and people the brief asked
  *  to remove; never the outer sky. Nothing is dilated past the building's outline. A removal patch that touches the sky (a mobile
  *  crane with its boom against it) is left alone: it could only go with the render's sky, and half removed it looks broken.
- *  Work grid: { zone, sky }. */
+ *  Work grid: { zone, sky, free } (`free` = tightNeighbours). */
 export function compositeZone(ctx, rz) {
   const { A, h, w } = ctx;
   const sky = outerSky(A.labels, A.building, h, w);
@@ -274,17 +274,37 @@ export function compositeZone(ctx, rz) {
   for (let i = 0; i < gone.length; i++) if (gone[i] && bySky[i]) against.add(patch[i]);
   const zone = new Uint8Array(h * w);
   for (let i = 0; i < zone.length; i++) zone[i] = rz.zone[i] && !sky[i] && (A.building[i] || (gone[i] && !against.has(patch[i]))) ? 1 : 0;
-  return { zone, sky };
+  return { zone, sky, free: tightNeighbours(ctx, zone, sky) };
 }
 
-/** The blend weight of a composite at canvas size: the usual soft edge (see softAlpha), and against the sky a tight one, about a
- *  pixel of anti-aliasing, so that the wide edge does not leave a rim of the old building along the outline. Exactly 0 wherever
- *  the nearest work pixel is outer sky and, with `inward`, wherever it is outside the zone. */
-export function compositeAlpha(zone, sky, h, w, W, H, feather, inward) {
-  const a = inward ? softAlpha(np.or(zone, sky), h, w, W, H, feather, true) : softAlpha(zone, h, w, W, H, feather);
+// A removal patch keeps the wide edge (the render's repair has to fade into the photo) for about this many work pixels around it:
+// the wide edge reaches 4 x feather canvas pixels in, about 9 work pixels.
+const PATCH_SOFT = 12;
+
+/** What the building meets that is not building, where the composite edge is tight: the outer sky, and everything outside the zone
+ *  that is not the main building's own wall (ground, objects in front of it, trees, other buildings with the margin renderZone
+ *  keeps around them). Not what the zone meets inside the building (a floors or painted scope: the new wall fades into the old
+ *  one) and not around a removal patch. Work grid. */
+export function tightNeighbours(ctx, zone, sky) {
+  const { A, h, w } = ctx, n = h * w;
+  const full = A.building_all || A.building, others = new Uint8Array(n), patches = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { others[i] = full[i] && !A.building[i] ? 1 : 0; patches[i] = zone[i] && !A.building[i] ? 1 : 0; }
+  const margin = np.count(others) ? morph(others, h, w, 'dilate', Math.max(1, Math.trunc(0.003 * Math.hypot(h, w))) + 1) : others;
+  const soft = np.count(patches) ? morph(patches, h, w, 'dilate', PATCH_SOFT) : patches;
+  const free = new Uint8Array(n);
+  for (let i = 0; i < n; i++) free[i] = sky[i] || (!zone[i] && (!A.building[i] || margin[i]) && !soft[i]) ? 1 : 0;
+  return free;
+}
+
+/** The blend weight of a composite at canvas size: the usual soft edge (see softAlpha), and against `free` (the sky, and with
+ *  `inward` everything tightNeighbours finds) a tight one, about a pixel of anti-aliasing, so that the wide edge does not leave
+ *  a rim of the old building along the outline. Exactly 0 on `free` and, with `inward`, wherever the nearest work pixel is
+ *  outside the zone. Pass the outer sky as `free` for the earlier edge, which was tight against the sky only. */
+export function compositeAlpha(zone, free, h, w, W, H, feather, inward) {
+  const a = inward ? softAlpha(np.or(zone, free), h, w, W, H, feather, true) : softAlpha(zone, h, w, W, H, feather);
   const at = (mask) => cv.resizeTo(mask, h, w, 1, W, H, true);
-  const clear = softAlpha(np.not(sky), h, w, W, H, 0.6), skyAt = at(sky), zoneAt = inward ? at(zone) : null;
-  for (let i = 0; i < a.length; i++) a[i] = skyAt[i] || (zoneAt && !zoneAt[i]) ? 0 : Math.min(a[i], clear[i]);
+  const clear = softAlpha(np.not(free), h, w, W, H, 0.6), freeAt = at(free), zoneAt = inward ? at(zone) : null;
+  for (let i = 0; i < a.length; i++) a[i] = freeAt[i] || (zoneAt && !zoneAt[i]) ? 0 : Math.min(a[i], clear[i]);
   return a;
 }
 
@@ -375,8 +395,8 @@ export function compositeRender(ctx, rz, photo, gen, inward) {
   const { w: W, h: H } = photo;
   const keep = cv.resizeTo(rz.align, ctx.h, ctx.w, 1, W, H, true);
   const { img: aligned, ncc } = eccAlign(gen, photo.data, keep, W, H);
-  const { zone, sky } = compositeZone(ctx, rz);
-  const alpha = compositeAlpha(zone, sky, ctx.h, ctx.w, W, H, Math.max(1.5, 0.0012 * Math.hypot(W, H)), inward);
+  const { zone, sky, free } = compositeZone(ctx, rz);
+  const alpha = compositeAlpha(zone, inward ? free : sky, ctx.h, ctx.w, W, H, Math.max(1.5, 0.0012 * Math.hypot(W, H)), inward);
   const up = (mask) => cv.resizeTo(mask, ctx.h, ctx.w, 1, W, H, true);
   const matched = matchSkyEdge(aligned, photo.data, up(zone), up(sky), W, H);
   return { out: blend(matched, photo.data, alpha), alpha, ncc };

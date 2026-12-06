@@ -95,6 +95,22 @@ Before/after page (not in git): `bench-out/halo-2026-12-05T21-42-52/index.html`.
 
 **The v3 idea halo is not fixed:** ideas are not composited. Ideas stay on v2.
 
+### The rim at the foot of the building (2026-12-06, branch `v3/rim-fix`, `dc0bc35`; held for the user's yes)
+
+**Cause.** The halo fix made the edge tight against the sky only. Everywhere else the composite kept its wide inward fade (about 14 canvas pixels), so at the foot of the wall and around objects in front of it a band of the old photo showed through (the pale haze of the old site cabin above the containers on photo 1, the blurred foot of the wall on photo 3).
+
+**Fix (a).** The zone has a tight edge, about one pixel of anti-aliasing, against everything outside it that is not the main building's own wall: ground, objects in front of it, trees, other buildings and the margin kept around them (`tightNeighbours`). The wide fade stays inside the building (floors and painted scopes) and around removal patches. Alpha is still exactly 0 outside the zone; `ALPHA_INWARD=0` is unchanged. No setting (like the halo fix).
+
+**Measured offline, no BFL call:** 15 saved raw renders (photos 1, 3, 4 and 7), each finished again with the live step (`tasks.finishRender`). "Today" reproduces the 9 renders that have a saved live picture byte for byte, so the comparison is against what the pipeline produced. Along the non-sky outline the fading band was **12.7-13.3 px wide, now 1.0-1.6 px**; the part where the old photo visibly differs from the render (ΔE2000 above 10) went from **4.2-9.4 px to 0.1-0.8 px**. No pixel of any sky changed (none has render weight, before or after), and every pixel that changed lies within 30 px of the new tight edge. The composite still takes about 1 s a render.
+
+Before/after page (not in git): `bench-out/rim-2026-12-06T08-20-52/index.html`.
+
+**Objects in front of the building.** What the photo reader calls building is where the render may paint. It calls the site cabin on photo 1 "wall" (95% of its pixels), so the render decides what shows there: the model kept the cabin in 1 of the 7 photo 1 renders (second wording, contemporary) and deleted it in the other 6, painting wall. Where it kept it, the cabin stays present and sharp after the fix, which only removes its greenish haze (inside the cabin's box it changed the lowest 24 pixel rows of the work grid and nothing else). Where it deleted it, compositing cannot bring it back without knowing it is an object. Anything the reader does not call building (the containers below the cabin, ground clutter, poles, signs, trees) is the photo's own pixels and as sharp as the photo.
+
+**Tried and not shipped.** A detector on the photo's own metric maps (wall pixels clearly closer to the camera than the wall behind them, at the foot of the building), run once with one fixed set of constants, found the front of the cabin on photo 1 but also marked glass strips (photo 7), a doorway and rubble (photo 5) and wall strips (photo 3), and missed the cabin's side face. I stopped there (time box) rather than refine it. Ways forward: a prompt sentence that keeps site cabins and containers as they are, or the photo reader labelling such objects as not-building.
+
+**What the tight edge makes more visible.** Where the reader's outline stops short of the real wall, a thin strip of the old wall now stays as a clean line instead of being faded (the old plinth at the foot of the wall on photo 3, the old column edge beside the new cladding on photo 4); where it splits one building in two (the podium of photo 7) the new cladding ends at a clean vertical line. The outline is the same as before.
+
 ### The check with the user's new rule (2026-12-06)
 
 `a392b17`: closing an open terrace, loggia or open floor of the design counts as invented; filling missing walls between columns stays allowed. All 64 voted pictures, asked twice (`node scripts/check-votes.mjs <run folder> --yes --passes 2`; estimate $0.89 of $1). "Invented" = the check answers added floors, balconies or openings.
