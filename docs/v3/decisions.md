@@ -424,3 +424,31 @@ Chosen without asking, as the user's rules say.
   - Static claims (the list the user gave): landing text now "you choose whether your windows and doors stay as they are"; chip "You choose what happens to windows and doors"; photo step "Your structure stays intact; you decide about the windows."; photo-read status "Photo read. Floors, windows and doors found." (was "locked"); photo caption "windows & doors found" (was "locked"). The brush note ("everything else stays untouched") is about the painted area and was left. Line numbers had moved since the user's list (66, 125, 764, 1498, 1813 now).
   - The true "keep" path: a wall system and glass picked, windows kept: no new glazing in any design or idea (new assertion in `requirements.test.js`).
 - **Glass as the only system plus an explicit "Minimal glass" (found 2026-12-06, decided by the user the same day: do not offer it).** Minimal means no glazing pattern (`'min' = none`, long-standing), and with `STRICT_SYSTEMS=1` the walls are kept, so all four designs were the unchanged photo (estimate about 0 sq ft). Without `STRICT_SYSTEMS` the niche's walls were reclad, so it did not show. **Now:** with glass the only system, the guided step and the details step offer balanced and maximum only (`glassOpts()`); a "Minimal" picked earlier counts as no amount (`glassAmt()`: not sent, not shown, not drawn in the 3D model), so the server lifts it as for any chosen glass (office: its usual, factory: balanced). With a wall system too, or nothing picked yet, all three stay. The server was not changed: an old or other client that still sends `min` with glass only gets today's result. Checked in Chrome (`minimal` 0, balanced 1, maximum 1 offered; four designs with glazing) and by `page-glass-amount.test.js`, which cuts the page's small methods out of `index.html` and fails if the option returns or any read of the amount bypasses `glassAmt()` (mutation-checked).
+
+### D4.13 The Phase 4 vote, 2026-12-06: gate not passed; the defaults set by the user's rule (2026-12-06)
+
+The user voted all 10 buildings on `review-2026-12-06T05-59-31` (votes saved by the vote tool, committed as `docs/v3/review-2026-12-06-votes.json`: no photo names, no images). A is today's designs, B is `STRICT_SYSTEMS` + the art director + scoped prompts.
+
+| Building | Better | Images ticked invented |
+|---|---|---|
+| 1 | B | none |
+| 2 | B | none |
+| 3 | no difference | none |
+| 4 | B | A: modern, contemporary |
+| 5 | **A** | **B: premium** |
+| 6 | B | **B: contemporary, premium**; A: modern, minimalist, premium |
+| 7 | B | none |
+| 8 | **A** | none |
+| 9 | no difference | none |
+| 10 | no difference | none |
+
+**B better on 5, A better on 2, no difference on 3. Invented: 3 images of B (of 40), 5 of A (of 40).** The gate as the user wrote it (B better on most, 6 of 10 voted with "no difference" not counting, and no B image ticked as invented) **is not passed, on both counts**: 5 is below 6, and one invented B image is enough to fail it.
+
+**Defaults, by the user's rule for a failed gate** (decided in advance, applied without asking): `STRICT_SYSTEMS=1` and `SCOPED_PROMPTS=1` anyway (rendering only what the customer picked is the user's requirement, not a question of taste), `ART_DIRECTOR=0`, `ART_DIRECTOR_REEL=0`. The art director's code stays, behind its flags. Own commit.
+
+What the vote can and cannot say (not investigated, no paid call):
+- B is three changes at once, so the vote cannot say which one produced the 3 invented images (the photo 5 and 6 sets). The director's picks were the director's on photos 5 and 6 (its designs call fell back only on photo 4, where B won and A had 2 invented images); the invented geometry comes from the render and its prompt, which the picks only choose products for. With `ART_DIRECTOR=0` the picks are the solver's, as in A.
+- B's invented images are on two buildings of ten; A had them on two as well (4 and 6) with more images.
+- Director timing, for the record: 4 of 20 calls fell back (all the 9.3 s limit), first-idea median 5.1 s, max 9.3 s. `ART_DIRECTOR_REEL` stays off as before.
+
+**Rollback configuration** (all in the environment, no deploy of code): `STRICT_SYSTEMS=0 SCOPED_PROMPTS=0` restores the previous planning and prompts. **That also makes the page's windows claims false again** (see D4.12: "untouched in every design", the keep note, the description line), so a rollback of `STRICT_SYSTEMS` needs the wording of D4.7 back with it. `ART_DIRECTOR=1` switches the director on for designs.

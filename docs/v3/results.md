@@ -224,3 +224,19 @@ The fake director always picks the second candidate, so real counts can differ f
 
 **Review dry run** (`--review --max-usd 10`, nothing called): 8 photos, 64 renders, about $6.40 before retries; 16 director calls and the photo reads not counted. It needs 10 voted photos, so it cannot pass with 8.
 
+
+## Phase 4 gate, 2026-12-06: not passed (details in decisions.md D4.8 to D4.13)
+
+Blind review, 10 buildings, four designs each, today's (A) against `STRICT_SYSTEMS` + art director + scoped prompts (B); all renders BFL, run folders `bench-out/review-2026-12-06T01-59-36` (photos 1 to 6 kept) and `review-2026-12-06T05-59-31` (the set voted; photos 7 to 10 re-drawn after BFL credits ran out in the first run). Votes: `docs/v3/review-2026-12-06-votes.json`.
+
+| | |
+|---|---|
+| B better | 5 (1, 2, 4, 6, 7) |
+| A better | 2 (5, 8) |
+| No difference | 3 (3, 9, 10) |
+| Images ticked invented | B 3 of 40 (photo 5 premium; photo 6 contemporary, premium); A 5 of 40 |
+| Gate | needs B on at least 6 and no B image ticked invented: **not passed** |
+| Art director | 4 of 20 calls fell back (9.3 s limit), first-idea median 5.1 s, max 9.3 s |
+| Cost | second run: 32 BFL renders at 10 credits = $3.20 (first run: 48 clean BFL renders, $4.80, plus the failed part, see D4.8) |
+
+Defaults after the gate (the user's rule for a failed gate): `STRICT_SYSTEMS=1`, `SCOPED_PROMPTS=1`, `ART_DIRECTOR=0`, `ART_DIRECTOR_REEL=0`.
