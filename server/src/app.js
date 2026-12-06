@@ -519,7 +519,7 @@ export function createApp(rt) {
 
   app.post('/admin/swatch/:pid', ...admin, upload(MAX_SMALL), async (req, res) => {
     let img;
-    try { img = await loadRgb(req.file.buffer, 768); } catch (e) {
+    try { img = await loadRgb(req.file.buffer, 1024); } catch (e) {
       if (e instanceof NotAnImage) throw new ApiError(415, 'not_an_image', 'That file is not an image we can read.');
       throw e;
     }
@@ -532,6 +532,8 @@ export function createApp(rt) {
       const k = `catalogue/swatch/${pid.replace(/[^A-Za-z0-9_-]/g, '_')}-${Math.floor(now())}.jpg`;
       await rt.media.put(k, await toJpeg(img.data, img.w, img.h, 90));
       hit.img_key = k;
+      hit.img_w = img.w;
+      hit.img_h = img.h;
       await rt.store.putCatalogue(cat);
       await rt.catalogue(true);
       return k;
