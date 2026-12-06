@@ -133,7 +133,21 @@ Page: `bench-out/terrace2-2026-12-06T07-14-18/index.html` (not committed). Five 
 
 - On photo 1 contemporary the first wording had kept the railings too, so the loss was seen on one modern render only.
 - **Photo 7 tested railings, not enclosure.** The v3 picture the user ticked had its balconies glazed in; this render without the sentence dropped the railings but did not glaze the balconies. It does not show that the sentence stops glazing.
-- **Not covered by the sentence, and the user's call:** on photo 1 the ground floor on columns got panels or glass between some of the columns in every render, with and without the sentence. The sentence names terraces and balconies only. Whether that ground floor counts as an open floor to keep open, or as missing walls between columns (which may be filled), is not decided (D5.6); the user has been asked.
+- **Not covered by the sentence, and the user's call:** on photo 1 the ground floor on columns got panels or glass between some of the columns in every render, with and without the sentence. The sentence names terraces and balconies only. Whether that ground floor counts as an open floor to keep open, or as missing walls between columns (which may be filled), was the user's call: it counts as an open floor (D5.10).
+
+### The third wording: an open ground floor on columns stays open (2026-12-06, `ee9cd62`)
+
+Page: `bench-out/terrace3-2026-12-06T08-11-25/index.html` (not committed). Two renders (photo 1 modern and contemporary), BFL only, one at a time, **$0.20 of the $0.50 cap**: one try each, 57 s and 49 s; the contemporary one met a busy answer (429) from BFL, which the broker handled (put back in line, retried after 1.4 s) and which the spend count correctly did not bill. Same photo analysis, the voted design and today's compositing; Gemini and the check off. The prompts differ only by the sentence (byte for byte against the second-wording prompts of the last run). **One render per picture: samples, not proof.**
+
+| Picture | Open floor under the top block | Small upper balconies | Ground floor on columns |
+|---|---|---|---|
+| modern, second wording, render 1 (earlier) | stays open | railings | grey panel wall in the middle bays |
+| modern, second wording, render 2 (earlier) | stays open | railings | panels, a door and glass between some columns |
+| modern, **third wording** | stays open (columns, beams, railings) | railings | bays open (the background shows through on the left, railings on the right), one bay with a glazed entrance door |
+| contemporary, second wording (earlier) | stays open | railings | open on columns |
+| contemporary, **third wording** | stays open | railings | bays open (the background shows through on the left, railings and planters on the right), one bay with a glazed entrance door |
+
+- The site cabin in front of the ground floor is gone in both new renders. It is a compositing matter, not the sentence: the photo reader calls the cabin "wall", so the composite takes the render's version of that spot (item 3 of D5.10).
 
 ### To run the gate
 
