@@ -14,7 +14,11 @@ import { allowedChanges } from '../src/prompts.js';
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'facade4_14m.jpg');
 let fake, tmp, photos;
 
+// The amounts and model names below are FLUX 3's ($0.10 a design, $0.048 an idea, /v1/flux-3-image): these tests run the rollback
+// configuration (decisions.md D9). The default model, FLUX 3.1, has its own prices and request tests in flux31.test.js.
+const savedPaths = { BFL_FINAL_PATH: process.env.BFL_FINAL_PATH, BFL_REEL_PATH: process.env.BFL_REEL_PATH };
 before(async () => {
+  Object.assign(process.env, { BFL_FINAL_PATH: '/v1/flux-3-image', BFL_REEL_PATH: '/v1/flux-3-image' });
   fake = await startFakeProviders({ timeScale: 0.05, seed: 7 });
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-compare-'));
   photos = path.join(tmp, 'photos');
@@ -24,7 +28,10 @@ before(async () => {
   Object.assign(process.env, fake.env(), { SIGNING_KEY: 'compare-signing-key-0123456789abcdef', TERUCON_VISION_THREADS: '1' });
   for (const k of ['GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON']) delete process.env[k];
 });
-after(async () => { await fake.close(); });
+after(async () => {
+  await fake.close();
+  for (const [k, v] of Object.entries(savedPaths)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+});
 
 /** Run the script with nothing from the developer's own .env, into its own folders. */
 async function run(extra) {

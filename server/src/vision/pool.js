@@ -19,7 +19,23 @@ export class VisionPool {
     this.closed = false;
     this.inline = null;
     this._seq = 0;
+    this._taskStats = new Map();
     for (let i = 0; i < this.size; i++) this.workers.push(this._spawn());
+  }
+
+  _record(task, waitMs, runMs, ok) {
+    const wMs = Math.max(0, waitMs);
+    const rMs = Math.max(0, runMs);
+    let s = this._taskStats.get(task);
+    if (!s) this._taskStats.set(task, s = { count: 0, failed: 0, waitMs: 0, runMs: 0, maxWaitMs: 0, maxRunMs: 0 });
+    s.count += 1;
+    if (!ok) s.failed += 1;
+    s.waitMs += wMs;
+    s.runMs += rMs;
+    if (wMs > s.maxWaitMs) s.maxWaitMs = wMs;
+    if (rMs > s.maxRunMs) s.maxRunMs = rMs;
+    const busy = this.workers.filter((slot) => slot.busy).length;
+    log.info('vision %s: wait=%ss run=%ss%s (queued=%d, busy=%d/%d)', task, (wMs / 1000).toFixed(3), (rMs / 1000).toFixed(3), ok ? '' : ' [failed]', this.queue.length, busy, this.size);
   }
 
   _spawn() {
@@ -32,6 +48,8 @@ export class VisionPool {
       if (!job || job.id !== m.id) return;
       clearTimeout(job.timer);
       slot.busy = null;
+      const nowMs = performance.now();
+      this._record(job.task, job.startedAt - job.enqueuedAt, nowMs - job.startedAt, m.ok);
       if (m.ok) job.resolve(m.result); else job.reject(Object.assign(new Error(m.error.message), { remoteStack: m.error.stack }));
       this._pump();
     });
@@ -39,7 +57,12 @@ export class VisionPool {
       const job = slot.busy;
       slot.busy = null;
       slot.ready = false;
-      if (job) { clearTimeout(job.timer); job.reject(new Error(`vision worker ${why}`)); }
+      if (job) {
+        clearTimeout(job.timer);
+        const nowMs = performance.now();
+        this._record(job.task, job.startedAt - job.enqueuedAt, nowMs - job.startedAt, false);
+        job.reject(new Error(`vision worker ${why}`));
+      }
       if (!this.closed) {
         log.warn('vision worker %s; starting a new one', why);
         const i = this.workers.indexOf(slot);
@@ -57,7 +80,7 @@ export class VisionPool {
     if (this.closed) return Promise.reject(new Error('vision pool is closed'));
     if (this.size === 0) return this._inline(task, payload);
     return new Promise((resolve, reject) => {
-      this.queue.push({ id: ++this._seq, task, payload, resolve, reject });
+      this.queue.push({ id: ++this._seq, task, payload, resolve, reject, enqueuedAt: performance.now(), startedAt: 0 });
       this._pump();
     });
   }
@@ -67,7 +90,17 @@ export class VisionPool {
       this.inline = (async () => { const cv = await import('./cv.js'); await cv.initCv(); return (await import('./tasks.js')).tasks; })();
     }
     const tasks = await this.inline;
-    return tasks[task](payload);
+    const fn = tasks[task];
+    const t0 = performance.now();
+    try {
+      if (!fn) throw new Error(`unknown vision task ${task}`);
+      const res = await fn(payload);
+      this._record(task, 0, performance.now() - t0, true);
+      return res;
+    } catch (e) {
+      this._record(task, 0, performance.now() - t0, false);
+      throw e;
+    }
   }
 
   _pump() {
@@ -75,6 +108,7 @@ export class VisionPool {
       if (!this.queue.length) return;
       if (slot.busy || !slot.ready) continue;
       const job = this.queue.shift();
+      job.startedAt = performance.now();
       slot.busy = job;
       job.timer = setTimeout(() => {
         log.error('vision task %s timed out after %ds; restarting its worker', job.task, TASK_TIMEOUT_MS / 1000);
@@ -84,7 +118,21 @@ export class VisionPool {
     }
   }
 
-  get stats() { return { workers: this.size, busy: this.workers.filter((s) => s.busy).length, queued: this.queue.length }; }
+  get stats() {
+    const round3 = (n) => Math.round(n) / 1000;
+    const tasks = {};
+    for (const [name, s] of this._taskStats) {
+      tasks[name] = {
+        count: s.count,
+        failed: s.failed,
+        wait_avg_s: round3(s.waitMs / s.count),
+        wait_max_s: round3(s.maxWaitMs),
+        run_avg_s: round3(s.runMs / s.count),
+        run_max_s: round3(s.maxRunMs),
+      };
+    }
+    return { workers: this.size, busy: this.workers.filter((s) => s.busy).length, queued: this.queue.length, tasks };
+  }
 
   async close() {
     this.closed = true;

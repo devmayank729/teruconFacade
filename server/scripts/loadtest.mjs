@@ -4,7 +4,12 @@
 // floor reading) run for real on this machine.
 //
 //   node scripts/loadtest.mjs --sessions 10 [--label baseline] [--time-scale 1] [--spread 5] [--threads 2] [--think-s 0]
-//                             [--bfl-latency-scale 1] [--broker 0|1] [--no-more] [--timeout-s 1200] [--out DIR] [--no-write] [--no-fail]
+//                             [--bfl-latency-scale 1] [--broker 0|1] [--no-warmup] [--no-more] [--timeout-s 1200] [--out DIR] [--no-write] [--no-fail]
+//
+// The broker holds the BFL lane at BFL_MIN_CONCURRENT (8) for the first 10 minutes after a process starts (review fix 29bbada: tasks
+// accepted by BFL before a restart are not recovered, so a new process must not fill the account at once), and this script starts a
+// fresh process, so by default a run measures that restart limit, not steady state. --no-warmup ends it before the first request:
+// steady state, the only way to compare with the Phase 1 runs of 2026-12-04, which predate the limit and ran at 22.
 //
 // Each simulated visitor: creates a session, answers purpose and budget, uploads the fixture photo (starts spread over
 // --spread seconds), waits for the photo read, sends the rest of the brief with start_finals, asks for "More ideas" once
@@ -37,7 +42,7 @@ const r1 = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : null);
 const r2 = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : null);
 
 function parseArgs(argv) {
-  const a = { sessions: 10, label: null, timeScale: 1, spread: 5, threads: null, thinkS: 0, bflScale: 1, broker: null, more: true, timeoutS: 1200, out: path.join(REPO, 'docs', 'v3'), write: true, fail: true };
+  const a = { sessions: 10, label: null, timeScale: 1, spread: 5, threads: null, thinkS: 0, bflScale: 1, broker: null, more: true, timeoutS: 1200, out: path.join(REPO, 'docs', 'v3'), write: true, fail: true, warmup: true };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const val = () => argv[++i];
@@ -54,6 +59,7 @@ function parseArgs(argv) {
     else if (k === '--no-more') a.more = false;
     else if (k === '--no-write') a.write = false;
     else if (k === '--no-fail') a.fail = false;
+    else if (k === '--no-warmup') a.warmup = false;
     else if (k === '-h' || k === '--help') a.help = true;
     else throw new Error(`unknown argument ${k}`);
   }
@@ -111,8 +117,10 @@ function openEvents(base, sid, tok) {
   return { events, waitFor, waitCount, reconnects: () => reconnects, close: () => ac.abort() };
 }
 
-/** One visitor, start to finish. Returns its record (times in seconds from the run start, durations in seconds). */
-async function runSession(i, ctx) {
+/** One visitor, start to finish. Returns its record (times in seconds from the run start, durations in seconds).
+ *  ctx: { base, T0, startAt, photo (bytes), args: { thinkS, more }, deadline }, and optionally `mime` / `fileName` of the photo and
+ *  `briefExtra`, fields that replace the load test's brief (scripts/staging.mjs sends the whole facade, not floors 1 to 3). */
+export async function runSession(i, ctx) {
   const { base, T0, startAt, photo, args, deadline } = ctx;
   const rel = () => clock() - T0;
   const rec = { i, complete: false, marks: {}, d: {}, counts: {}, notes: [] };
@@ -128,7 +136,7 @@ async function runSession(i, ctx) {
     const purpose = { type: 'commercial', subtype: 'Business centre' }, budget = { tier: 1, magnitude: 45, unsure: false };
     await json('PATCH', `/sessions/${sid}/brief`, { schema: 'brief.v1', client_rev: 1, door: 'D2', purpose, budget }, tok);
     const form = new FormData();
-    form.append('file', new Blob([photo], { type: 'image/jpeg' }), 'p.jpg');
+    form.append('file', new Blob([photo], { type: ctx.mime || 'image/jpeg' }), ctx.fileName || 'p.jpg');
     const up = await fetch(`${base}/sessions/${sid}/photo`, { method: 'POST', headers: { authorization: 'Bearer ' + tok }, body: form });
     if (up.status !== 202) throw new Error(`upload answered ${up.status}`);
     const pid = (await up.json()).photo_id;
@@ -144,6 +152,7 @@ async function runSession(i, ctx) {
       schema: 'brief.v1', client_rev: 2, door: 'D2', stage: 'review', start_finals: true, photo_id: pid, purpose, budget,
       floors: { value: 4, confirmed: true }, scope: { mode: 'floors', floors: [1, 2, 3], zones: [], mask_id: null }, remove: ['vehicles'],
       systems: [{ key: 'acp', sub: null }, { key: 'glass', sub: 'semi' }], notes: 'keep the ground floor simple', avoid: ['mirror'],
+      ...(ctx.briefExtra || {}),
     };
     const tFinals = clock();
     const r = await json('PATCH', `/sessions/${sid}/brief`, brief, tok);
@@ -277,7 +286,10 @@ export async function main(argv = process.argv.slice(2)) {
   const app = await start({ port: 0, settings: false, background: false });
   const base = `http://127.0.0.1:${app.port}`;
   const rt = app.rt;
-  const meta = { date: day, label, sessions: args.sessions, time_scale: args.timeScale, vision_threads: rt.vision.size, spread_s: args.spread, think_s: args.thinkS, bfl_latency_scale: args.bflScale, broker: rt.broker ? 1 : 0, bfl_p0_reserve: rt.broker ? rt.broker.stats().lanes.bfl.reserve : null, more_ideas: args.more, node: process.version, host: `${os.platform()} ${os.arch()}, ${os.availableParallelism()} cores`, git: gitInfo() };
+  // Steady state (--no-warmup): the restart limit on the BFL lane (see the header) is over before the first request.
+  const bflLane = rt.broker ? rt.broker.lanes.get('bfl') : null;
+  if (!args.warmup && bflLane) bflLane.warming = false;
+  const meta = { date: day, label, sessions: args.sessions, time_scale: args.timeScale, vision_threads: rt.vision.size, spread_s: args.spread, think_s: args.thinkS, bfl_latency_scale: args.bflScale, broker: rt.broker ? 1 : 0, bfl_p0_reserve: rt.broker ? rt.broker.stats().lanes.bfl.reserve : null, bfl_restart_limit: rt.broker ? (args.warmup ? 'on (the lane is held at its minimum for the run)' : 'off (steady state)') : null, more_ideas: args.more, node: process.version, host: `${os.platform()} ${os.arch()}, ${os.availableParallelism()} cores`, git: gitInfo() };
   console.log(`Running ${args.sessions} session(s) at TIME_SCALE ${args.timeScale} against the in-process app on ${base} ...`);
 
   const watch = rt.broker ? watchPriorityOrder(rt.broker) : null; // independent of the broker's own violation counter

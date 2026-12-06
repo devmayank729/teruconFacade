@@ -10,10 +10,17 @@ export const DEFAULTS = {
   CORS_ORIGINS: '*',
   BFL_API_KEY: '',
   BFL_BASE: 'https://api.bfl.ai',
+  // FLUX 3 Image. FLUX 3.1 Image is supported and OFF: set both paths to /v1/flux-3.1-image to use it (BFL_IMAGE_MODE then picks quality
+  // or fast). On 2026-12-06 it failed the user's check on the prompt we ship, 2 of 5 inputs for Quality and 0 of 5 for Fast, because it
+  // closes balconies, floors and ground floors that FLUX 3 keeps open (docs/v3/decisions.md D9.4 and D9.5).
   BFL_FINAL_PATH: '/v1/flux-3-image',
   // The inspiration reel renders on the full model (it redesigns, not just recolours); klein is the fallback.
   BFL_REEL_PATH: '/v1/flux-3-image',
   BFL_REEL_FALLBACK_PATH: '/v1/flux-3-image-klein',
+  // FLUX 3.1 Image (BFL_*_PATH=/v1/flux-3.1-image): "quality" (BFL's own default and ours; fine detail, consistency across
+  // references) or "fast" (volume and latency; 40 to 67% of quality's list price, 67% at our 2k finals). Ignored on the FLUX 3
+  // and Klein paths.
+  BFL_IMAGE_MODE: 'quality',
   // Finals render at this tier (about 4 MP for "2k") in the photo's own aspect; "2k" finals are their own HD file.
   FINAL_RESOLUTION: '2k',
   REEL_RESOLUTION: '1k',

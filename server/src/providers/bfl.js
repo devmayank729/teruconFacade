@@ -2,6 +2,7 @@
 import { env } from '../config.js';
 import { BflTaskOutstanding, LaneBusy, RenderError } from '../errors.js';
 import { log } from '../log.js';
+import { bflFamily, bflMode, bflModelId } from '../pricing.js';
 import { b64, errMessage, now, sleep } from '../util.js';
 
 export { RenderError };
@@ -14,6 +15,17 @@ const CONNECT_ERRORS = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_E
 function errCode(e) { return e?.cause?.code || e?.code; }
 
 const r2 = (n) => Math.round(n * 100) / 100;
+
+/** The size argument as FLUX 3.1 spells it. "match_input" is "match_first_image" (without a reference image there is nothing to
+ *  match: 1k, as on FLUX 3); FLUX 3's tiers 768sq and 1.5k have no 3.1 name, 1MP and 2MP are the nearest; "1k", "2k" and "4k"
+ *  are the same on both. */
+export function resolution31(resolution, hasRefs) {
+  const r = String(resolution || '').toLowerCase();
+  if (r === 'match_input' || r === 'match_first_image') return hasRefs ? 'match_first_image' : '1k';
+  if (r === '768sq' || r === '768') return '1MP';
+  if (r === '1.5k') return '2MP';
+  return resolution;
+}
 
 /** Running total of a duration: how many, the sum and the longest. */
 class Timing {
@@ -71,11 +83,36 @@ export class BFL {
   get enabled() { return !!this.key; }
 
   /** Optional fields each FLUX 3 endpoint's schema does not take (additionalProperties is false), so the first request
-   *  does not cost a 422 round trip: flux-3-image has no output_format; klein has no grounding. */
+   *  does not cost a 422 round trip: flux-3-image has no output_format; klein has no grounding. FLUX 3.1 takes both. */
   static knownRefused(path) {
-    if (path.includes('klein')) return new Set(['grounding']);
-    if (path.includes('flux-3-image')) return new Set(['output_format']);
+    const family = bflFamily(path);
+    if (family === 'klein') return new Set(['grounding']);
+    if (family === 'flux3') return new Set(['output_format']);
     return new Set();
+  }
+
+  /** The request body. FLUX 3 (and Klein, and any other path) as always. FLUX 3.1 (`/v1/flux-3.1-image`, docs/v3/decisions.md
+   *  D9.1) differs in four ways: `mode` ("quality" or "fast"); `grounding` is the string "off", not a boolean (a boolean is a 422
+   *  that cannot be repaired by dropping a field); sizes are `match_first_image` where FLUX 3 said `match_input`; and an `auto`
+   *  aspect ratio is chosen from the prompt, not from the photo, so an edit must ask for the first image's. */
+  static requestBody(path, prompt, refs, resolution, aspect, mode = null) {
+    const safety = Number.parseInt(env('BFL_SAFETY_TOLERANCE'), 10) || 2;
+    if (bflFamily(path) === 'flux31') {
+      return {
+        prompt, aspect_ratio: refs.length ? (aspect === 'auto' ? 'match_first_image' : aspect) : (aspect !== 'auto' ? aspect : '4:3'),
+        resolution: resolution31(resolution, refs.length > 0), safety_tolerance: safety, output_format: 'jpeg', grounding: 'off', mode: bflMode(mode),
+      };
+    }
+    const body = {
+      prompt, aspect_ratio: refs.length ? aspect : (aspect !== 'auto' ? aspect : '4:3'),
+      resolution, safety_tolerance: safety,
+      output_format: 'jpeg', grounding: false,
+    };
+    if (resolution === 'match_input' && (!refs.length || path.includes('klein'))) {
+      delete body.resolution;
+      if (!refs.length) body.resolution = '1k';
+    }
+    return body;
   }
 
   /** Only BFL's own hosts may receive the API key (the polling URL comes from a response body). */
@@ -114,10 +151,10 @@ export class BFL {
    *  `bfl_unavailable` (not `bfl_busy`: the account was not the problem). */
   async generate(path, prompt, refs, resolution, aspect = 'auto', timeout = 300, tag = '', opts = {}) {
     try {
-      const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag, opts.busyMode === 'throw');
+      const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag, opts.busyMode === 'throw', opts.mode, opts.onAccepted);
       this.creditsEmptyLogged = false;
       this.stats.ok++;
-      this.stats.path(path).ok++;
+      this.stats.path(bflModelId(path, opts.mode)).ok++;
       return buf;
     } catch (e) {
       if (e instanceof LaneBusy) { this.stats.busy_handed_back++; throw e; } // not a failure: the broker retries it
@@ -128,18 +165,11 @@ export class BFL {
     }
   }
 
-  async #generate(path, prompt, refs, resolution, aspect, timeout, tag, throwOnBusy) {
-    const bs = this.stats, ps = bs.path(path);
+  async #generate(path, prompt, refs, resolution, aspect, timeout, tag, throwOnBusy, modeArg = null, onAccepted = null) {
+    const family = bflFamily(path), mode = family === 'flux31' ? bflMode(modeArg) : null;
+    const bs = this.stats, ps = bs.path(bflModelId(path, mode));
     const t0 = now();
-    const body = {
-      prompt, aspect_ratio: refs.length ? aspect : (aspect !== 'auto' ? aspect : '4:3'),
-      resolution, safety_tolerance: Number.parseInt(env('BFL_SAFETY_TOLERANCE'), 10) || 2,
-      output_format: 'jpeg', grounding: false,
-    };
-    if (resolution === 'match_input' && (!refs.length || path.includes('klein'))) {
-      delete body.resolution;
-      if (!refs.length) body.resolution = '1k';
-    }
+    const body = BFL.requestBody(path, prompt, refs, resolution, aspect, mode);
     for (const k of new Set([...(this.refused.get(path) || []), ...BFL.knownRefused(path)])) delete body[k];
     if (refs.length) body.images = refs.slice(0, 10).map((r) => b64(r));
     const headers = { 'x-key': this.key, accept: 'application/json', 'content-type': 'application/json' };
@@ -216,8 +246,13 @@ export class BFL {
       throw new RenderError('bfl_busy', 'BFL did not accept the request');
     }
     const tAcc = now();
-    const reported = Number(job.cost);
+    const reported = job.cost === null || job.cost === undefined ? NaN : Number(job.cost); // credits; null / missing = BFL did not say
     if (Number.isFinite(reported)) { bs.reported_n++; bs.reported_cost += reported; }
+    // A caller may ask to be told, the moment BFL has accepted the task, what BFL says it costs (credits; null if it did not say), so a
+    // paid script can keep its own books per call. A hook must never fail a render.
+    if (typeof onAccepted === 'function') {
+      try { onAccepted({ cost: Number.isFinite(reported) ? reported : null, input_mp: job.input_mp ?? null, output_mp: job.output_mp ?? null, path, mode }); } catch { /* ignored */ }
+    }
     bs.accepted++;
     bs.t.accepted.add(tAcc - t0);
     const byId = job.id ? `${this.base}/v1/get_result?id=${encodeURIComponent(job.id)}` : null;
@@ -249,7 +284,8 @@ export class BFL {
         const queued = tWork !== null && tWork > tAcc + 0.6 ? `, queued at BFL ${(tWork - tAcc).toFixed(1)}s` : '';
         log.info('BFL %s%s: accepted in %ss (%d busy), ready %ss later%s, download %ss; %ss in all%s', path, suffix,
           (tAcc - t0).toFixed(1), busy, (tReady - tAcc).toFixed(1), queued, (now() - tReady).toFixed(1), (now() - t0).toFixed(1),
-          Number.isFinite(reported) ? `; BFL reported cost ${reported}` : '');
+          (mode ? `; mode ${mode}` : '') + (Number.isFinite(reported) ? `; BFL reported cost ${reported}` : '')
+            + (job.output_mp != null && Number.isFinite(Number(job.output_mp)) ? ` (${Number(job.output_mp)} MP out)` : ''));
         return buf;
       }
       if (['Error', 'Failed', 'Content Moderated', 'Request Moderated', 'Task not found'].includes(st)) {

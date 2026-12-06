@@ -28,3 +28,16 @@
 
 - [ ] For the fastest configuration rollback, set `BROKER=0` in the actual service environment, restart the **single** process without overlap, and verify the broker is off. This restores direct provider calls and the default 64 render workers, but is not exactly the prior code on all error paths; it removes the broker's concurrency control and session cost guard and restores the old BFL busy/fallback behavior. Existing accepted BFL tasks may still be active across the restart.
 - [ ] For a code rollback, use the normal release process to revert the appropriate Phase 1 commits in reverse dependency order, review the resulting diff, test it, and deploy it as a new revision. The review fix commits, newest first: `5c32b5f` (refusals), `29bbada`, `ce6894b`, `a29df97`, `7727255`, `f231453`, `a1d6a07` and `0180593`. Reverting only those fixes does **not** remove Phase 1. Preserve the separate prompt hotfix if it is still wanted, and account for any later commits (Phase 5 is on `main` too) when preparing the rollback.
+
+## FLUX 3.1 Image (supported, off; `docs/v3/decisions.md` D9)
+
+FLUX 3.1 Image is in the code and **not** the default. On the prompt we ship it passed 2 of 5 design inputs in Quality and 0 of 5 in Fast (4 were needed): it glazes in balconies, flattens balcony bands and adds guard rails that FLUX 3 does not (D9.4 and D9.5). The release runs on FLUX 3.
+
+- [ ] Leave `BFL_FINAL_PATH` and `BFL_REEL_PATH` unset, or set to `/v1/flux-3-image`. Leave `BFL_IMAGE_MODE` unset: it only matters when the paths name FLUX 3.1.
+- [ ] **If you switch FLUX 3.1 on** (both paths `/v1/flux-3.1-image`, then restart the single process without overlap):
+  - **Cost.** BFL billed a 4 MP edit at 14 credits ($0.14) in Quality and 5.5 ($0.055) in Fast on 2026-12-06, half the list price (Quality $0.28, Fast $0.11) because of its 50% promotion until **17 December**; FLUX 3 costs $0.10. After the promotion a session (8 ideas and 4 designs) is about $1.46 at list on Quality, against about $0.78 on FLUX 3. The estimate in the generation log (`usd_est`), `SESSION_MAX_USD` and the scripts' caps use list prices; BFL's own cost is logged beside it (`BFL reported cost N` in the server log, `reported_cost` in `/health?deep=1` under `bfl_stats`).
+  - **Speed.** BFL rendered a 4 MP edit in 3 to 8 s (a call took 12 to 17 s) against 35 to 47 s (48 to 59 s) on FLUX 3.
+  - **Concurrency.** BFL's integration guide says 24 concurrent requests for most endpoints and does not name FLUX 3.1 as an exception, so `BFL_MAX_CONCURRENT=22` stands. Not confirmed with BFL.
+  - **Watch** the share of renders showing a glazed-in balcony or open floor, added guard rails or entrances, and a rise in `bfl_rejected` with HTTP 422 (BFL changed the schema: `additionalProperties` is false, `grounding` is a string).
+  - **Back to FLUX 3** is the same two settings in reverse; nothing else changes (the FLUX 3 request is unchanged whatever the 3.1 settings, and a test pins it).
+- [ ] **Credits.** A 402 (credits used up) ends a render as `bfl_rejected` and the usual fallbacks run (ideas on Klein, designs on Gemini, then a layout draft); nothing in the server polls the balance. Keep an eye on it in the BFL dashboard, or turn on BFL's auto top-up (https://docs.bfl.ai/account_management/credits_billing).
