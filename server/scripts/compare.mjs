@@ -5,9 +5,13 @@
 //   node scripts/compare.mjs                          what it would do and cost; nothing is called
 //   node scripts/compare.mjs --yes                    render the pairs into bench-out/compare-<time>/
 //   node scripts/compare.mjs --vote <run folder>      the voting page on http://127.0.0.1:8765
+//   node scripts/compare.mjs --review [--yes]         the Phase 4 review instead (scripts/review.mjs): four designs against four
 //
 // Options: --photos DIR (bench/photos)  --n 10  --designs modern,contemporary  --ideas 2  --max-usd (BENCH_MAX_USD, 5)
 //          --brief file.json  --out DIR (bench-out)  --settings FILE (server/.env)  --voter NAME  --port 8765  --docs DIR (docs/v3)
+//          --review only: --from N (start at photo N, the earlier numbers are not drawn)  --keep RUN (carry the finished buildings before
+//          --from over from that review run folder, so one folder holds all the buildings to vote on)
+//          A run stops at the first BFL "no credits" answer (HTTP 402): "BFL credits are empty", with the spend so far.
 //
 // Pass rule (in the saved votes): for designs and for ideas separately, B wins or ties on at least 80% of pairs with at least 14
 // voted; and no B image is ticked for invented floors or openings. An idea the check turns down leaves B with nothing to show:
@@ -59,13 +63,15 @@ export const askedLines = (text) => String(text).replace(/\.$/, '').split('.\n')
 
 export function parseArgs(argv) {
   const a = {
-    yes: false, vote: null, photos: path.join(REPO, 'bench', 'photos'), n: 10, designs: ['modern', 'contemporary'], ideas: 2, maxUsd: null, brief: null,
+    yes: false, vote: null, review: false, photos: path.join(REPO, 'bench', 'photos'), n: 10, designs: ['modern', 'contemporary'], ideas: 2, maxUsd: null, brief: null,
     out: path.join(REPO, 'bench-out'), envFile: path.join(SERVER, '.env'), voter: null, port: 8765, docs: path.join(REPO, 'docs', 'v3'), help: false,
+    from: 1, keep: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) throw new Error(`${k} needs a value`); return v; };
     if (k === '--yes') a.yes = true;
+    else if (k === '--review') a.review = true;
     else if (k === '--vote') a.vote = path.resolve(val());
     else if (k === '--photos') a.photos = path.resolve(val());
     else if (k === '--n') a.n = Number(val());
@@ -77,6 +83,8 @@ export function parseArgs(argv) {
     else if (k === '--settings') a.envFile = path.resolve(val()); // not --env-file: node itself takes that one
     else if (k === '--voter') a.voter = val().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || null;
     else if (k === '--port') a.port = Number(val());
+    else if (k === '--from') a.from = Number(val());
+    else if (k === '--keep') a.keep = path.resolve(val());
     else if (k === '--docs') a.docs = path.resolve(val());
     else if (k === '--help' || k === '-h') a.help = true;
     else throw new Error(`unknown argument ${k}`);
@@ -84,6 +92,8 @@ export function parseArgs(argv) {
   if (!(a.n >= 1)) throw new Error('--n must be at least 1');
   if (!(a.ideas >= 0 && a.ideas <= 4)) throw new Error('--ideas takes 0 to 4 (the ideas of a first round)');
   if (a.maxUsd !== null && !(a.maxUsd > 0)) throw new Error('--max-usd must be above 0');
+  if (!Number.isInteger(a.from) || a.from < 1) throw new Error('--from takes a photo number, 1 or more');
+  if (a.keep && a.from < 2) throw new Error('--keep needs --from 2 or more: it carries over the buildings before that number');
   return a;
 }
 
@@ -131,6 +141,61 @@ export function voteSummary(votes, { pairs = [], no_image: noImage = [] } = {}) 
   };
   const designs = of('design'), ideas = of('idea');
   return { designs, ideas, pass: designs.pass && ideas.pass && designs.invented_in_b + ideas.invented_in_b === 0 };
+}
+
+// ------------------------------------------------------------------------------------------------ shared by both runs
+
+/** The cap: every paid render goes through viaBroker with its price estimate, and one that would pass `maxUsd` is refused.
+ *  `spend.spent_usd_est` is the running total; `spend.hit` turns true once something was refused.
+ *  The first BFL "no credits" answer (HTTP 402, code bfl_credits_empty) stops the whole run: `spend.empty` and `spend.hit` turn
+ *  true, the refused render is taken off the total (nothing was drawn or billed), and every later call is refused, so no
+ *  fallback model is paid for a run that cannot finish. */
+export function capRenders(rt, spend, maxUsd) {
+  const viaBroker = rt.viaBroker.bind(rt);
+  const round = (n) => Math.round(n * 1e4) / 1e4;
+  rt.viaBroker = async (opts, fn) => {
+    if (spend.empty) throw new BrokerReject('bench_credits_empty', 'BFL credits are empty');
+    let est = 0;
+    if (opts.estUsd > 0) {
+      if (spend.spent_usd_est + opts.estUsd > maxUsd + 1e-9) { spend.hit = true; throw new BrokerReject('bench_cap', `the $${maxUsd} cap`); }
+      est = opts.estUsd;
+      spend.spent_usd_est = round(spend.spent_usd_est + est);
+    }
+    try {
+      return await viaBroker(opts, fn);
+    } catch (e) {
+      if (e?.code === 'bfl_credits_empty') { spend.empty = true; spend.hit = true; spend.spent_usd_est = round(spend.spent_usd_est - est); }
+      throw e;
+    }
+  };
+}
+
+/** The closing line of a run that stopped on money, or null: BFL's credits ran out, or the cap was reached. */
+export function stopNote(spend, maxUsd) {
+  if (spend.empty) return `BFL credits are empty. The run stopped at the first HTTP 402, with about $${spend.spent_usd_est.toFixed(2)} spent on renders before it.`;
+  if (spend.hit) return `Stopped at the cap: about $${spend.spent_usd_est.toFixed(2)} of $${maxUsd.toFixed(2)}.`;
+  return null;
+}
+
+/** One bench photo through the app's photo read, without the upload route (which would start idea renders).
+ *  { sid, pid, sess } or { why: 'unreadable' | 'rejected', error } . */
+export async function readBenchPhoto(rt, file, brief) {
+  const { photoKeys } = await import('../src/pipeline/common.js');
+  const { photoJob } = await import('../src/pipeline/photo.js');
+  const { newId } = await import('../src/util.js');
+  const { loadRgb, toJpeg } = await import('../src/vision/image.js');
+  const doc = await rt.store.createSession(brief.door, {});
+  const sid = doc._id, pid = newId('ph');
+  try {
+    const img = await loadRgb(fs.readFileSync(file), 2400);
+    if (Math.min(img.w, img.h) < MIN_PHOTO_SIDE) throw new Error('too small, the app would refuse it');
+    await rt.media.put(photoKeys(sid, pid).orig, await toJpeg(img.data, img.w, img.h, 93));
+    await rt.store.set(sid, { brief, photo: { photo_id: pid, status: 'reading', w: img.w, h: img.h } });
+    await photoJob.run(rt, sid, pid); // no ideas are planned and no designs started, so this renders nothing
+  } catch (e) { return { why: 'unreadable', error: e.message }; }
+  const sess = await rt.store.getSession(sid);
+  if ((sess.photo || {}).status !== 'ready') return { why: 'rejected', error: 'rejected by the photo read' };
+  return { sid, pid, sess };
 }
 
 // ------------------------------------------------------------------------------------------------ rendering
@@ -187,17 +252,17 @@ async function render(args, out) {
   const { Runtime } = await import('../src/runtime.js');
   const { designContext, planFinals, planReel } = await import('../src/design.js');
   const { photoKeys, loadPhotoInputs } = await import('../src/pipeline/common.js');
-  const { photoJob } = await import('../src/pipeline/photo.js');
   const { registerJobs } = await import('../src/pipeline/index.js');
   const { renderOnPhoto } = await import('../src/pipeline/render.js');
   const { REEL_REJECTED, renderReelFromPhoto } = await import('../src/pipeline/reel.js');
-  const { newId } = await import('../src/util.js');
   const { loadRgb, toJpeg } = await import('../src/vision/image.js');
 
   const rt = registerJobs(new Runtime());
   const key = {};
+  const spend = { spent_usd_est: 0, hit: false };
   const results = { run: path.basename(run), date: stamp.slice(0, 10), configs: CONFIGS, max_usd: maxUsd, spent_usd_est: 0, pairs: [], no_image: [], skipped: [] };
   const save = () => {
+    results.spent_usd_est = spend.spent_usd_est;
     fs.writeFileSync(path.join(run, 'key.json'), JSON.stringify(key, null, 1));
     fs.writeFileSync(path.join(run, 'results.json'), JSON.stringify(results, null, 1));
   };
@@ -205,36 +270,19 @@ async function render(args, out) {
   const keep = (name, image) => { const file = path.join('rejected', `${name}.jpg`); fs.writeFileSync(path.join(run, file), image); return file; };
   try {
     if (!rt.bfl.enabled || !rt.gemini.enabled) { out('BFL_API_KEY and Gemini credentials are both needed (B is checked by Gemini).'); return 1; }
-    // The cap: every paid render goes through viaBroker with its price estimate. One that would pass the cap is refused.
-    let capHit = false;
-    const viaBroker = rt.viaBroker.bind(rt);
-    rt.viaBroker = (opts, fn) => {
-      if (opts.estUsd > 0) {
-        if (results.spent_usd_est + opts.estUsd > maxUsd + 1e-9) { capHit = true; return Promise.reject(new BrokerReject('bench_cap', `the $${maxUsd} cap`)); }
-        results.spent_usd_est = Math.round((results.spent_usd_est + opts.estUsd) * 1e4) / 1e4;
-      }
-      return viaBroker(opts, fn);
-    };
+    capRenders(rt, spend, maxUsd);
 
     const brief = { ...BENCH_BRIEF, ...(args.brief ? JSON.parse(fs.readFileSync(args.brief, 'utf8')) : {}) };
-    for (let i = 0; i < photos.length && !capHit; i++) {
+    for (let i = 0; i < photos.length && !spend.hit; i++) {
       const no = i + 1, tag = `p${String(no).padStart(2, '0')}`;
-      const doc = await rt.store.createSession(brief.door, {});
-      const sid = doc._id, pid = newId('ph');
-      try {
-        const img = await loadRgb(fs.readFileSync(photos[i]), 2400);
-        if (Math.min(img.w, img.h) < MIN_PHOTO_SIDE) throw new Error('too small, the app would refuse it');
-        await rt.media.put(photoKeys(sid, pid).orig, await toJpeg(img.data, img.w, img.h, 93));
-        await rt.store.set(sid, { brief, photo: { photo_id: pid, status: 'reading', w: img.w, h: img.h } });
-        out(`photo ${no}/${photos.length} (${path.basename(photos[i])}): reading ...`);
-        await photoJob.run(rt, sid, pid); // no ideas are planned and no designs started, so this renders nothing
-      } catch (e) {
-        out(`photo ${no}: could not be read (${e.message}); left out`);
-        results.skipped.push({ photo: no, why: 'unreadable' });
+      out(`photo ${no}/${photos.length} (${path.basename(photos[i])}): reading ...`);
+      const read = await readBenchPhoto(rt, photos[i], brief);
+      if (read.why) {
+        out(`photo ${no}: ${read.error}; left out`);
+        results.skipped.push({ photo: no, why: read.why });
         continue;
       }
-      const sess = await rt.store.getSession(sid);
-      if ((sess.photo || {}).status !== 'ready') { out(`photo ${no}: rejected by the photo read; left out`); results.skipped.push({ photo: no, why: 'rejected' }); continue; }
+      const { sid, pid, sess } = read;
       const cat = await rt.catalogue();
       const specs = planFinals(brief, cat, designContext(brief, cat, sess));
       for (const d of args.designs) if (!specs[d]) throw new Error(`unknown design "${d}" (one of ${Object.keys(specs).join(', ')})`);
@@ -289,18 +337,18 @@ async function render(args, out) {
         if (ideas[k]) jobs.push({ kind: 'idea', id: `${tag}-idea${k + 1}`, idea: k + 1, spec: ideas[k].spec, draw: drawIdea });
       }
       for (const job of jobs) {
-        if (capHit) break;
+        if (spend.hit) break;
         const { id, kind } = job;
         const label = { photo: no, kind, ...(kind === 'design' ? { design: job.design } : { idea: job.idea }) };
         let sides = null, why = null, models = null;
-        for (let take = 1; take <= 2 && !capHit && !sides; take++) {
+        for (let take = 1; take <= 2 && !spend.hit && !sides; take++) {
           const got = {};
           for (const name of ['A', 'B']) {
             got[name] = await job.draw(name, job.spec, id, take);
-            if (capHit) break;
-            out(`  ${id} ${name}: ${got[name].what}; about $${results.spent_usd_est.toFixed(2)} so far`);
+            if (spend.hit) break;
+            out(`  ${id} ${name}: ${got[name].what}; about $${spend.spent_usd_est.toFixed(2)} so far`);
           }
-          if (capHit) break;
+          if (spend.hit) break;
           const { A, B } = got;
           if (A.failed && B.failed) {
             // No design from either side means the image models are down: stop. An idea can fail on its own (a model that
@@ -318,7 +366,7 @@ async function render(args, out) {
           if (!why) sides = got;
           else out(`  ${id}: ${why.replace('_', ' ')}${models ? ` (A ${models[0]}, B ${models[1]})` : ''}${take === 1 ? '; drawing the pair again' : '; left out'}`);
         }
-        if (!sides) { if (!capHit) results.skipped.push({ ...label, why, ...(models ? { models } : {}) }); continue; }
+        if (!sides) { if (!spend.hit) results.skipped.push({ ...label, why, ...(models ? { models } : {}) }); continue; }
         const { A, B } = sides;
         if (B.nothing) { // nothing to vote on: a loss for B, listed apart
           results.no_image.push({ id, ...label, a_image: keep(`${id}-A`, A.image), A: A.info, B: B.info });
@@ -335,12 +383,12 @@ async function render(args, out) {
         save();
       }
     }
-    if (capHit) { results.stopped = 'cap'; out(`Stopped at the cap: about $${results.spent_usd_est.toFixed(2)} of $${maxUsd.toFixed(2)}.`); }
+    if (spend.hit) { results.stopped = spend.empty ? 'bfl_credits_empty' : 'cap'; out(stopNote(spend, maxUsd)); }
     save();
     const of = (list, kind) => list.filter((p) => p.kind === kind).length;
-    out(`To vote on: ${of(results.pairs, 'design')} design pair(s), ${of(results.pairs, 'idea')} idea pair(s). Idea pairs where B showed nothing: ${results.no_image.length}. Left out: ${results.skipped.length}. About $${results.spent_usd_est.toFixed(2)} spent on renders.`);
+    out(`To vote on: ${of(results.pairs, 'design')} design pair(s), ${of(results.pairs, 'idea')} idea pair(s). Idea pairs where B showed nothing: ${results.no_image.length}. Left out: ${results.skipped.length}. About $${spend.spent_usd_est.toFixed(2)} spent on renders.`);
     out(`Vote with:  node scripts/compare.mjs --vote ${run}`);
-    return results.pairs.length ? 0 : 1;
+    return results.pairs.length && !spend.empty ? 0 : 1;
   } finally {
     await rt.close();
   }
@@ -426,11 +474,13 @@ export async function main(argv = process.argv.slice(2), out = console.log) {
     return 0;
   }
   if (args.vote) {
-    const { server, file } = voteServer(args);
+    const isReview = JSON.parse(fs.readFileSync(path.join(args.vote, 'results.json'), 'utf8')).mode === 'review';
+    const { server, file } = isReview ? (await import('./review.mjs')).reviewServer(args) : voteServer(args);
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(args.port, '127.0.0.1', resolve); });
     out(`Vote at http://127.0.0.1:${server.address().port}  (votes are saved to ${path.relative(REPO, file)}). Press Ctrl-C when done.`);
     return new Promise(() => {});
   }
+  if (args.review) return (await import('./review.mjs')).review(args, out);
   return render(args, out);
 }
 

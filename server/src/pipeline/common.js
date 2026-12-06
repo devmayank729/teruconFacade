@@ -55,7 +55,11 @@ export async function collectSwatches(rt, spec, cat, scope = {}) {
   if (!limit) return { refs: [], images: {} };
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   const groundIn = scope.mode !== 'floors' || (scope.floors || []).some((floor) => Math.trunc(Number(floor)) === 0);
-  const ids = [spec.slots?.base, groundIn ? spec.slots?.ground : null, spec.slots?.accent, spec.glass?.pattern !== 'none' ? spec.glass?.product : null];
+  // No sample for a wall that stays: only glass picked (STRICT_SYSTEMS: `keep_walls`), or a slot or glazing the brief leaves out
+  // (SCOPED_PROMPTS: `spec.scoped`). The prompt names no product for them either, so the model would get a picture it is not told about.
+  const wall = (slot) => (spec.keep_walls || (spec.scoped && !spec.scoped.slots.includes(slot)) ? null : spec.slots?.[slot]);
+  const glazed = spec.glass?.pattern !== 'none' && (!spec.scoped || spec.scoped.glazing !== 'none');
+  const ids = [wall('base'), groundIn ? wall('ground') : null, wall('accent'), glazed ? spec.glass?.product : null];
   const images = {}, refs = [], seen = new Set();
   for (const id of ids) {
     if (!id || seen.has(id)) continue;

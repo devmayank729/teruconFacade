@@ -124,6 +124,22 @@ test('a B image that cannot be checked is never shown: the pair is drawn again o
   assert.equal(r.code, 1);
 });
 
+test('BFL credits empty: the run stops at the first 402, nothing else is paid for, and it says so', async () => {
+  const at = { http402: fake.stats.bfl.http402, accepted: fake.stats.bfl.accepted, gemini: fake.stats.gemini.image };
+  fake.set({ bflEmpty: true, structure: false });
+  let r;
+  try { r = await run(['--yes', '--ideas', '0']); } finally { fake.set({ bflEmpty: false }); }
+  assert.equal(r.code, 1);
+  assert.match(r.lines.join('\n'), /BFL credits are empty\. The run stopped at the first HTTP 402, with about \$0\.00 spent on renders before it\./);
+  assert.equal(fake.stats.bfl.http402 - at.http402, 1);
+  assert.equal(fake.stats.bfl.accepted, at.accepted);
+  assert.equal(fake.stats.gemini.image, at.gemini, 'no fallback model was paid for');
+  assert.equal(r.results.stopped, 'bfl_credits_empty');
+  assert.equal(r.results.spent_usd_est, 0);
+  assert.deepEqual(r.results.pairs, []);
+  assert.deepEqual(r.results.skipped, [], 'the photos after it were not tried');
+});
+
 // ---- ideas
 
 test('ideas: the first two of the first round, A with today\'s prompt and B with v3 and the check, whatever the shell says', async () => {

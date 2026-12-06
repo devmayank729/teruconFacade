@@ -1,14 +1,16 @@
 // The four final designs: planning, queueing, rendering, the measured estimate, HD download and the CRM hand-off.
 import { PRIORITY } from '../broker.js';
-import { VARIANTS, VARIANT_LABEL, env } from '../config.js';
-import { clientLines, designContext, planFinals, reelItems } from '../design.js';
+import { VARIANTS, VARIANT_LABEL, env, envOn } from '../config.js';
+import { clientLines, planFinals, reelItems } from '../design.js';
 import { RenderError } from '../errors.js';
 import { log } from '../log.js';
 import { bflPriceUsd } from '../pricing.js';
 import { clientOf, designSummary } from '../genlog.js';
+import { planContext } from '../requirements.js';
 import { errMessage, getPath, jsonable, now, retry, stableHash } from '../util.js';
 import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js';
 import { maybeRenderReel } from './reel.js';
+import { adoptedArt, answeredHere, designQuestion, savedDirection } from './director.js';
 import { renderOnPhoto } from './render.js';
 
 const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x : {});
@@ -19,6 +21,7 @@ export function planHashFor(spec, brief, sess) {
   // The user's own words and dislikes are in the prompt, so changing them re-renders the design.
   return stableHash({
     spec: Object.fromEntries(['slots', 'zones', 'glass', 'layout', 'makeover', 'existing_windows', 'move'].map((k) => [k, spec[k] ?? null])),
+    ...(spec.keep_walls ? { keep_walls: true } : {}),
     wishes: clientLines(brief),
     photo: (sess.photo || {}).photo_id ?? null, mask: scope.mask_id ?? null,
     scope: [scope.mode ?? null, scope.floors ?? null, scope.zones ?? null],
@@ -39,12 +42,32 @@ export async function queueFinalsLocked(rt, sid, force = false) {
   if (!sess) return [];
   const brief = sess.brief || {};
   const cat = await rt.catalogue();
-  let specs;
-  try { specs = planFinals(brief, cat, designContext(brief, cat, sess)); } catch (e) {
+  let specs, pickState = null;
+  try {
+    let ctx = planContext(brief, cat, sess, envOn('STRICT_SYSTEMS'));
+    // ART_DIRECTOR: its choice is asked for outside this session lock (the 'direct' job queues the designs afterwards).
+    // Designs it already chose stay unless they became invalid (sticky picks, director.js).
+    if (envOn('ART_DIRECTOR') && rt.gemini.enabled && (sess.photo || {}).photo_id) {
+      const question = designQuestion(sess, { brief, ctx, cat });
+      ctx = question.ctx;
+      pickState = question.state;
+      let saved = { picks: {}, art: adoptedArt(ctx, question.pool) };
+      if (question.ask) {
+        const asked = savedDirection(sess, { brief, ctx, cat, pool: question.pool });
+        saved = asked.saved || answeredHere(rt, sid, asked.key);
+        // Nothing is queued yet: the marker tells a caller that the designs will follow.
+        if (!saved) { rt.dispatch('direct', sid, 'finals'); return Object.assign([], { directing: true }); }
+      }
+      ctx.picks = saved.picks;
+      ctx.art = saved.art;
+    }
+    specs = planFinals(brief, cat, ctx);
+  } catch (e) {
     log.error('final %s: planning failed: %s', sid.slice(0, 8), errMessage(e));
     await rt.emit(sid, 'server_error', { code: 'plan_failed', text: 'We could not plan the designs from the current catalogue. Please try again later.', retryable: true });
     return [];
   }
+  if (pickState && stableHash(pickState) !== stableHash(sess.pick_state ?? null)) await rt.store.set(sid, { pick_state: pickState });
   const photoReady = (sess.photo || {}).status === 'ready';
   const changed = [], updates = {};
   const hashes = Object.fromEntries(Object.entries(specs).map(([v, spec]) => [v, planHashFor(spec, brief, sess)]));
@@ -148,7 +171,7 @@ async function renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }) {
     reasons: res.reasons.slice(0, 12), warnings: res.metrics.warnings || [], alignment: res.metrics.alignment ?? null, size: [res.W, res.H],
   });
   await rt.emit(sid, 'final_status', { variant, status, attempt: res.attempts || 0 });
-  await rt.emit(sid, 'final_ready', { variant, url_mediakey: key, preview: res.preview, products: spec.products });
+  await rt.emit(sid, 'final_ready', { variant, url_mediakey: key, preview: res.preview, products: spec.products, ...(spec.title ? { title: spec.title, why: spec.why } : {}) });
   log.info('%s: %s in %ss%s, %d attempt(s), warnings: %s', tag, status, (now() - t0).toFixed(1),
     cur.queued_at ? `, ${(now() - Number(cur.queued_at)).toFixed(1)}s after queueing` : '', res.attempts || 0,
     (res.metrics.warnings || []).join(', ') || 'none');

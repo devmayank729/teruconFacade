@@ -1,14 +1,43 @@
-import { VARIANTS } from '../config.js';
+import { PRIORITY } from '../broker.js';
+import { VARIANTS, envOn } from '../config.js';
 import { reelItems } from '../design.js';
 import { log } from '../log.js';
 import { errMessage } from '../util.js';
+import { planContext } from '../requirements.js';
 import { BUSY_FINAL } from './common.js';
-import { crmJob, estimateJob, finalJob, hdJob } from './finals.js';
+import { designQuestion, direct } from './director.js';
+import { crmJob, estimateJob, finalJob, hdJob, queueFinals } from './finals.js';
 import { photoJob, referenceJob } from './photo.js';
-import { reelJob } from './reel.js';
+import { addReelRound, reelJob } from './reel.js';
+
+/** Ask the art director outside any request and any session lock, then plan: the designs ('finals') or the first ideas. */
+export const directJob = {
+  session: (sid) => sid,
+  quiet: true,
+  async run(rt, sid, stage) {
+    if (stage !== 'finals') { await addReelRound(rt, sid); return; } // the round asks the director itself
+    const sess = await rt.store.getSession(sid);
+    if (!sess) return;
+    try {
+      const brief = sess.brief || {};
+      const cat = await rt.catalogue();
+      const { ctx, pool, ask } = designQuestion(sess, { brief, ctx: planContext(brief, cat, sess, envOn('STRICT_SYSTEMS')), cat });
+      if (ask) await direct(rt, sid, sess, { brief, ctx, cat, pool, priority: PRIORITY.FINAL });
+    } catch (e) { log.warn('art director %s: could not ask: %s', sid.slice(0, 8), errMessage(e)); }
+    // Always queue: it finds the answer (or asks about a newer brief), and reports plan_failed if planning itself is broken.
+    const changed = await queueFinals(rt, sid);
+    if (changed.directing) return;
+    // A design the answer left as it was: say so, in case the page was told it would be reworked.
+    const after = await rt.store.getSession(sid);
+    for (const v of VARIANTS) {
+      const f = ((after || {}).finals || {})[v];
+      if (f && !changed.includes(v)) await rt.emit(sid, 'final_status', { variant: v, status: f.status, attempt: f.attempt || 0 });
+    }
+  },
+};
 
 export function registerJobs(rt) {
-  rt.handlers = { photo: photoJob, reference: referenceJob, reel: reelJob, final: finalJob, estimate: estimateJob, hd: hdJob, crm: crmJob };
+  rt.handlers = { photo: photoJob, reference: referenceJob, reel: reelJob, final: finalJob, estimate: estimateJob, hd: hdJob, crm: crmJob, direct: directJob };
   return rt;
 }
 

@@ -258,3 +258,55 @@ Since review fix `29bbada` the broker holds the BFL lane at `BFL_MIN_CONCURRENT`
 
 
 So for ten minutes after every start, 20 visitors at once wait about 2.5 times as long for their designs as in steady state (150.6 s against 59.4 s at x1) and are slower than the Phase 1 lab. That is the price of the restart limit, written in `deploy-checklist.md`; the first four rows were run before `--no-warmup` existed, on `64d3d79`.
+
+## Phase 4: design brain v2. Code on `v3/phase4` 2026-12-04, **gate not run**
+
+All settings off (`STRICT_SYSTEMS=0`, `ART_DIRECTOR=0`, `ART_DIRECTOR_REEL=0`, `SCOPED_PROMPTS=0`). With them off the 60 golden design cases and the v2 prompts match exactly. Choices and consequences: `decisions.md` D4.
+
+- Spec audit: 50 briefs (every niche, 10 system choices, 4 budgets, 5 scopes), their designs, two rounds of ideas and every candidate: no problem.
+- Smoke run with all four on (3 sessions, fake providers): 3 of 3 complete. The load test's fake director answers nothing, so all 11 asks were fallbacks.
+- `npm test`: 231 passed, 0 failed, 1 skipped (needs a real MongoDB), 232 in all.
+- One like, then a brief save (fake providers): today 3 designs re-render and no director call; with `ART_DIRECTOR=1`, 4 designs and 1 call. The fake always picks the second candidate, so the real number can differ.
+- No paid call on 2026-12-04. The numbers above are from before the fixes below.
+
+### To run the gate
+
+From `server/`: `node scripts/compare.mjs --review --max-usd 10` lists photos and cost without calling anything; add `--yes` only on the user's "go" (10 photos: 80 renders, about $8). Then `node scripts/compare.mjs --vote <run folder>`. Pass: spec audit 100%; Phase 4 suits the building better on at least 6 of 10 photos; the fallback rate and the first-idea call time are accepted.
+
+## Phase 4 fixes and director smoke test, 2026-12-05. **Gate still not run**
+
+The glazing rule, glass-only drawing and pricing, and sticky director picks: `decisions.md` D4.2 to D4.4.
+
+`npm test` after each step (passed / in all; 0 failed each time; 1 skipped needs a real MongoDB): merge of `v3/perf-design` 233 / 234; glazing 236 / 237; glass only 241 / 242; sticky picks 244 / 245.
+
+**Sticky picks, designs rendered again / art-director calls** (fake providers, 5 sessions, one save after each step). The director-off column is unchanged by the fix; ranges are over the sessions, which are seeded differently.
+
+| Step | Director off | Director on, before | Director on, after |
+|---|---|---|---|
+| 1st like | 3 to 4 / 0 | 4 / 1 | 0 / 0 |
+| 2nd like | 0 / 0 | 0 / 1 | 0 / 0 |
+| 3rd like | 2 / 0 | 3 / 1 | 0 / 0 |
+| "not this" on a product held by one design (new session) | 2 to 3 / 0 | 3 / 1 | 1 / 1 |
+
+The fake director always picks the second candidate, so real counts can differ for "not this"; a like asks nobody.
+
+**Director smoke test, real Gemini** (`gemini-3.8-flash`, 10 questions, 14 requests; details in D4.5): per question p50 14.0 s, p90 45.5 s; per answered request 7.7 to 14.9 s; 5 requests hung past 30 s. At the current 4 s limit 10 of 10 fall back; at 20 s, 3 of 10. **4 s is not enough.** Proposed 20 s; not changed.
+
+**Review dry run** (`--review --max-usd 10`, nothing called): 8 photos, 64 renders, about $6.40 before retries; 16 director calls and the photo reads not counted. It needs 10 voted photos, so it cannot pass with 8.
+
+
+## Phase 4 gate, 2026-12-06: not passed (details in decisions.md D4.8 to D4.13)
+
+Blind review, 10 buildings, four designs each, today's (A) against `STRICT_SYSTEMS` + art director + scoped prompts (B); all renders BFL, run folders `bench-out/review-2026-12-06T01-59-36` (photos 1 to 6 kept) and `review-2026-12-06T05-59-31` (the set voted; photos 7 to 10 re-drawn after BFL credits ran out in the first run). Votes: `docs/v3/review-2026-12-06-votes.json`.
+
+| | |
+|---|---|
+| B better | 5 (1, 2, 4, 6, 7) |
+| A better | 2 (5, 8) |
+| No difference | 3 (3, 9, 10) |
+| Images ticked invented | B 3 of 40 (photo 5 premium; photo 6 contemporary, premium); A 5 of 40 |
+| Gate | needs B on at least 6 and no B image ticked invented: **not passed** |
+| Art director | 4 of 20 calls fell back (9.3 s limit), first-idea median 5.1 s, max 9.3 s |
+| Cost | second run: 32 BFL renders at 10 credits = $3.20 (first run: 48 clean BFL renders, $4.80, plus the failed part, see D4.8) |
+
+Defaults after the gate (the user's rule for a failed gate): `STRICT_SYSTEMS=1`, `SCOPED_PROMPTS=1`, `ART_DIRECTOR=0`, `ART_DIRECTOR_REEL=0`.

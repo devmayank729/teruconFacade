@@ -149,7 +149,7 @@ test('rollback: BFL_FINAL_PATH / BFL_REEL_PATH back on /v1/flux-3-image sends ex
   } finally { restore(); }
 });
 
-test('credit exhaustion is unchanged: a 402 on the 3.1 path ends as bfl_rejected, like on FLUX 3, and nothing is retried', async () => {
+test('credit exhaustion is the same on both paths: a 402 ends as bfl_credits_empty (HTTP 402, v3/phase4), and nothing is retried', async () => {
   const broke = await startFakeProviders({ timeScale: 0.02, bflCredits: false });
   setEnv();
   Object.assign(process.env, broke.env());
@@ -157,10 +157,10 @@ test('credit exhaustion is unchanged: a 402 on the 3.1 path ends as bfl_rejected
     const bfl = new BFL();
     for (const p of [P31, P3]) {
       await assert.rejects(() => bfl.generate(p, 'Image 1 is a photograph', [photo], 'match_input', 'auto', 20, 'broke'),
-        (e) => e instanceof RenderError && e.code === 'bfl_rejected' && /HTTP 402/.test(e.message), p);
+        (e) => e instanceof RenderError && e.code === 'bfl_credits_empty' && /HTTP 402/.test(e.message), p);
     }
     assert.equal(broke.stats.bfl.http402, 2, 'one request each: a 402 is not retried');
-    assert.equal(bfl.snapshot().failed.bfl_rejected, 2);
+    assert.equal(bfl.snapshot().failed.bfl_credits_empty, 2);
   } finally { restore(); await broke.close(); }
 });
 

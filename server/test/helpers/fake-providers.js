@@ -66,10 +66,12 @@ export function classifyPrompt(prompt = '') {
  *   checkDown   true = the edit check answers HTTP 500
  *   bflRefuse   (prompt) => true: that BFL render ends as "Request Moderated" (fake.set)
  *   geminiNoImage (prompt) => true: the Gemini image model answers without a picture (fake.set)
+ *   bflEmpty    true = BFL answers every render with HTTP 402 (no credits), counted in stats.bfl.http402 (fake.set)
  *   gpu         { response, maxInputs = 2, targetInputs = 1, maxContainers = 10, scaledownS = 300, failFirst = 0 }
  *               `response` = { npz, summary, outline } (base64 strings for npz and outline) to serve for every photo
  *               instead of the primed cache
- *   artDirector (body) => object, the Phase 4 art-director answer (default {}: the caller falls back to the solver)
+ *   artDirector (body) => object, the Phase 4 art-director answer (default {}: the caller falls back to the solver); also
+ *               fake.set({ artDirector, artDirectorDelayS }). { httpError, message } makes it an HTTP error.
  */
 export async function startFakeProviders(opts = {}) {
   const timeScale = opts.timeScale ?? 1;
@@ -82,18 +84,19 @@ export async function startFakeProviders(opts = {}) {
   const gpuOpt = { maxInputs: 2, targetInputs: 1, maxContainers: 10, scaledownS: 300, failFirst: 0, ...(opts.gpu || {}) };
   const state = {
     lettering: !!opts.lettering, facts: opts.facts || FACADE4_FACTS, structure: opts.structure || false, checkDown: !!opts.checkDown,
-    bflRefuse: opts.bflRefuse || null, geminiNoImage: opts.geminiNoImage || null,
+    bflRefuse: opts.bflRefuse || null, geminiNoImage: opts.geminiNoImage || null, bflEmpty: !!opts.bflEmpty,
   };
   // true / false, or "true for the next N checks"
   const structureNow = () => (typeof state.structure === 'number' ? state.structure-- > 0 : !!state.structure);
   const editPrompts = []; // the text of every edit check, for tests
   const bflRequests = []; // accepted request reference counts and prompts
   const bflPrompts = []; // the prompt of every accepted BFL render
+  const directorCalls = []; // { prompt, schema, thinking } of every art-director call
   const draw = ([mean, spread]) => Math.max(0.05, mean + (rand() * 2 - 1) * spread) * timeScale;
 
   const stats = {
-    bfl: { submissions: 0, accepted: 0, http429: 0, http422: 0, peakActive: 0, byPath: {}, byKind: {} },
-    gemini: { facts: 0, check: 0, editCheck: 0, image: 0, palette: 0, artDirector: 0, other: 0 },
+    bfl: { submissions: 0, accepted: 0, http429: 0, http422: 0, http402: 0, peakActive: 0, byPath: {}, byKind: {} },
+    gemini: { facts: 0, check: 0, editCheck: 0, image: 0, palette: 0, artDirector: 0, artDirectorDropped: 0, other: 0 },
     gpu: { requests: 0, cacheMisses: 0, containersStarted: 0, peakConcurrent: 0, warmPings: 0, failed: 0 },
   };
   const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
@@ -150,7 +153,10 @@ export async function startFakeProviders(opts = {}) {
       stats.bfl.http422++;
       return send(res, 422, { detail: problems });
     }
-    if (opts.bflCredits === false) { stats.bfl.http402 = (stats.bfl.http402 || 0) + 1; return send(res, 402, { detail: 'Insufficient credits' }); } // startFakeProviders({ bflCredits: false })
+    if (state.bflEmpty || opts.bflCredits === false) { // no credits: startFakeProviders({ bflCredits: false }) or fake.set({ bflEmpty: true })
+      stats.bfl.http402 = (stats.bfl.http402 || 0) + 1;
+      return send(res, 402, { detail: 'Insufficient credits' });
+    }
     const t = clock();
     if (active(t) >= (opts.bflLimit ?? 24)) {
       stats.bfl.http429++;
@@ -222,7 +228,16 @@ export async function startFakeProviders(opts = {}) {
       await sleep(draw(lat.gemini.other) * 1000);
       return reply({ palette: ['#b5653d', '#e3ddd1'], style: 'contemporary', systems: [{ key: 'terracotta' }], finish: 'matte', pattern: 'horizontal', has_glass: true });
     }
-    if ('picks' in props) { stats.gemini.artDirector++; await sleep(draw(lat.gemini.other) * 1000); return reply(opts.artDirector ? opts.artDirector(b) : {}); } // Phase 4
+    if ('picks' in props) { // Phase 4: the art director
+      stats.gemini.artDirector++;
+      res.on('close', () => { if (!res.writableEnded) stats.gemini.artDirectorDropped++; }); // the caller hung up before the answer
+      directorCalls.push({ prompt: (b.contents?.[0]?.parts || []).map((x) => x.text || '').join(''), schema: cfg.responseSchema, thinking: cfg.thinkingConfig });
+      const answer = state.artDirector || opts.artDirector;
+      await sleep((state.artDirectorDelayS ?? draw(lat.gemini.other)) * 1000);
+      const out = answer ? answer(b) : {};
+      if (out && out.httpError) return send(res, out.httpError, { error: { code: out.httpError, message: out.message } });
+      return reply(out);
+    }
     stats.gemini.other++;
     return reply({});
   }
@@ -321,7 +336,7 @@ export async function startFakeProviders(opts = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
 
   return {
-    base, stats, timeScale, editPrompts, bflPrompts, bflRequests,
+    base, stats, timeScale, editPrompts, bflPrompts, bflRequests, directorCalls,
     /** Settings that point the app at these fakes (apply with Object.assign(process.env, fake.env())). */
     env: () => ({
       BFL_API_KEY: 'bfl-fake-key', BFL_BASE: base, GEMINI_API_KEY: 'gem-fake-key', GEMINI_BASE: base,

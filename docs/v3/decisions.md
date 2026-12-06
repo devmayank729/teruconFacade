@@ -346,3 +346,216 @@ The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs tick
 5. **What was not tried, on purpose.** No wording that might make FLUX 3.1 respect open elements (no tuning unasked), no blind vote, no more inputs. One reader (me) applied the rule, with a doubt counting against the mode; the page lets you check every verdict. Flagged inputs: on photo 5 FLUX 3 itself closes the open arcade into storefront bays, and on photo 2 it closes the open top floor, so going back to FLUX 3 keeps those two faults.
 6. **Money so far in this integration run, by BFL's own figures:** the cabin trial $0.40, the FLUX 3.1 benchmark $0.585 (and up to $0.14 for the call that was probably in flight when I stopped it, D9.2 item 6), this check $1.275: $2.26 (at most $2.40). Approved: $1.00 (cabin trial), $5.00 (staging), $1.50 (this check), $7.50 in all; staging keeps its cap of $4.50.
 7. **Consequences for the release check.** The load tests of D9.3 were run on FLUX 3.1 Quality; with FLUX 3 as the default the release check is the *control* configuration, run to 20 visitors as well (`results.md`). Staging runs on FLUX 3.
+
+## Phase 4
+
+The user approved the plan on 2026-12-04: branch `v3/phase4`; Premium loses its extra price step; glass-only customers keep their walls; a slot with no allowed product takes the base wall's.
+
+### D4.1 What the code does that the plan does not spell out (check these)
+
+1. **Under `STRICT_SYSTEMS`, no new glazing unless glass was asked for.** "Asked" = new windows, the glass system, a glass share or a glass look. First ideas are planned before any of that is answered, so **they lose their glazing patterns** (ribbon bands, bays). *Replaced on 2026-12-05: see D4.2.*
+2. **Price tier:** one step above the budget for every design. When none of the allowed systems is sold within it, the customer's system wins. A design move that cannot be built within it is swapped for another.
+3. **Glass only:** the walls are not reclad in the prompts and no design move is described. **The price estimate and the layout draft still count and draw the walls.** Not changed. *Fixed on 2026-12-05: see D4.3.*
+4. **Scoped prompts:** a design idea whose main part is out of scope (a stone base when the ground floor is excluded) is not described.
+5. **Art director:** the stored designs are left out of the candidate pool (their tie preference made the same brief look new and re-render). While it is being asked, the brief save answers with nothing to re-render; the designs are queued by a job a few seconds later. "More ideas" waits for it in the request.
+6. **Gemini enum:** the schema uses `{type: STRING, enum: [...]}`, as the photo-facts call already does. Sent to the real API on 2026-12-05 and accepted (D4.5).
+7. **Failures around the director** (photo gone, resize worker or store failing) give the solver's picks, kept like any answer; designs and ideas still arrive. "Use this design" while the director is asked answers with that design as being reworked.
+
+### D4.2 Glazing (2026-12-05)
+
+Asked for: no answer means the building type's usual glazing (the niche's `glass_share`: shops and offices get it, industrial gets none); only an explicit "no glass" or "keep existing windows" blocks new glazing; `STRICT_SYSTEMS` applies to cladding systems only.
+
+Decided without you (check these):
+
+1. **The page now sends `existing_windows` only once the windows question is answered.** It pre-filled "keep them as they are" and sent it with every save, so every visitor would have counted as refusing. Nothing is shown as chosen until the customer picks, and the review page promises unchanged windows only then.
+2. **The page has no "no glass" answer**, so only "keep them as they are" blocks. The question appears only after glass is picked (or the reference photo has glass): other customers cannot refuse the usual glazing.
+3. "Keep them as they are" blocks new glass even next to a glass pick or share, except when glass is the only system picked (there would be nothing to design).
+4. "New frame colour" does not block.
+5. A draft saved in the browser before this change, with "keep" chosen, now counts as unanswered.
+
+### D4.3 Glass only: what is drawn, listed and priced (2026-12-05)
+
+- The layout draft paints the glazing (and new frames when asked) and removes what was to be removed; every other pixel is the photo, and the blend mask says so.
+- The estimate has lines for the glazing and frames only, and its area is what a design glazes or frames (the largest of the four), not the whole front.
+- The design's product list holds the glass only; no wall product sample is sent with the render.
+
+Not changed: first-idea labels, swatches and the one-line summary still name wall products; "Minimal glass" with glass as the only pick still draws nothing.
+
+### D4.4 Sticky picks (2026-12-05)
+
+With `ART_DIRECTOR=1`, a like, a "not this", new ideas or "Use this design" no longer asks for all four designs again.
+
+My definitions (check these):
+
+1. **Only with the director on.** With it off, planning is as before (a like still re-renders what it re-rendered). Doing the same there would change default behaviour.
+2. **A design stays** while nothing else it depended on has changed (any other changed answer asks for all four, as before) **unless it became invalid**: a product or its move may no longer be used; a wall product of it is on an idea marked "not this" since the last plan (not if also liked or picked by code in the brief; not for glass only; not for a design chosen with "Use this design"); or "Use this design" was just chosen for it, or elsewhere for an idea with the same move or walls.
+3. "Still allowed" is the solver's own list of products for the slot, not membership in the director's top six (that list shifts with every like). The three-materials / one-bold-pattern rule is not checked again: a stored choice passed it, or nothing could.
+4. Only the invalid designs are asked about; the question names the kept ones. Rejected products are left out of the new candidates while anything else fits.
+5. "Use this design" alone asks nobody: the customer chose. The title and reason are the idea's own, if it had them.
+6. The session stores `pick_state` (what the designs were planned under): a fingerprint, the rejected products and the adoptions.
+
+A "not this" on a product used by all four designs re-picks all four.
+
+### D4.5 Director smoke test, real Gemini (2026-12-05). No default changed
+
+`server/scripts/director-smoke.mjs`: 8 bench photos, 10 questions (2 photos again with a showroom brief), 30 s per request, no image rendered. Raw answers in `bench-out/` (not committed). Run from a laptop against the Vertex `global` endpoint, not from where the server runs.
+
+External facts, read 2026-12-05:
+- Price of `gemini-3.8-flash`: $0.75 per 1M input and $3.75 per 1M output (thinking included) until 2026-12-31, $1.50 / $7.50 from 2027: <https://aistudio.google.com/docs/pricing>. That is the AI Studio price page; the calls went through Vertex AI, whose price page could not be read (a search summary showed the same global price).
+- Thinking on `gemini-3.8-flash`: default "medium"; "low" is the lowest level; it cannot be turned off: <https://aistudio.google.com/docs/thinking>. That page names the field of another API (`thinking_level`); the field for the call we make was not checked.
+
+Measured:
+- Every successful answer came from `gemini-3.8-flash`. The enum schema was accepted; all 9 answers passed our checks (ids, repeats, rules).
+- Time of the 9 requests that answered: 7.7 to 14.9 s, median 13.2 s.
+- 5 of 14 requests had no response after 30 s.
+- Time per question, retries included: p50 14.0 s, p90 45.5 s, max 96.0 s (that one never answered).
+- Fallbacks: at 4 s, 10 of 10. At 10 s, 9. At 15 s or 20 s, 3 (the ones with a hung request).
+- Tokens: 52,248 input, 1,535 answer, 9,920 thinking (87% of output). Answered requests cost $0.08 at the published price; the hung ones report no usage.
+
+**4 s is not enough.** Proposed `ART_DIRECTOR_TIMEOUT_S=20` (above the slowest answer seen, with room for the queue), **not applied**: the designs would start that much later, and it is too slow for `ART_DIRECTOR_REEL` or "More ideas". Better to try first, with your word: thinking level "low" for this call, then measure again from the server's region.
+
+Found while testing, **not changed**: when the director gives up, the provider code keeps going. It treats its own time-out as a retryable error, so with a 4 s limit and a slower answer one question sends 3 requests over 18 s (checked against the fake provider).
+
+
+### D4.6 Director: no re-send, thinking "low", limit 9.3 s; page check (2026-12-06)
+
+- **Re-send bug fixed.** When the director gives up, the Gemini request is aborted and nothing more is sent, also while the client waits to retry a 429 or 5xx. Other Gemini calls retry as before. The new tests failed on the old code first (3 requests where 1 is expected).
+- **Thinking "low"** for the director only, sent as `generationConfig.thinkingConfig.thinkingLevel: "LOW"` to Gemini 3 and later. Gemini 2.5, the last fallback model, refuses the field (<https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thinking>).
+
+Smoke test, real Gemini (Vertex `global`, from a laptop, one question at a time, no image rendered). The model was pinned to `gemini-3.8-flash` for the measurement. Credentials: the main checkout's `server/.env`, read only. Raw answers: `bench-out/director-smoke-2026-12-05T22-06-19` (not committed).
+
+| Measure | Value |
+|---|---|
+| Questions / requests / answered | 10 / 10 / 10 (10 bench photos, all asked as "Business centre") |
+| p50 / p90 / fastest / slowest | 4.0 / 7.3 / 3.1 / 8.1 s |
+| Over the limit at 4 / 6 / 8 / 9.3 s | 6 / 2 / 1 / 0 of 10 |
+| Choices turned down by our checks | 0 |
+| Thinking tokens reported | none (87% of output on 2026-12-05) |
+| Cost | $0.05 at list price; the script's stop counter, priced high, said $0.11 (cap $0.30) |
+| Gemini took the solver's first candidate | modern 10, premium 5, contemporary 2, minimalist 0 of 10 |
+
+- **`ART_DIRECTOR_TIMEOUT_S` is now 9.3** (p90 + 2 s, not rounded), as the default in `config.js`. **0 of 10 over it is an in-sample figure:** the limit comes from the same 10 questions. Expect some fallbacks in use; the check speed test saw one "low" answer take 66.8 s.
+- **`ART_DIRECTOR_REEL` stays off (finals only).** The call would add 4.0 s at the median, 7.3 s at p90 and up to 9.3 s before the first idea.
+- `ART_DIRECTOR` stays off by default.
+- This worktree's `server/.env` still holds the old key, which Google refuses. A paid run from here needs `--settings` pointing at a file with the new one.
+
+**Page check of `85e9ad7`** (Chrome, headless, fake providers, "Guide me" with glass):
+
+- Passed: no windows option is preselected; the note "stay exactly as they are" appears only after "keep" is tapped; the saved brief has no `existing_windows` until then.
+- **Failed, not changed:** before any answer, the review's "Glass" row already reads "windows: keep them as they are" (`index.html:1776`). So D4.2 point 1 is only partly true. From the code, not seen in the browser: the design descriptions (`index.html:1827`) also say "existing windows and doors untouched" while unanswered. Proposed fix: require `s.windowsAnswered` on both lines. *Fixed: see D4.7.*
+
+### D4.7 Page wording before the windows question is answered (2026-12-06)
+
+Asked for: the review's "Glass" row and the design descriptions say what the server will do, not "keep". Revised the same day, on the user's answers: name the amount; fix the factory and warehouse case.
+
+| Unanswered, and | Review "Glass" row says | Design descriptions say |
+|---|---|---|
+| no glass picked, or glass with no amount | windows: not answered, so the usual glazing for your building type | with the usual glazing for your building type, and existing doors untouched |
+| an amount picked | windows: not answered, so minimal (or balanced, or maximum) glazing, as you chose | with minimal (balanced, maximum) glazing, as you chose, and existing doors untouched |
+| factory or warehouse, glass among the systems, no amount | windows: not answered, so balanced glazing | with balanced glazing, and existing doors untouched |
+
+- One helper, `glazeNow()` (`index.html`, beside `hasGlass()`), builds the phrase for both places. The factory branch mirrors the server's own test: glass in the systems the page sends (a glass reference with no glass system does not count), building type industrial, no amount. The server then lifts its usual "minimal" to balanced (`design.js` `pickGlass`).
+- "Answered" is the same test the page uses when it sends the brief. The descriptions change for every unanswered customer, including those who never see the question.
+- Checked in Chrome on fake providers, nine visitors through to the designs page: office with no amount, minimal, maximum; factory with no amount, minimal, and with no glass picked; and (earlier) glass unanswered, "keep", no glass. In every case the wording matched what the server planned (new glazing on all four designs, or on none). Screenshots in `bench-out/pagecheck-2026-12-06b` and `-06c` (not committed). No real BFL call.
+
+Found, **not changed**:
+
+- **With Phase 4 off (the default), answering "keep them as they are" does not stop new glazing.** All four designs got it and their render prompts listed it, next to "keep every window and door opening where it is". So the review note "stay exactly as they are" (`index.html:1755`) and "existing windows and doors untouched" are not fully true. `STRICT_SYSTEMS=1` blocks the new glazing. Agreed 2026-12-06: leave the "keep" wording until the Phase 4 review. If Phase 4 does not pass, soften it then, together with the general statements that windows are kept or locked (`index.html` lines 66, 125, 764, 1495 and 1810).
+- **"Maximum glazing, as you chose" is false when the customer also ticks "Overly commercial look".** The server lowers maximum to balanced for that dislike (`design.js` `pickGlass`). The old wording ("the amount you chose") had the same gap. A fix is one more condition in `glazeNow()` (maximum becomes balanced when `avoid` has `commercial`). Not made: not asked for.
+
+### D4.8 The paid Phase 4 review, 2026-12-06: stopped by BFL credits, cannot pass (nothing changed)
+
+Run folder `bench-out/review-2026-12-06T01-59-36` (UTC in the name; not committed). Started 07:29 IST on `b72fbb0` + `efc38e2` (main `27a45b0` merged), 10 photos, cap $10. Both sides drew designs on v3 with the inward edge; `FINAL_STRUCTURE_CHECK`, `REEL_CHECK` and `ART_DIRECTOR_REEL` were off; B was `STRICT_SYSTEMS` + director + scoped prompts.
+
+**BFL answered "HTTP 402 Insufficient credits" from 08:34 (photo 7, `contemporary B`) to the end.** Every later render tried BFL twice, then fell back to Gemini (attempt 3, 843x1264 against BFL's 1632x2432), or ended as a layout draft when that draft failed its check. The run did not stop for it: the script has no stop on a 402.
+
+| Photo | Drawn by | Usable for the vote |
+|---|---|---|
+| p01 to p06 | BFL, 48 renders, no retries, $0.10 each | yes |
+| p07 | 3 by BFL, 2 by Gemini, **3 are layout drafts** (`contemporary B`, `premium A`, `premium B`) | no |
+| p08 | all 8 by Gemini | no (not the production model) |
+| p09 | 6 by Gemini, then the $10 cap stopped it | not in the vote set |
+| p10 | not reached | not in the vote set |
+
+- The vote tool is offered 8 photos (p01 to p08). **6 are clean.** The pass mark needs 10 voted, so **the review cannot pass; this is not a failure of Phase 4 either.** No gate was changed.
+- Estimate shown by the run: $9.95 of $10. BFL reported a cost of 10 credits ($0.10) for each of the 51 renders it drew ($5.10; counted from the log). From `p07 contemporary B` on, each render counted $0.25 in the estimate (two refused BFL attempts, presumably not charged, plus a Gemini image). The Gemini images and the BFL balance are in the user's billing.
+- Art director, real Gemini, 18 calls (photos 1 to 9): **4 fell back to the solver (22%)**, all four by timeout at 9.3 s: the first-idea call on photos 2 and 5, and the designs call on photos 4 and 7. So B's designs for p04 (a clean photo) and p07 are the solver's picks, not the director's. Designs call median 4.27 s, max 9.31 s. First-idea call (what `ART_DIRECTOR_REEL` would add before the first idea) **median 4.26 s, max 9.3 s**. The smoke test earlier today had 0 of 10 over 9.3 s.
+- Found, **not changed:** `review.mjs` / `compare.mjs` keep drawing, and spending, after BFL answers 402. A stop on the first 402 ("BFL credits are empty") would have ended the run after photo 7 at about $5.20.
+- Options for the vote and the rest are in the report to the user; none was started.
+
+### D4.9 Credits topped up: the stop on a 402, the tick, one vote set, and what was left alone (2026-12-06; commit `17a3e21`)
+
+The user topped up BFL and asked CC #2 to finish the review without them (decide by their rules, write it here, wait only for the vote). Choices made on the way, none asked:
+
+- **Stop on empty credits.** `providers/bfl.js` answers HTTP 402 with the render error `bfl_credits_empty` ("BFL credits are empty (HTTP 402)"): no resend, no waiting, counted in `failed` and `http4xx`, and logged **once per outage** at error level as `bfl_credits_empty: ...` (a successful render re-arms it). The 402 branch sits before the generic `>= 400` throw and touches nothing else in the file. `capRenders()` (compare.mjs, used by both scripts) takes the refused render off the spend (nothing was drawn or billed), turns `spend.empty` and `spend.hit` on, and refuses every later paid call, so no fallback model (BFL firm 1, Gemini) is paid for a run that cannot finish. The run ends with "BFL credits are empty. The run stopped at the first HTTP 402, with about $X spent on renders before it.", `results.stopped = bfl_credits_empty`, exit code 1. Production behaviour on a 402 is unchanged (next provider), only the code and the log line are new. Tests: `bfl-credits.test.js` (fake BFL switch `bflEmpty`), a stop test in `compare.test.js` and in `review.test.js`.
+- **The tick the gate names.** The user's gate says "no B image ticked as invented". Only the Phase 5 page (`compare.mjs`) had that tick; the Phase 4 page (`review.mjs`) had three buttons and nothing to tick, so the condition could never fail. Added one tick under each of the eight pictures ("Invented floors, balconies or windows", no word about which set it is). A vote saves the design names ticked on each set by A and B; `reviewSummary` counts `invented_in_b` / `invented_in_a` (images) and **the pass needs `invented_in_b` = 0** on top of B on at least 6 photos with 10 voted. This implements the user's stated gate; the 6-of-10 mark and the "no difference does not count" rule are unchanged.
+- **One vote set of 10.** `review.mjs --from N --keep RUN`: draws photos N.. only and carries the finished buildings before N over from an earlier run folder (read only: pictures, side key, material lists, director calls; `results.carried` names it and the spend of that run). The vote tool asks in `key.json` order, so the set runs p01..p10. The earlier folder was not written to.
+- **p01 to p06 kept, p07 to p10 re-drawn.** The old p07 (3 layout drafts) and p08 (all Gemini) were in the old key; they are not in the new set. Photo numbers were checked offline, byte for byte, against the old run's `pNN-photo.jpg`: p01 to p08 are identical, so the four re-drawn buildings are the same buildings the old run meant. Same code as the first run: `main` was **not** merged again before this run (only the 402 stop and the review tooling changed since).
+- **Balance.** `GET /v1/credits` (free) read 990 credits before the run. BFL reports `cost 10` per render and the run's estimate counts $0.10 per render, so 1 credit = $0.01 and 990 = about $9.90, enough for the $3.20 estimate and the $5 cap. The account is shared with Claude Code #1's render tests, so the balance difference over the run is an upper bound on this run's cost.
+- **"Is another agent's run going?" check.** `pgrep -f "compare.mjs|loadtest.mjs"` also matches an old `until` watcher shell of this session (pid 56322; the sandbox refused `kill`, so it was left) and the user's idle vote server. Decision: only a `node` process running `compare.mjs` / `loadtest.mjs` with a render or load run (not `--vote`) or `node --test` counts as "another run going".
+- **A layout draft or a Gemini image in p07 to p10 stays in the vote set.** With the 402 stop, one can only come from an ordinary cause (moderation, drift, timeout), which is what the app would show. It is listed below, not re-drawn.
+- **FLUX 3.1 (addendum to the same prompt) is not part of this branch.** CC #2 finishes the Phase 4 review on the model and configuration it started with (`BFL_FINAL_PATH` as in `.env`, FLUX 3). The migration starts after the branches are integrated and has its own owner; nothing here changes model ids, price tables, API parameters or `.env` for it. For whoever migrates: keep the `bfl_credits_empty` code, its message and the once-per-outage log line (and `capRenders`' stop, which reads the code); the bench cost estimate comes from `bflPriceUsd(path, ...)` and must follow the new price table. **FLUX 3 reference outputs for the comparison** are the run folders `bench-out/review-2026-12-06T01-59-36` (p01 to p06 are the kept ones) and the new run of D4.10 (not committed; `bench-out/` is ignored): `view/` holds the 1600 px pictures shown to the voter (not BFL's raw files), `data/media/s/*/photo/*/` holds each photo's `orig.jpg`, `work.jpg`, `outline.png` and `arrays.npz`, `results.json` the material lists, titles and director picks. **The prompts were not saved** (the review passes no generation log), so a comparison must rebuild them from the same photo read and spec, or draw FLUX 3 again.
+
+### D4.10 The Phase 4 review, second run: 10 buildings to vote on (2026-12-06)
+
+Run folder `bench-out/review-2026-12-06T05-59-31` (UTC in the name; not committed). Started 11:29 IST, ended 12:10, on the same code as the first run plus the review tooling of D4.9 (`main` not merged again). `--review --from 7 --keep review-2026-12-06T01-59-36 --max-usd 5`, photos in the bench folder, 10 photos in all.
+
+- **The set:** p01 to p06 carried over from the first run (BFL, no retries there), **p07 to p10 drawn again**: 32 renders, **all BFL** (1632x2432, 1632x2448, 1488x2656, 2304x1728 canvases), **no Gemini image, no layout draft, no check rejection**. One design, `p10 contemporary A`, hit a network failure (`bfl_unreachable: fetch failed`) at the first attempt and was drawn at the second (the estimate counts it: $3.30; BFL's own reported cost was 10 credits for each of the 32 renders = **$3.20**). 10 buildings, 0 left out, the vote tool asks in p01..p10 order, 90 pictures, `results.carried` names the first run. The first run's folder was only read (no file in it changed). Photo numbers p01 to p08 were checked byte for byte against the first run's pictures.
+- **Balance:** 990 credits before, 622 after (about $3.68). That is an upper bound on this run's cost: the account is shared with Claude Code #1's renders.
+- **Art director, all 20 calls of the set:** 4 fell back to the solver (20%), all by the 9.3 s timeout: first-idea on photos 2, 5 and 9, designs on photo 4. So **B's designs are the solver's picks on p04 only**; on p07 to p10 they are the director's. First-idea call (what `ART_DIRECTOR_REEL` would add before the first idea): **median 5.1 s, max 9.3 s**; designs call median 5.18 s, max 9.31 s. (These medians are over all 10 buildings, the first six from the first run; that run's own medians over its 9 photos were 4.27 s and 4.26 s. The call and its 9.3 s limit did not change; the difference was not investigated.)
+- **The vote page** was run for real once (server and Chrome, one ticked picture, one click, vote file in a scratch folder): the tick was saved under the right set, the saved file holds no photo names.
+- Votes: `docs/v3/review-2026-12-06-votes.json`, written by the vote tool as the user votes.
+
+### D4.11 Phase 2.5, checked again on the final code: each card shows the moment its event arrives (2026-12-06)
+
+`implementation.md` Phase 2.5: "`reel_ready` and `final_ready` are already sent per image. Check that `index.html` shows each card as its event arrives and never waits for all four." Checked in Chrome against the fake providers (a global-fetch guard refuses every outside host; 0 real calls), with one fake BFL task held as "Processing" in each phase (first ideas, then designs) and released later. **Result: no fix needed, so there is no page commit.** Three of four ideas, and three of four designs, were on the page (readouts "3 of 4 ideas ready" / "3 of 4 designs ready", three images painted) while the fourth was held; the fourth card came only after the release. From the `EventSource` event to the card in the page: 3 to 12 ms; to the picture decoded: 6 to 22 ms. All 8 assertions true, `outboundCallsRefused` empty. First run on the Phase 4 merge, repeated on `17a3e21` plus the review run; only 1280 px width was tried. The script is a scratch file (not in the repo); screenshots in `bench-out/cards-2026-12-06b/` (not committed).
+
+### D4.12 Main merged during the vote wait; the page's windows wording made true for `STRICT_SYSTEMS=1` (2026-12-06; `bda0c7d`, `417dba5`)
+
+Chosen without asking, as the user's rules say.
+
+- **Main merged before the vote, not after (this reverses steps 6 and 7 of the user's list).** Main had gained Phase 3 (swatch cache and product references), the rim fix and the open-ground-floor wording since the last merge, and the votes could take hours; resolving the conflicts early costs nothing, and the tree ends the same. The flip of the defaults, the full `npm test` and the READY commit still come after the vote. Conflicts: `render.js`, `reel.js`, `prompts.js`, `fake-providers.js`, `results.md`, `decisions.md`; both sides kept (main's `collectSwatches` / `swatchImages` / `promptGuard` / the Gemini-after-check-fail rule with this branch's scoped prompts and director).
+- **Main's `collectSwatches()` (Phase 3, `pipeline/common.js`) changed, for Claude Code #1's attention:** it now sends **no sample for a wall that stays** (`spec.keep_walls`, glass-only designs) and none for a slot or glazing that `spec.scoped` leaves out (`SCOPED_PROMPTS`). Without that, a glass-only design would have sent wall-product pictures the prompt never names. With neither flag on, a spec has neither key and the function behaves exactly as on main. Test: `glass-only.test.js`, "a sample only for the wall slots and the glazing the brief puts in scope".
+- **A glass-only render now sends the glass sample** (Phase 3 sends the glazing product's picture, "glazing as in image N"). The old test "no sample of a wall product is sent with a glass-only render" was written for a time when only walls had samples; it now asserts the sample sent is the glass's and never a wall product's.
+- **The page's windows wording, checked in Chrome with `STRICT_SYSTEMS=1 SCOPED_PROMPTS=1` against fake providers** (`bench-out/pagecheck-2026-12-06d/`, not committed). The claim "kept" is true only with `STRICT_SYSTEMS=1`; **a rollback to `STRICT_SYSTEMS=0` makes "Untouched in every design", the review note and the "existing windows and doors untouched" line false again.**
+  - Found: **glass as the only system, "Keep them as they are" answered: the server draws new glazing on all four designs** (`requirements.js`: with the walls kept too there would be nothing left to design). The page had said "existing windows and doors untouched" and shown the note "Your existing windows, doors and railings stay exactly as they are." Now (one helper, `glassOnly()` / `keepHolds()`, from the same `sysList()` the brief sends): the review row says "windows: cannot be kept with glass only, so new glazing is drawn", the design line says "new glazing, since glass is all you picked", the note is not shown, and the option's own sub-label reads "Not with glass only: new glazing is still drawn". The option stays enabled: the flow did not change. The server rule was not changed.
+  - Fixed: "Overly commercial look" ticked with "Maximum glass" answered: the server plans balanced; the page now says "balanced glazing (maximum is lowered when you avoid an overly commercial look)" instead of "maximum glazing, as you chose".
+  - Static claims (the list the user gave): landing text now "you choose whether your windows and doors stay as they are"; chip "You choose what happens to windows and doors"; photo step "Your structure stays intact; you decide about the windows."; photo-read status "Photo read. Floors, windows and doors found." (was "locked"); photo caption "windows & doors found" (was "locked"). The brush note ("everything else stays untouched") is about the painted area and was left. Line numbers had moved since the user's list (66, 125, 764, 1498, 1813 now).
+  - The true "keep" path: a wall system and glass picked, windows kept: no new glazing in any design or idea (new assertion in `requirements.test.js`).
+- **Glass as the only system plus an explicit "Minimal glass" (found 2026-12-06, decided by the user the same day: do not offer it).** Minimal means no glazing pattern (`'min' = none`, long-standing), and with `STRICT_SYSTEMS=1` the walls are kept, so all four designs were the unchanged photo (estimate about 0 sq ft). Without `STRICT_SYSTEMS` the niche's walls were reclad, so it did not show. **Now:** with glass the only system, the guided step and the details step offer balanced and maximum only (`glassOpts()`); a "Minimal" picked earlier counts as no amount (`glassAmt()`: not sent, not shown, not drawn in the 3D model), so the server lifts it as for any chosen glass (office: its usual, factory: balanced). With a wall system too, or nothing picked yet, all three stay. The server was not changed: an old or other client that still sends `min` with glass only gets today's result. Checked in Chrome (`minimal` 0, balanced 1, maximum 1 offered; four designs with glazing) and by `page-glass-amount.test.js`, which cuts the page's small methods out of `index.html` and fails if the option returns or any read of the amount bypasses `glassAmt()` (mutation-checked).
+
+### D4.13 The Phase 4 vote, 2026-12-06: gate not passed; the defaults set by the user's rule (2026-12-06)
+
+The user voted all 10 buildings on `review-2026-12-06T05-59-31` (votes saved by the vote tool, committed as `docs/v3/review-2026-12-06-votes.json`: no photo names, no images). A is today's designs, B is `STRICT_SYSTEMS` + the art director + scoped prompts.
+
+| Building | Better | Images ticked invented |
+|---|---|---|
+| 1 | B | none |
+| 2 | B | none |
+| 3 | no difference | none |
+| 4 | B | A: modern, contemporary |
+| 5 | **A** | **B: premium** |
+| 6 | B | **B: contemporary, premium**; A: modern, minimalist, premium |
+| 7 | B | none |
+| 8 | **A** | none |
+| 9 | no difference | none |
+| 10 | no difference | none |
+
+**B better on 5, A better on 2, no difference on 3. Invented: 3 images of B (of 40), 5 of A (of 40).** The gate as the user wrote it (B better on most, 6 of 10 voted with "no difference" not counting, and no B image ticked as invented) **is not passed, on both counts**: 5 is below 6, and one invented B image is enough to fail it.
+
+**Defaults, by the user's rule for a failed gate** (decided in advance, applied without asking): `STRICT_SYSTEMS=1` and `SCOPED_PROMPTS=1` anyway (rendering only what the customer picked is the user's requirement, not a question of taste), `ART_DIRECTOR=0`, `ART_DIRECTOR_REEL=0`. The art director's code stays, behind its flags. Own commit.
+
+What the vote can and cannot say (not investigated, no paid call):
+- B is three changes at once, so the vote cannot say which one produced the 3 invented images (the photo 5 and 6 sets). The director's picks were the director's on photos 5 and 6 (its designs call fell back only on photo 4, where B won and A had 2 invented images); the invented geometry comes from the render and its prompt, which the picks only choose products for. With `ART_DIRECTOR=0` the picks are the solver's, as in A.
+- B's invented images are on two buildings of ten; A had them on two as well (4 and 6) with more images.
+- Director timing, for the record: 4 of 20 calls fell back (all the 9.3 s limit), first-idea median 5.1 s, max 9.3 s. `ART_DIRECTOR_REEL` stays off as before.
+
+**Rollback configuration** (all in the environment, no deploy of code): `STRICT_SYSTEMS=0 SCOPED_PROMPTS=0` restores the previous planning and prompts. **That also makes the page's windows claims false again** (see D4.12: "untouched in every design", the keep note, the description line), so a rollback of `STRICT_SYSTEMS` needs the wording of D4.7 back with it. `ART_DIRECTOR=1` switches the director on for designs.
+
+### D4.14 The branch as handed to the integrator (2026-12-06, after the gate)
+
+- **Main merged three times** (`bda0c7d` before the vote, `b3fa210` with FLUX 3.1 supported and off and the deploy kit, then two docs commits and the last two small ones, `04d8402`): nothing behind `main` at the READY commit. Conflicts in the second merge: `providers/bfl.js` (main's `generate()` call with the 3.1 mode and the reported-cost hook, then the credits flag), `fake-providers.js` (main's FLUX 3.1 body check, then one 402 switch: `fake.set({ bflEmpty: true })` or `startFakeProviders({ bflCredits: false })`), `decisions.md` and `results.md` (main's sections first). **`flux31.test.js`: a 402 is `bfl_credits_empty` on both the FLUX 3 and the FLUX 3.1 path now (it was `bfl_rejected`)**; the deploy checklist line says the same. FLUX 3 is still the default model; nothing about FLUX 3.1 was changed here.
+- **Full `npm test` after the defaults flip, on the tree before main's last two small commits (a README line and the plan line of `staging.mjs`): 332 tests, 331 passed, 0 failed, 1 skipped (needs a real MongoDB).** After them, the tests that touch what they changed (`staging`, `review`, `compare`, `bfl-credits`, `flux31`) were run again: 36 of 36. Main alone is 274 tests, 273 passed (the integrator's count); the rest are this branch's: the director, requirements, glass-only, review, compare, `bfl-credits` and `page-glass-amount` tests. The baseline before the flip, on the first merge, was 315, 314 passed.
+- **The page, with the real defaults (no overrides): office, no amount** says "not answered, so the usual glazing for your building type"; **maximum glass with "Overly commercial look"** says balanced; **glass only with "keep" answered** says new glazing is drawn, with no keep note. The plans match (new glazing on all four designs).
+- **Spent on this branch's paid review:** the first run $9.95 estimate of $10 (BFL: 51 renders, $5.10, then the credits ran out), the second run $3.20 on BFL's reported cost (estimate $3.30). Balance 990 credits before the second run, 622 after (shared account). Nothing else was paid for in this branch's final steps.
+- **For whoever works on this next:** the art director's code, flags and tests are all still there (`ART_DIRECTOR=1` for designs); only its default is off. `STRICT_SYSTEMS=0` / `SCOPED_PROMPTS=0` roll the other two back (with the page wording, D4.12).

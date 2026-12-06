@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { env } from '../config.js';
 import { LaneBusy } from '../errors.js';
 import { log } from '../log.js';
@@ -98,6 +99,9 @@ export function _resetGeminiCaches() { tokens.clear(); resolved.clear(); parsed.
 
 const resolved = new Map(); // `${vertex}:${var}` -> model name
 
+/** The wait before a retry, cut short when the caller gives up. */
+const backoff = (ms, signal) => (signal ? delay(ms, undefined, { signal }).catch(() => {}) : sleep(ms));
+
 export class Gemini {
   constructor() {
     this.key = env('GEMINI_API_KEY');
@@ -136,12 +140,14 @@ export class Gemini {
   _url(model) { return this.vertex ? `${this.vbase}/${model}:generateContent` : `${this.base}/models/${model}:generateContent`; }
 
   /** `opts.busyMode === 'throw'` (the render broker's mode): a 429 / RESOURCE_EXHAUSTED throws LaneBusy at once, so the broker
-   *  puts the call back in line, instead of this client sleeping and retrying on its own. Other errors keep the short retries. */
+   *  puts the call back in line, instead of this client sleeping and retrying on its own. Other errors keep the short retries.
+   *  `opts.signal` aborted = the caller gave up: the request under way is dropped, nothing is sent again, the answer is null.
+   *  `opts.thinkingLevel` is sent to Gemini 3 and later only: an older model refuses the whole request. */
   async _post(varName, parts, cfg, timeout = 90, opts = {}) {
-    const body = { contents: [{ role: 'user', parts }], generationConfig: cfg };
     const tried = [];
     for (const model of this._models(varName)) {
-      const res = await this._postOne(model, body, timeout, opts.busyMode === 'throw');
+      const generationConfig = opts.thinkingLevel && /^gemini-[3-9]/.test(model) ? { ...cfg, thinkingConfig: { thinkingLevel: opts.thinkingLevel } } : cfg;
+      const res = await this._postOne(model, { contents: [{ role: 'user', parts }], generationConfig }, timeout, opts);
       if (res === 'missing') { tried.push(model); continue; }
       if (res !== null) resolved.set(`${this.vertex}:${varName}`, model);
       return res;
@@ -150,7 +156,7 @@ export class Gemini {
     return null;
   }
 
-  async _postOne(model, body, timeout, throwOnBusy = false) {
+  async _postOne(model, body, timeout, { busyMode, signal } = {}) {
     let last = null, refreshed = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       let headers;
@@ -158,8 +164,10 @@ export class Gemini {
         log.warn('gemini: could not get a Vertex AI token for %s: %s', this.sa?.client_email, errMessage(e));
         return null;
       }
+      if (signal?.aborted) return null;
       try {
-        const r = await fetch(this._url(model), { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout * 1000) });
+        const limit = AbortSignal.timeout(timeout * 1000);
+        const r = await fetch(this._url(model), { method: 'POST', headers, body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, limit]) : limit });
         if (r.status === 401 && this.vertex && !refreshed) {
           refreshed = true;
           await vertexToken(this.sa, true);
@@ -170,10 +178,10 @@ export class Gemini {
           log.info('gemini model %s not available here (HTTP %s); trying the next one', model, r.status);
           return 'missing';
         }
-        if (r.status === 429 && throwOnBusy) throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);
+        if (r.status === 429 && busyMode === 'throw') throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);
         if ([429, 500, 502, 503, 504].includes(r.status)) {
           last = `HTTP ${r.status}`;
-          await sleep(1500 * (attempt + 1));
+          await backoff(1500 * (attempt + 1), signal);
           continue;
         }
         if (r.status >= 400) {
@@ -183,8 +191,9 @@ export class Gemini {
         return await r.json();
       } catch (e) {
         if (e instanceof LaneBusy) throw e;
+        if (signal?.aborted) return null;
         last = errMessage(e);
-        await sleep(1000 * (attempt + 1));
+        await backoff(1000 * (attempt + 1), signal);
       }
     }
     log.warn('gemini %s failed: %s', model, last);
@@ -346,6 +355,17 @@ export class Gemini {
     const out = await this.askJson('Image 1 is the original photo and image 2 is an edited version. Does image 2 contain '
       + 'readable letters, words, numbers, logos or signage that are not present in image 1?', [photo, finalImg], schema, 60, opts);
     return out ? !!out.new_text : null;
+  }
+
+  /** The art director (v3 plan, Phase 4): for each variant in `ids`, one of its candidate ids with a title and a reason.
+   *  The ids are an enum in the schema (the form the photo-facts call already uses); the caller still checks them. Asked with
+   *  thinking "low", the lowest gemini-3.8-flash has: the designs wait for this answer. */
+  async pickDesigns(photo, prompt, ids, { timeout = 9.3, ...opts } = {}) {
+    const slot = (list) => ({
+      type: 'OBJECT', properties: { id: { type: 'STRING', enum: list }, title: { type: 'STRING' }, why: { type: 'STRING' } }, required: ['id', 'title', 'why'],
+    });
+    const picks = { type: 'OBJECT', properties: Object.fromEntries(Object.entries(ids).map(([v, list]) => [v, slot(list)])), required: Object.keys(ids) };
+    return this.askJson(prompt, [photo], { type: 'OBJECT', properties: { picks }, required: ['picks'] }, timeout, { thinkingLevel: 'LOW', ...opts });
   }
 
   /** Did an edit invent text or structure? One call: image 1 is the photo, image 2 the edit; `allowed` says what was asked

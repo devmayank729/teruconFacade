@@ -113,6 +113,12 @@ export const tasks = {
     };
   },
 
+  /** A photo at 1024 px for a model to look at (the art director): { image } -> { image } (JPEG). */
+  async smallPhoto({ image }) {
+    const i = await loadRgb(buf(image), 1024);
+    return { image: await toJpeg(i.data, i.w, i.h, 88) };
+  },
+
   /** The two pictures of a check (gemini.checkEdit) at 1024 px: { photo, edited } image bytes -> the same, as JPEGs. */
   async checkPair({ photo, edited }) {
     const small = async (b) => { const i = await loadRgb(buf(b), 1024); return toJpeg(i.data, i.w, i.h, 88); };
@@ -134,15 +140,22 @@ export const tasks = {
   async estimate(p) {
     const ctx = await getCtx(p);
     const region = regionFor(ctx, p.brief);
-    const per = {};
+    const per = {}, glazedOnly = [];
     for (const v of VARIANTS) {
       const spec = p.specs[v];
       if (!spec) continue;
       const comp = compose(ctx.img, ctx.A, ctx.zones, region, spec, p.cat, ctx.summary);
       const els = comp.elements.map((e) => ({ kind: e.kind, system: e.system, area_m2: e.area_m2, productName: e.product ? e.product.name : null }));
       per[v] = variantCost(spec, els, p.cat, Number(ctx.summary.height_m) || 0);
+      if (spec.keep_walls) {
+        const done = new Uint8Array(region.edit.length);
+        for (const e of comp.elements) if (e.kind !== 'cleanup') for (let i = 0; i < done.length; i++) if (e.mask[i]) done[i] = 1;
+        glazedOnly.push(np.sum(ctx.A.area, done));
+      }
     }
-    return combineEstimate(per, np.sum(ctx.A.area, region.edit), ctx.summary);
+    // Only glass was picked: the area quoted is what the designs glaze or frame (the largest of them), not the whole front.
+    const area = glazedOnly.length && glazedOnly.length === Object.keys(per).length ? Math.max(...glazedOnly) : np.sum(ctx.A.area, region.edit);
+    return combineEstimate(per, area, ctx.summary);
   },
 
   /** Building share of the frame and the main building's width, from a stored arrays.npz: { npz } -> { share, width }. */

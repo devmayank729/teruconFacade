@@ -30,7 +30,7 @@ export function designSummary(spec) {
   if (!spec || typeof spec !== 'object') return null;
   const pick = (o, ...ks) => Object.fromEntries(ks.filter((k) => o[k] !== undefined && o[k] !== null).map((k) => [k, o[k]]));
   return {
-    ...pick(spec, 'variant', 'label', 'move', 'move_label', 'summary', 'tier', 'makeover', 'layout', 'existing_windows'),
+    ...pick(spec, 'variant', 'label', 'move', 'move_label', 'summary', 'tier', 'makeover', 'layout', 'existing_windows', 'title', 'why'),
     slots: spec.slots && typeof spec.slots === 'object' ? { ...spec.slots } : undefined,
     products: Array.isArray(spec.products) ? spec.products.slice(0, 12).map((p) => pick(p, 'zone', 'code', 'name')) : [],
   };

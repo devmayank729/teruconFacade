@@ -383,8 +383,9 @@ export function compose(img, A, zones, region, spec, cat, summary) {
   for (let i = 0; i < n * 3; i++) draft[i] = data[i];
   const elements = [];
   const gl = glassRegions(spec, zones, labels, building, U, V, summary.bands || [], edit, h, w);
+  // Only glass was picked (spec.keep_walls): no wall is painted, so none is drawn in the draft or counted in the estimate.
   const matEdit = new Uint8Array(n);
-  for (let i = 0; i < n; i++) matEdit[i] = edit[i] && !gl[i] && !region.frames[i] ? 1 : 0;
+  if (!spec.keep_walls) for (let i = 0; i < n; i++) matEdit[i] = edit[i] && !gl[i] && !region.frames[i] ? 1 : 0;
   // non-finite plane coordinates (rare): fill from image coordinates so textures stay continuous
   let needFill = false;
   for (let i = 0; i < n; i++) if (matEdit[i] && !finite[i]) { needFill = true; break; }
@@ -462,6 +463,7 @@ export function compose(img, A, zones, region, spec, cat, summary) {
     e.area_m2 = np.sum(area, e.mask);
   }
   const alpha = new Uint8Array(n);
-  for (let i = 0; i < n; i++) alpha[i] = edit[i] || region.cleanup[i] ? 1 : 0;
+  const painted = spec.keep_walls ? (i) => gl[i] || region.frames[i] : (i) => edit[i];
+  for (let i = 0; i < n; i++) alpha[i] = painted(i) || region.cleanup[i] ? 1 : 0;
   return { draft: out, elements, grid, glass: gl, alpha, mpp };
 }

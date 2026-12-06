@@ -1,0 +1,131 @@
+{
+ "run": "review-2026-12-06T05-59-31",
+ "voter": null,
+ "saved_at": "2026-12-06T08:45:18.071Z",
+ "summary": {
+  "voted": 10,
+  "b_better": 5,
+  "a_better": 2,
+  "no_difference": 3,
+  "invented_in_b": 3,
+  "invented_in_a": 5,
+  "pass": false
+ },
+ "director": {
+  "calls": 20,
+  "fallbacks": 4,
+  "fallback_rate": 0.2,
+  "designs": {
+   "median_s": 5.18,
+   "max_s": 9.31
+  },
+  "first_idea": {
+   "median_s": 5.1,
+   "max_s": 9.3
+  }
+ },
+ "votes": {
+  "p01": {
+   "photo": 1,
+   "left_was": "B",
+   "winner": "B",
+   "invented": {
+    "B": [],
+    "A": []
+   }
+  },
+  "p02": {
+   "photo": 2,
+   "left_was": "A",
+   "winner": "B",
+   "invented": {
+    "A": [],
+    "B": []
+   }
+  },
+  "p03": {
+   "photo": 3,
+   "left_was": "B",
+   "winner": "tie",
+   "invented": {
+    "B": [],
+    "A": []
+   }
+  },
+  "p04": {
+   "photo": 4,
+   "left_was": "A",
+   "winner": "B",
+   "invented": {
+    "A": [
+     "modern",
+     "contemporary"
+    ],
+    "B": []
+   }
+  },
+  "p05": {
+   "photo": 5,
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "B": [
+     "premium"
+    ],
+    "A": []
+   }
+  },
+  "p06": {
+   "photo": 6,
+   "left_was": "B",
+   "winner": "B",
+   "invented": {
+    "B": [
+     "contemporary",
+     "premium"
+    ],
+    "A": [
+     "modern",
+     "minimalist",
+     "premium"
+    ]
+   }
+  },
+  "p07": {
+   "photo": 7,
+   "left_was": "A",
+   "winner": "B",
+   "invented": {
+    "A": [],
+    "B": []
+   }
+  },
+  "p08": {
+   "photo": 8,
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "B": [],
+    "A": []
+   }
+  },
+  "p09": {
+   "photo": 9,
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": [],
+    "B": []
+   }
+  },
+  "p10": {
+   "photo": 10,
+   "left_was": "B",
+   "winner": "tie",
+   "invented": {
+    "B": [],
+    "A": []
+   }
+  }
+ }
+}
