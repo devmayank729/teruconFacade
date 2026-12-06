@@ -175,3 +175,16 @@ Page: `bench-out/terrace3-2026-12-06T08-11-25/index.html` (not committed). Two r
 **Pass rule** (the user's, 2026-12-04): v3 wins or ties on at least 80% of voted pairs, judged separately for designs (16 or more voted) and for ideas (16 or more voted); **14 each from 2026-12-05** (the user's). The plan's other line still applies: no B image ticked for invented floors or openings. `npm test` green.
 
 **If it passes:** `PROMPT_VERSION=v3`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=1` and `REEL_CHECK=1` become the defaults in one commit, the result is recorded here, and `v3/perf-design` is merged into `main` (not pushed). **If it fails:** stop and show which pairs lost and why.
+
+### The in-front sentence (2026-12-06, branch `v3/in-front` `78cbba6`; tried, not merged)
+
+"Leave everything in front of the building exactly as it is: site cabins, containers, vehicles, poles, signs and trees." right after the open-floor sentence, v3 designs only. Four renders on FLUX 3 Image, one each, one at a time (`decisions.md` D5.11 fixed the rule before the first one, D5.12 has the result). Page: `bench-out/front-2026-12-06T05-54-46/index.html`. Match to the photo in a box (NCC / mean |diff|, higher / lower is closer to the photo), baseline then new:
+
+| Picture | Object box | Baseline | With the sentence | Small balconies' railings (photo 1) |
+|---|---|---|---|---|
+| p01 modern | cabin | -0.30 / 127 | 0.97 / 4 | much thinner, none on the top-right one (baseline: all five clear) |
+| p01 contemporary | cabin | -0.31 / 130 | 0.91 / 15 | all five gone (baseline: all five clear) |
+| p03 modern | crane | 0.92 / 14 | 0.99 / 4 | |
+| p05 modern | pallets right / left / trees | 0.02 / 53, 0.10 / 54, 0.63 / 26 | 0.89 / 18, 0.82 / 18, 0.63 / 24 | |
+
+The baselines are the third-wording renders re-composited with the rim fix (p01) and the voted v3 pictures (p03, p05). The cabin, the crane and the pallets stay, but the small balconies of photo 1 lose their railings, which was the user's condition, so the sentence is out. Single samples. Cost $0.40 (BFL reported 10 credits per render), 48 to 59 s per render.
