@@ -1,0 +1,22 @@
+.git
+.gitignore
+.DS_Store
+**/.DS_Store
+
+# Secrets and local configuration
+.env
+.env.*
+**/.env
+**/.env.*
+!server/.env.example
+!backend/.env.example
+
+# Runtime data, benchmarks, dependencies and local backend
+server/terucon_data
+backend/terucon_data
+bench
+bench-out
+node_modules
+**/node_modules
+**/__pycache__
+server/test

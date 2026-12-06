@@ -1,0 +1,61 @@
+# HTTPS reverse proxy for Terucon Facade Studio (one backend process on 127.0.0.1:8000).
+# Copy to /etc/nginx/sites-available/terucon, replace studio.example.com, enable it, then run:
+#   sudo nginx -t && sudo systemctl reload nginx
+#   sudo certbot --nginx -d studio.example.com
+#
+# Set TRUST_PROXY=1 and PUBLIC_BASE_URL=https://studio.example.com in server/.env.
+
+upstream terucon_api {
+    server 127.0.0.1:8000;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name studio.example.com;
+
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name studio.example.com;
+
+    # Certbot fills/manages these paths:
+    ssl_certificate /etc/letsencrypt/live/studio.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/studio.example.com/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    # App accepts up to 15 MiB photos (MAX_PHOTO) plus multipart overhead and 4 MiB catalogue JSON.
+    client_max_body_size 20m;
+
+    # Common forwarding headers set at server level so every location inherits them.
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # Server-Sent Events stream (/sessions/<sid>/events): disable buffering and keep open past
+    # the server's TERUCON_SSE_MAX_SECONDS (900s default).
+    location ~ ^/sessions/[^/]+/events$ {
+        proxy_pass http://terucon_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding on;
+        proxy_read_timeout 1000s;
+        proxy_send_timeout 1000s;
+    }
+
+    location / {
+        proxy_pass http://terucon_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+}
