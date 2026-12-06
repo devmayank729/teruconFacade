@@ -52,7 +52,6 @@ export class Runtime {
     this.genlog = new GenLog(this); // one record per render job, for the admin panel
     this._cat = null;
     this._swatches = new Map();
-    this._swatchSources = new Map();
     this._catRefresh = Promise.resolve();
     this._catTimer = null;
     this.lastModels = {};
@@ -85,19 +84,14 @@ export class Runtime {
           cat = defaultCatalogue();
         }
         const swatches = new Map();
-        const sources = new Map();
         const limit = Math.max(0, Math.trunc(envNum('SWATCH_CACHE_SIZE', 64)));
         for (const p of catalogueProducts(cat)) {
-          if (!p.img_key) continue;
+          if (!p.img_key || swatches.size >= limit) continue;
           try {
             const data = await this.media.get(p.img_key);
-            if (data) {
-              sources.set(p.id, data);
-              if (swatches.size < limit) swatches.set(p.id, await this._swatchJpeg(data));
-            }
+            if (data) swatches.set(p.id, await this._swatchJpeg(data));
           } catch (e) { log.warn('swatch %s could not be warmed: %s', p.id, errMessage(e)); }
         }
-        this._swatchSources = sources;
         this._swatches = swatches;
         this._cat = cat;
         return cat;
@@ -112,16 +106,20 @@ export class Runtime {
     return sharp(data).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).toColourspace('srgb').jpeg({ quality: 90 }).toBuffer();
   }
 
-  /** Return a reference from memory; misses use the warmed source, never the media store. */
+  /** Return a normalized reference from memory, or read and normalize it on a cache miss. */
   async swatch(pid) {
     let data = this._swatches.get(pid);
     if (data) { this._swatches.delete(pid); this._swatches.set(pid, data); return data; }
-    const source = this._swatchSources.get(pid);
-    if (!source) return null;
-    try { data = await this._swatchJpeg(source); }
-    catch (e) { log.warn('swatch %s could not be decoded: %s', pid, errMessage(e)); return null; }
+    const cat = this._cat;
+    const key = catalogueProducts(cat).find((p) => p.id === pid)?.img_key;
+    if (!key) return null;
+    try {
+      const source = await this.media.get(key);
+      if (!source) return null;
+      data = await this._swatchJpeg(source);
+    } catch (e) { log.warn('swatch %s could not be read: %s', pid, errMessage(e)); return null; }
     const limit = Math.max(0, Math.trunc(envNum('SWATCH_CACHE_SIZE', 64)));
-    if (limit) {
+    if (limit && this._cat === cat) {
       this._swatches.delete(pid);
       this._swatches.set(pid, data);
       while (this._swatches.size > limit) this._swatches.delete(this._swatches.keys().next().value);

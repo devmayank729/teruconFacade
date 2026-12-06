@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIVE_WINDOW_S, queryGenerations, summarize, viewState } from '../src/genlog.js';
 import { MemoryStore } from '../src/store/memory.js';
+import sharp from 'sharp';
 
 const fx = (n) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', n));
 const TOKEN = 'admin-test-token-0123456789abcdef';
@@ -37,6 +38,23 @@ async function newSession(headers = {}) {
 }
 const adminGet = async (p) => { const r = await fetch(base + p, { headers: A }); return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : null, res: r }; };
 const gens = async (sid) => (await adminGet(`/admin/api/generations?sid=${sid}&limit=200`)).body.items;
+
+test('HTTP swatch upload stores a normalized JPEG and catalogue dimensions', async () => {
+  const image = await sharp({ create: { width: 1600, height: 800, channels: 3, background: '#abcdef' } }).png().toBuffer();
+  const form = new FormData();
+  form.append('file', new Blob([image], { type: 'image/png' }), 'sample.png');
+  const res = await fetch(`${base}/admin/swatch/TIPL-SB826`, { method: 'POST', headers: A, body: form });
+  assert.equal(res.status, 200, await res.clone().text());
+  const { img_key } = await res.json();
+  const cat = (await adminGet('/admin/catalogue')).body;
+  const product = cat.systems.flatMap((s) => s.products).find((p) => p.id === 'TIPL-SB826');
+  assert.equal(product.img_key, img_key);
+  assert.deepEqual([product.img_w, product.img_h], [1024, 512]);
+  const meta = await sharp(await rt.media.get(img_key)).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ['jpeg', 1024, 512]);
+  const cached = await sharp(await rt.swatch(product.id)).metadata();
+  assert.deepEqual([cached.format, cached.width, cached.height], ['jpeg', 1024, 512]);
+});
 
 /** Open the visitor's event stream; resolves handles to read events and to hang up. */
 async function listen(sid, tok) {

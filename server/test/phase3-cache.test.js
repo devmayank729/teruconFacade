@@ -23,7 +23,7 @@ test('catalogue and swatch lookups use warmed data', async () => {
   } finally { await rt.close(); }
 });
 
-test('evicted swatches are rebuilt from warmed memory without storage reads', async () => {
+test('cache misses read storage once and keep only normalized references', async () => {
   const previous = process.env.SWATCH_CACHE_SIZE;
   process.env.SWATCH_CACHE_SIZE = '1';
   const cat = defaultCatalogue();
@@ -36,9 +36,12 @@ test('evicted swatches are rebuilt from warmed memory without storage reads', as
   const rt = new Runtime({ store, media, vision: { close: async () => {} }, broker: null });
   try {
     await rt.init();
-    assert.equal(reads, 2);
-    assert.ok(await rt.swatch(b.id)); assert.ok(await rt.swatch(a.id));
-    assert.equal(reads, 2); assert.equal(rt._swatches.size, 1);
+    assert.equal(reads, 1);
+    assert.ok(await rt.swatch(b.id)); assert.equal(reads, 2);
+    assert.ok(await rt.swatch(b.id)); assert.equal(reads, 2);
+    assert.ok(await rt.swatch(a.id)); assert.equal(reads, 3);
+    assert.equal(rt._swatches.size, 1);
+    assert.equal('_swatchSources' in rt, false);
   } finally {
     await rt.close();
     if (previous === undefined) delete process.env.SWATCH_CACHE_SIZE; else process.env.SWATCH_CACHE_SIZE = previous;

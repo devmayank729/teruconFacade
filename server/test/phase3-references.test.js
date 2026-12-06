@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { startFakeProviders } from './helpers/fake-providers.js';
 import { promptCases, promptSpecs } from './helpers/prompt-cases.js';
 import { collectSwatches } from '../src/pipeline/common.js';
-import { compileFinalPrompt, compileReelPhotoPrompt, reelRows } from '../src/prompts.js';
+import { allowedChanges, compileFinalPrompt, compileReelPhotoPrompt, compileReelPrompt, reelRows } from '../src/prompts.js';
 import { renderReelFromPhoto } from '../src/pipeline/reel.js';
 import { renderOnPhoto } from '../src/pipeline/render.js';
 import { BFL } from '../src/providers/bfl.js';
@@ -12,6 +12,28 @@ import { BFL } from '../src/providers/bfl.js';
 const photo = fs.readFileSync(new URL('./fixtures/facade4_14m.jpg', import.meta.url));
 const sample = fs.readFileSync(new URL('./fixtures/swatch_grey.jpg', import.meta.url));
 const V2 = JSON.parse(fs.readFileSync(new URL('./fixtures/prompts-v2.json', import.meta.url)));
+
+test('seed catalogue product IDs do not appear in generated prompts', () => {
+  const { cat, finals, brief } = promptSpecs();
+  const products = cat.systems.flatMap((system) => system.products);
+  for (const p of products) {
+    const spec = structuredClone(finals.modern);
+    if (p.system === 'glass') spec.glass.product = p.id;
+    else Object.assign(spec.slots, { base: p.id, ground: p.id, accent: p.id });
+    for (const version of ['v2', 'v3']) for (const withImage of [false, true]) {
+      const swatchImages = withImage ? { [p.id]: 2 } : {};
+      const prompts = [
+        compileFinalPrompt(spec, cat, { mode: 'all' }, 0, null, [], brief, { version, swatchImages }),
+        compileReelPhotoPrompt(spec, cat, brief, { version, swatchImages }),
+        compileReelPrompt(spec, cat, { noun: 'building' }, 3, brief),
+        allowedChanges(spec, cat),
+      ];
+      for (const prompt of prompts) for (const product of products) {
+        assert.ok(!prompt.toLowerCase().includes(product.id.toLowerCase()), `${p.id}: found ${product.id} in prompt`);
+      }
+    }
+  }
+});
 
 // The provider sees the same reference order that the product rows describe.
 test('fake requests carry capped, deduplicated references with matching image numbers', async (t) => {
