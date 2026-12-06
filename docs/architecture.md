@@ -38,7 +38,7 @@ A user uploads a photo of a building. Your **API server** keeps it, asks **Gemin
                    │ MODAL      │ │ Black     │ │ Google Vertex AI │ │ MongoDB  │
                    │ GPU only   │ │ Forest    │ │ (Gemini text +   │ │ (Atlas)  │
                    │ L40S       │ │ Labs API  │ │  Gemini image)   │ │ sessions │
-                   │ 5 vision   │ │ FLUX 3    │ │ global endpoint  │ │ events   │
+                   │ 5 vision   │ │ FLUX 3.1  │ │ global endpoint  │ │ events   │
                    │ models     │ │ + klein   │ └──────────────────┘ │ quotes   │
                    └────────────┘ └───────────┘                      └──────────┘
                                                       media (photos, renders): DATA_DIR on the server's disk
@@ -48,7 +48,7 @@ A user uploads a photo of a building. Your **API server** keeps it, asks **Gemin
 |---|---|---|---|
 | API, jobs, SSE, media, prompt building, checks, blending, estimate | **Your server** (`serve`) | **Not defined in the repo**: wherever you run the command (today a local machine, per `backend/terucon_data/`). README says to put it behind HTTPS and a process manager, one process only | Everything: `SIGNING_KEY`, `ADMIN_TOKEN`, `MONGO_URI`, `BFL_API_KEY`, Google service-account key, Modal proxy token |
 | Photo reader (class `Perception`) | **Modal**, app `terucon-facade` | Modal's cloud, GPU `L40S` by default (`GPU_TYPE`). The URL in `.env.example` is `https://xceedjs--terucon-facade-perception-web.us-east.modal.run` (region `us-east`) | Modal secret `terucon-gpu`: `HF_TOKEN` + model switches only |
-| FLUX 3 renders | **Black Forest Labs** | `https://api.bfl.ai` (their cloud; you only call their API) | `BFL_API_KEY` lives on your server |
+| FLUX 3.1 renders (FLUX 3 on rollback) | **Black Forest Labs** | `https://api.bfl.ai` (their cloud; you only call their API) | `BFL_API_KEY` lives on your server |
 | Gemini (facts, reference read, lettering check, fallback renderer) | **Google Vertex AI** (or AI Studio with an API key) | `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/publishers/google/models/<model>:generateContent` | Service-account JSON on your server; the server mints short-lived OAuth tokens |
 | Sessions, briefs, events, quotes, catalogue | **MongoDB** if `MONGO_URI` is set, else process memory | Atlas or any Mongo | `MONGO_URI` |
 | Photos, masks, renders, arrays | Directory `DATA_DIR` (default `terucon_data/` next to the script), served at `/media/...` with signed 48 h links | Your server's disk | n/a |
@@ -95,11 +95,11 @@ Transport: with a service-account key (`GOOGLE_SERVICE_ACCOUNT_FILE`, `GOOGLE_AP
 
 | Role | Endpoint (code default) | Resolution | Used for |
 |---|---|---|---|
-| Final designs | `BFL_FINAL_PATH=/v1/flux-3-image` | `FINAL_RESOLUTION=2k` → about 4 MP canvas, sent as `match_input` | The four final designs, and the optional HD re-render |
-| Inspiration reel | `BFL_REEL_PATH=/v1/flux-3-image` | `REEL_RESOLUTION=1k` | The "first ideas" cards |
+| Final designs | `BFL_FINAL_PATH=/v1/flux-3.1-image` (FLUX 3.1 Image, `BFL_IMAGE_MODE=quality`) | `FINAL_RESOLUTION=2k` → about 4 MP canvas, sent as `match_first_image` (`match_input` on FLUX 3) | The four final designs, and the optional HD re-render |
+| Inspiration reel | `BFL_REEL_PATH=/v1/flux-3.1-image` | `REEL_RESOLUTION=1k` | The "first ideas" cards |
 | Reel fallback | `BFL_REEL_FALLBACK_PATH=/v1/flux-3-image-klein` | `1k` (`resolution` omitted for klein) | Used if the full model fails for a reel image |
 
-Request shape (`BFL.generate`): `POST https://api.bfl.ai<path>` with header `x-key`, body `prompt`, `aspect_ratio`, `resolution`, `safety_tolerance` (`BFL_SAFETY_TOLERANCE=2`), `images` (base64, max 10). Fields an endpoint refuses (`output_format` on flux-3-image, `grounding` on klein) are dropped up front and again on a 422. HTTP 429/5xx are retried with jittered back-off for up to `BFL_BUSY_WAIT_S=90` s, honouring `Retry-After`. The job is then polled (`polling_url`, 0.5 s growing to 1.5 s) until `Ready`, and the result `sample` URL is downloaded. Timeout 300 s per job.
+Request shape (`BFL.generate`, `BFL.requestBody`): `POST https://api.bfl.ai<path>` with header `x-key`, body `prompt`, `aspect_ratio`, `resolution`, `safety_tolerance` (`BFL_SAFETY_TOLERANCE=2`), `images` (base64, max 10). **FLUX 3.1** (`/v1/flux-3.1-image`) also takes `mode` (`BFL_IMAGE_MODE`: `quality` by default, `fast` the cheaper alternative), `output_format: "jpeg"` and `grounding: "off"` (a string; FLUX 3 takes a boolean), and an edit asks for `match_first_image` for both `aspect_ratio` and `resolution` (on 3.1 an `auto` aspect ratio is chosen from the prompt, not from the photo). **Rollback:** `BFL_FINAL_PATH` and `BFL_REEL_PATH` back on `/v1/flux-3-image` send exactly the request FLUX 3 always got (no `mode`, `grounding: false`, `match_input`). Fields an endpoint refuses (`output_format` on flux-3-image, `grounding` on klein) are dropped up front and again on a 422. The submit answer carries BFL's own `cost` in credits (1 credit = $0.01); it is logged and counted (`reported_cost` in `/health?deep=1`) beside our list-price estimate. A 402 (credits used up) ends as `bfl_rejected` and the ladder in section 10 runs. Measured 2026-12-06 on 4 MP edits: BFL renders in 3 to 7 s on FLUX 3.1 (a call takes 12 to 17 s in all) against 39 to 47 s (48 to 59 s) on FLUX 3; BFL billed 14 credits (Quality) and 5.5 (Fast) against 10 for FLUX 3, half the list price while its promotion runs until 17 December (`docs/v3/decisions.md` D9). HTTP 429/5xx are retried with jittered back-off for up to `BFL_BUSY_WAIT_S=90` s, honouring `Retry-After`. The job is then polled (`polling_url`, 0.5 s growing to 1.5 s) until `Ready`, and the result `sample` URL is downloaded. Timeout 300 s per job.
 
 ### 3d. Not AI (worth knowing, because it decides *what* gets rendered)
 
@@ -152,7 +152,7 @@ python terucon_backend.py serve --host 0.0.0.0 --port 8000
 | Pool | Env | Default | Runs |
 |---|---|---|---|
 | `pool` | `TERUCON_WORKERS` | 16 | `photo`, `reference`, `estimate`, `crm` jobs |
-| `render_pool` | `TERUCON_RENDER_WORKERS` | 512 (64 with `BROKER=0`) | `reel`, `final`, `hd` jobs (each waits for its whole provider call, 30-100 s) |
+| `render_pool` | `TERUCON_RENDER_WORKERS` | 512 (64 with `BROKER=0`) | `reel`, `final`, `hd` jobs (each waits for its whole provider call: 12-17 s on FLUX 3.1, 48-59 s on FLUX 3, measured 2026-12-06) |
 
 **The render broker** (`server/src/broker.js`; v3 plan, Phase 1; on by default, `BROKER=0` turns it off). With it on, a render job no longer calls BFL or Gemini directly: every provider call is `rt.viaBroker({ lane, sid, priority, ... }, fn)`, one fair priority queue per lane (`bfl`: `BFL_MAX_CONCURRENT` 22 of BFL's 24 active tasks, `gemini`: `GEMINI_MAX_CONCURRENT` 16). A slot is held for the whole provider call. Order: strictly by priority (0 first idea of a session, 1 other ideas of round 1 and every retry attempt, 2 finals, 3 "More ideas", 4 HD), then the session with the fewest calls in flight, then the longest waiting; one session holds at most `BROKER_SESSION_MAX_INFLIGHT` slots for priority 2 and above. A 429 (`busyMode: 'throw'` makes the adapter hand it back as `LaneBusy`) puts the job back at the head of its priority and lowers the lane's limit for 60 s; it is never a failed attempt, so `bfl_busy` and the Klein fallback no longer happen because of load. `SESSION_MAX_USD` stops a session's renders (`session_budget`) and `BROKER_MAX_WAIT_S` a render that waited too long (`lane_timeout`); both end as the labelled layout draft. With the broker on `TERUCON_RENDER_WORKERS` defaults to 512 (the jobs wait inside the broker, which orders them). The page is told "In line, about N s" by the throttled `render_queue` event; `/health?deep=1` and the admin overview show `broker.stats()`. The limits are per process: keep **one** API process (`TERUCON_INSTANCES>1` logs an error). `BROKER=0` means every render calls its provider directly, as before the broker. Decisions and the gate numbers: `docs/v3/decisions.md` (D1.x) and `docs/v3/results.md`.
 
@@ -217,8 +217,8 @@ The page saves the brief with `PATCH /sessions/{id}/brief` on every step. When i
 
    | Attempt | Renderer | Condition |
    |---|---|---|
-   | 1 | **FLUX 3** `/v1/flux-3-image` | `BFL_API_KEY` set |
-   | 2 | **FLUX 3** again, with the strict line | `BFL_API_KEY` set |
+   | 1 | **FLUX 3.1** `/v1/flux-3.1-image` in `BFL_IMAGE_MODE` (Quality) | `BFL_API_KEY` set |
+   | 2 | **FLUX 3.1** again, with the strict line | `BFL_API_KEY` set |
    | 3 | **Gemini image** (Nano Banana) | Gemini enabled; if Gemini is off but BFL is on, a third FLUX attempt instead |
    | after all | **Layout draft** from `compose`, labelled preview | everything failed or drifted |
 
@@ -264,7 +264,7 @@ The reel does **not** wait for the photo read and does not use Modal's output.
 2. Each idea is its own `reel` job on the render pool, all four in parallel, straight from the uploaded photo:
    - Photo upscaled to at least 1024 px long side, JPEG q92.
    - Prompt: `compile_reel_photo_prompt`. It asks for a finished building, with scaffolding, fencing and overlaid watermarks removed.
-   - Chain: **FLUX 3** `flux-3-image` @ `1k` → **FLUX klein** `flux-3-image-klein` → **Gemini image** → if all fail, the item is parked as `waiting`, and when the photo read finishes it renders through `render_on_photo` (with the zone lock, `strict_checks=False`) → if there is no photo at all, a text-only prompt on FLUX / Gemini → synthetic building draft.
+   - Chain: **FLUX 3.1** `flux-3.1-image` @ `1k` (FLUX 3 `flux-3-image` on rollback) → **FLUX klein** `flux-3-image-klein` → **Gemini image** → if all fail, the item is parked as `waiting`, and when the photo read finishes it renders through `render_on_photo` (with the zone lock, `strict_checks=False`) → if there is no photo at all, a text-only prompt on FLUX / Gemini → synthetic building draft.
 3. Result is saved, `reel_ready` is emitted. If the photo is replaced, only the first round is kept and redrawn on the new photo; if the read later rejects the photo, those images are withdrawn.
 
 ---
@@ -276,7 +276,7 @@ The reel does **not** wait for the photo read and does not use Modal's output.
 - Server log lines worth grepping:
   - `photo read: scene facts …s`, `photo read: GPU endpoint …s (total …s)`, or `GPU perception endpoint failed …, reading the photo on this server instead`
   - `GPU endpoint warm (…s)`
-  - `BFL /v1/flux-3-image [final <sid> <variant>]: accepted in …s (N busy), ready …s later, download …s`
+  - `BFL /v1/flux-3.1-image [final <sid> <variant>]: accepted in …s (N busy), ready …s later, download …s; …s in all; mode quality; BFL reported cost N` (FLUX 3: the same without the mode, path `/v1/flux-3-image`)
   - `render <tag> attempt N (bfl|gemini, …): generate …s, checks …s, ok|retry [reasons]`
   - `render <tag>: no attempt passed … showing the layout draft`
   - `gemini model <name> not available here … trying the next one` (tells you which candidate in each list was skipped)
@@ -292,18 +292,18 @@ The reel does **not** wait for the photo read and does not use Modal's output.
 | Photo read | Modal GPU, 5 models | models on the API server (`LOCAL_MODELS=1`) | classical heuristics on the API server | |
 | Segmentation | OneFormer + SAM 3 | OneFormer only | OpenCV heuristic | |
 | Geometry / scale | MoGe-2 (+DA3, doors, storeys) | storey prior | | |
-| Final design | FLUX 3 | FLUX 3 retry | Gemini image | labelled layout draft |
-| Reel image | FLUX 3 | FLUX klein | Gemini image | compositor draft after photo read |
+| Final design | FLUX 3.1 | FLUX 3.1 retry | Gemini image | labelled layout draft |
+| Reel image | FLUX 3.1 | FLUX klein | Gemini image | compositor draft after photo read |
 | Reference read | Gemini text | k-means heuristic | | |
-| HD | the final's own full-resolution file | FLUX 3 re-render | plain upscale | |
+| HD | the final's own full-resolution file | FLUX 3.1 re-render | plain upscale | |
 
 ---
 
 ## 11. Known gaps and mismatches (so nobody is surprised)
 
 1. **Server hosting is not recorded anywhere in the repo.** Only Modal and the third-party APIs are pinned down. Where `serve` runs in production is outside what the code states.
-2. **README vs code on the reel model.** README's "Faster first images" note says the reel uses Klein by default; the later notes and the code (`DEFAULTS["BFL_REEL_PATH"] = "/v1/flux-3-image"`) use the full model, with klein as fallback. The code is authoritative. An explicit `BFL_REEL_PATH` in `.env` overrides either.
-3. **Model ids are config, not guarantees.** `gemini-3.8-flash`, `gemini-nano-banana-2.1`, `/v1/flux-3-image`, `/v1/flux-3-image-klein` and the Hugging Face ids are the code's defaults. The Gemini lists exist precisely so an unavailable name is skipped, and the BFL client drops fields an endpoint rejects. If a provider rejects a name, the pipeline degrades down the ladder in section 10 instead of failing.
+2. **README vs code on the reel model.** README's "Faster first images" note says the reel uses Klein by default; the later notes and the code (`DEFAULTS["BFL_REEL_PATH"] = "/v1/flux-3.1-image"`) use the full model, with klein as fallback. The code is authoritative. An explicit `BFL_REEL_PATH` in `.env` overrides either.
+3. **Model ids are config, not guarantees.** `gemini-3.8-flash`, `gemini-nano-banana-2.1`, `/v1/flux-3.1-image`, `/v1/flux-3-image-klein` and the Hugging Face ids are the code's defaults. The Gemini lists exist precisely so an unavailable name is skipped, and the BFL client drops fields an endpoint rejects. If a provider rejects a name, the pipeline degrades down the ladder in section 10 instead of failing.
 4. **Perception models were never run in the environment the code was written in** (README: "Model loaders were not run in the build environment"). They follow each project's published API; a loader that fails is skipped and logged.
 5. **Check thresholds** (`ncc_min 0.35`, `delta_e_max 10`, `grid_overlap_min 0.3`) are starting values to tune on real photos.
 6. **Catalogue and rates** are placeholders seeded from the frontend until replaced through `/admin/catalogue`.
