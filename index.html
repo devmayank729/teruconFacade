@@ -1133,8 +1133,12 @@ class Component extends DCLogic {
   // to design, so the server draws the glass anyway (requirements.js keepWalls). The brief sends this same sysList().
   glassOnly() { const k = this.sysList().map(x => x.key); return k.length > 0 && k.every(x => x === 'glass'); }
   keepHolds() { const s = this.state; return s.windows === 'keep' && s.windowsAnswered && !this.glassOnly(); }
+  // With glass as the only system the walls stay, and "Minimal glass" plans no glazing (design.js: 'min' = none): four copies of the
+  // photo. So it is not offered then, and a "Minimal" picked before the systems changed counts as no amount (the server then lifts it).
+  glassOpts() { return this.glassOnly() ? GLASS.filter(o => o[0] !== 'min') : GLASS; }
+  glassAmt() { const s = this.state; return s.glass === 'min' && this.glassOnly() ? null : s.glass; }
   // "Overly commercial look" turns an answer of maximum into balanced (design.js pickGlass): the page says so.
-  glazeNow() { const s = this.state, W = { min: 'minimal', balanced: 'balanced', max: 'maximum' }, calm = s.glass === 'max' && s.avoid.indexOf('commercial') >= 0; return this.hasGlass() && W[s.glass] ? (calm ? 'balanced glazing (maximum is lowered when you avoid an overly commercial look)' : W[s.glass] + ' glazing, as you chose') : s.btype === 'industrial' && this.sysList().some(x => x.key === 'glass') ? 'balanced glazing' : 'the usual glazing for your building type'; }
+  glazeNow() { const s = this.state, amt = this.glassAmt(), W = { min: 'minimal', balanced: 'balanced', max: 'maximum' }, calm = amt === 'max' && s.avoid.indexOf('commercial') >= 0; return this.hasGlass() && W[amt] ? (calm ? 'balanced glazing (maximum is lowered when you avoid an overly commercial look)' : W[amt] + ' glazing, as you chose') : s.btype === 'industrial' && this.sysList().some(x => x.key === 'glass') ? 'balanced glazing' : 'the usual glazing for your building type'; }
   startDoor(door, extra) {
     this.paths = []; this.resetSession();
     this.setState(Object.assign(this.fresh(), { door, draft: null, pvTab: null, pvOpen: false, showJson: false, quote: false, sent: false, sending: false }, extra || {}));
@@ -1381,7 +1385,7 @@ class Component extends DCLogic {
     const s = this.state, keys = sys.map(x => x.key), out = {}; if (!keys.length) return out; if (keys.length === 1) { out[keys[0]] = 1; return out; }
     if (s.door === 'expert') { const A = this.assignMap(keys); let tot = 0; keys.forEach(k => { out[k] = 0; }); Object.keys(ZW).forEach(z => { if (A[z]) { out[A[z]] += ZW[z]; tot += ZW[z]; } }); keys.forEach(k => { out[k] = tot ? out[k] / tot : 1 / keys.length; }); return out; }
     const base = keys.length === 2 ? [.7, .3] : [.55, .3, .15]; keys.forEach((k, i) => { out[k] = base[i]; });
-    if (out.glass !== undefined) { const g = { min: .15, balanced: .35, max: .6 }[s.glass || 'balanced'], rest = 1 - out.glass; keys.forEach(k => { out[k] = k === 'glass' ? g : out[k] / rest * (1 - g); }); }
+    if (out.glass !== undefined) { const g = { min: .15, balanced: .35, max: .6 }[this.glassAmt() || 'balanced'], rest = 1 - out.glass; keys.forEach(k => { out[k] = k === 'glass' ? g : out[k] / rest * (1 - g); }); }
     return out;
   }
   tier() { const s = this.state; return s.budgetUnsure ? 1 : Math.min(3, Math.floor(s.budget / 25)); }
@@ -1423,7 +1427,7 @@ class Component extends DCLogic {
     const A = keys.length > 1 ? this.assignMap(keys) : {}, assign = {}; ['upper', 'ground', 'parapet', 'balcony', 'columns', 'entrance'].forEach(z => { if (A[z]) assign[z] = A[z]; });
     const c = this.colours(), facesBy = { 1: ['front'], 2: ['front', 'right'], 3: ['front', 'right', 'left'], 4: ['front', 'right', 'left', 'rear'] }, pm = this.pickMode();
     return { type: s.btype || 'commercial', floors: s.floors, width: s.dims.width, height: s.dims.height, owned: s.scope === 'floors' ? s.owned.filter(f => f < s.floors) : null, areas, systems: keys, assign, spec, sysColour,
-      accent: c[1] || '#9c7b52', finish: s.finish, pattern: s.pattern, hlEntrance: s.hlEntrance, hlTop: s.hlTop, glassPref: s.glass || 'balanced', lighting: 'none',
+      accent: c[1] || '#9c7b52', finish: s.finish, pattern: s.pattern, hlEntrance: s.hlEntrance, hlTop: s.hlTop, glassPref: this.glassAmt() || 'balanced', lighting: 'none',
       sign: null, dusk: false, faces: facesBy[s.sides] || facesBy[1],
       floorPick: pm === 'floor', pick: pm === 'zone', pickZones: s.door === 'expert' ? ['entrance', 'columns', 'balcony', 'parapet', 'ground', 'upper'] : ['entrance', 'columns', 'balcony', 'parapet'], highlight: s.door === 'expert' ? s.zones3.filter(z => z !== 'entire') : s.zones };
   }
@@ -1481,7 +1485,7 @@ class Component extends DCLogic {
       looks: s.door === 'guided' ? s.looks : [],
       systems: sys.map(x => ({ key: x.key, sub: x.sub || null })),
       zone_assignment: s.door === 'expert' && s.systems.length > 1 ? this.assignMap(s.systems.map(x => x.key)) : null,
-      glass: this.hasGlass() ? { share: s.glass, appearance: g.appearance, tint: g.colour, contrast: s.contrast } : null,
+      glass: this.hasGlass() ? { share: this.glassAmt(), appearance: g.appearance, tint: g.colour, contrast: s.contrast } : null,
       // sent only once answered: the pre-selected "keep" is not an answer, "keep" tapped is (it blocks new glazing)
       existing_windows: s.windowsAnswered || s.windows !== 'keep' ? s.windows : null,
       specs: sys.reduce((o, x) => { o[x.key] = sp(x.key); return o; }, {}),
@@ -1723,7 +1727,7 @@ class Component extends DCLogic {
         b.push(B(Object.assign({ key: 'looks', isCards: true, ratio: '4 / 3', min: 170, gapPx: 10, options: LOOKS.filter(o => sold.indexOf(o.sys) >= 0).map(o => { const i = s.looks.indexOf(o.k), on = i >= 0; return this.card({ label: o.l, sub: o.s, img: o.img }, on, () => this.setLooks(o.k), { tag: on && two ? (i === 0 ? 'Main' : 'Accent') : '', hasTag: on && two, onEnter: this.hoverFn(o.sys), onLeave: this.unhover }); }) }, H('D2-05', 'Which exterior looks catch your eye? Pick one, or two to pair.', 'No industry jargon needed. Your first pick is the main look; a second becomes the accent.')))); break; }
       case 'glass1': b.push(...this.glassBlocks(H('D1-G1', 'How should the glass look?', 'Your inspiration has glass. Choose its tint and reflection, and what happens to the windows you have today.')), this.windowsB()); break;
       case 'glass2':
-        b.push(B(Object.assign({ key: 'glass', isCards: true, part: '1 · How much glass', ratio: '3 / 2', min: 150, gapPx: 10, options: GLASS.map(o => this.card({ label: o[1], sub: o[3], img: o[2] }, s.glass === o[0], () => this.set('glass', s.glass === o[0] ? null : o[0]))) }, H('D2-06', 'How much glass, and how should it look?', 'Glass share, tint and reflection, and what happens to the windows you have today.'))));
+        b.push(B(Object.assign({ key: 'glass', isCards: true, part: '1 · How much glass', ratio: '3 / 2', min: 150, gapPx: 10, options: this.glassOpts().map(o => this.card({ label: o[1], sub: o[3], img: o[2] }, this.glassAmt() === o[0], () => this.set('glass', this.glassAmt() === o[0] ? null : o[0]))) }, H('D2-06', 'How much glass, and how should it look?', 'Glass share, tint and reflection, and what happens to the windows you have today.'))));
         b.push(...this.glassBlocks(null, ['2 · Glass look', '3 · Tint']));
         b.push(B({ key: 'gsys', isCards: true, part: '4 · Glazing system (optional)', ratio: '3 / 2', min: 150, gapPx: 10, options: SYS.glass.subs.map(o => this.card({ label: o[1], img: o[2] }, (s.glassSub || 'curtain') === o[0] && !!s.glassSub, () => this.set('glassSub', s.glassSub === o[0] ? null : o[0]))) }));
         b.push(B({ key: 'contrast', isSeg: true, part: '5 · Glass vs wall', min: 150, options: this.seg(CONTRAST, s.contrast, x => this.set('contrast', s.contrast === x ? null : x)) }), this.windowsB('6 · Your existing windows')); break;
@@ -1743,7 +1747,7 @@ class Component extends DCLogic {
         let first = true; const head = H('D3-06', 'Fine-tune visible material details and Terucon catalogue swatches.', 'Set visible geometry (fin spacing, glass tint, stone slab vs tile) and optionally lock a specific Terucon product swatch.');
         sysl.forEach(x => { const sp = Object.assign({}, DEF[x.key], s.spec[x.key] || {}); (VIS[x.key] || []).forEach(q => { b.push(B(Object.assign({ key: 'vis-' + x.key + q.k, isChips: true, part: SYS[x.key].l + ' · ' + q.l, options: this.chips(q.o, v => sp[q.k] === v, v => this.setSpec(x.key, q.k, v)) }, first ? head : {}))); first = false; });
           const prods = (((this.state.cat || {}).systems || []).find(c => c.key === x.key) || {}).products || []; if (prods.length) b.push(B({ key: 'prod-' + x.key, isProducts: true, part: SYS[x.key].l + ' · Terucon swatch (optional)', options: prods.map(p => { const on = s.swatch[x.key] === p.id; return { name: p.name, code: p.id, type: p.type, hex: p.hex || '#ccc', img: p.img || '', hasImg: !!p.img, on, bd: on ? INK : 'rgba(41,28,14,.12)', onClick: () => this.setState(st => ({ swatch: Object.assign({}, st.swatch, { [x.key]: on ? null : p.id }) })) }; }) }));
-          if (x.key === 'glass') b.push(B({ key: 'glass3', isSeg: true, part: 'Glass · Glass ratio', min: 120, options: this.seg(GLASS.map(o => [o[0], o[1], o[3]]), s.glass, v => this.set('glass', v)) }), this.windowsB('Glass · Existing windows')); });
+          if (x.key === 'glass') b.push(B({ key: 'glass3', isSeg: true, part: 'Glass · Glass ratio', min: 120, options: this.seg(this.glassOpts().map(o => [o[0], o[1], o[3]]), this.glassAmt(), v => this.set('glass', v)) }), this.windowsB('Glass · Existing windows')); });
         break; }
       case 'colour3': { const three = s.systems.length >= 3;
         b.push(Object.assign(this.slotsB(three ? ['c1', 'c2', 'c3'] : ['c1', 'c2'], ['Primary', 'Secondary', '3rd accent']), H('D3-07', 'Specify exact colours, RAL codes, surface finish, pattern and contrast.', 'Each slot lists the real shades of its system. A 3rd accent unlocks for 3-system mixes; RAL codes map to the closest Terucon shade.'), { hasHelp: true, part: 'Tap a slot, then pick a shade', hasPart: true, first: true, pt: 24, mt: 12, bt: '1px solid rgba(41,28,14,.16)', hasMeta: false }));
@@ -1781,7 +1785,7 @@ class Component extends DCLogic {
     rows.push({ label: 'Scope', value: sc + (d === 'expert' ? ' · zones: ' + s.zones3.map(z => L(ZONES3, z)).join(', ') : '') + (s.treat ? ' · ' + L(TREAT, s.treat) : '') + (s.remove.length ? ' · clear ' + s.remove.map(k => (L(REMOVE, k) || k).toLowerCase()).join(', ') : ''), onEdit: at('scope') });
     if (d === 'inspo') rows.push({ label: 'Inspiration', value: (s.ref ? s.ref.name : '—') + (s.transfer.length ? ' · carry over: ' + s.transfer.map(k => (L(TRANSFER, k) || k).replace(/^The /, '')).join(', ') : ''), onEdit: at('reference') });
     if (d !== 'inspo') rows.push({ label: 'Materials', value: sysl.length ? sysl.map(x => SYS[x.key].l + (subL(x) ? ' · ' + subL(x) : '')).join(' + ') : '—', onEdit: at('look') });
-    if (this.hasGlass()) { const g = Object.assign({}, DEF.glass, s.spec.glass || {}), gs = sysl.find(x => x.key === 'glass'); rows.push({ label: 'Glass', value: [L(GLASS, s.glass), L(GLASS_LOOK, g.appearance), (VIS.glass[0].o.find(o => o[0] === g.colour) || [])[1], gs && subL(gs), 'windows: ' + (s.windowsAnswered || s.windows !== 'keep' ? (s.windows === 'keep' && this.glassOnly() ? 'cannot be kept with glass only, so new glazing is drawn' : (L(WINDOWS, s.windows) || '').toLowerCase()) : 'not answered, so ' + this.glazeNow())].filter(Boolean).join(' · '), onEdit: at(d === 'expert' ? 'details' : 'glass') }); }
+    if (this.hasGlass()) { const g = Object.assign({}, DEF.glass, s.spec.glass || {}), gs = sysl.find(x => x.key === 'glass'); rows.push({ label: 'Glass', value: [L(GLASS, this.glassAmt()), L(GLASS_LOOK, g.appearance), (VIS.glass[0].o.find(o => o[0] === g.colour) || [])[1], gs && subL(gs), 'windows: ' + (s.windowsAnswered || s.windows !== 'keep' ? (s.windows === 'keep' && this.glassOnly() ? 'cannot be kept with glass only, so new glazing is drawn' : (L(WINDOWS, s.windows) || '').toLowerCase()) : 'not answered, so ' + this.glazeNow())].filter(Boolean).join(' · '), onEdit: at(d === 'expert' ? 'details' : 'glass') }); }
     if (d !== 'inspo') { const p = s.palette ? (this.palettes().find(x => x.k === s.palette) || PALETTES.find(x => x.k === s.palette) || {}).l : [s.c1, s.c2, s.c3].filter(Boolean).map(c => c.name + (c.code ? ' (' + c.code + ')' : '')).join(', '); rows.push({ label: 'Colour & finish', value: [p, L(FINISH, s.finish), L(PATTERN, s.pattern), s.hlEntrance ? 'entrance highlight' : '', s.hlTop ? 'crown highlight' : ''].filter(Boolean).join(' · ') || 'AI decides', onEdit: at('colour') }); }
     rows.push({ label: 'Avoid', value: s.avoid.length ? s.avoid.map(k => L(AVOID, k)).filter(Boolean).join(', ') : 'Nothing flagged', onEdit: at('dislikes') });
     if (s.notes) rows.push({ label: 'Notes', value: s.notes, onEdit: at('dislikes') });
