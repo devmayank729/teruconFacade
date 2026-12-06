@@ -35,6 +35,39 @@ Files: `load-2026-12-04-p1-{std,slow}-{1,10,20}.json` (`p1-std-1` is the rerun).
 - `render_queue` events are stored (a database write each): about 100 per session in the 20-session ×2.5 run.
 - BFL's reply (limit, Klein pool, `Retry-After`, poll states) and the production latency numbers.
 
+## Phase 2: the other waits (2026-12-06; agy for 2.2 and 2.3, Codex for 2.1 and 2.4; notes in `phase2-ops.md` and `phase3.md`)
+
+The gate in `implementation.md` has three parts. Each one, with what was measured:
+
+| Gate | Result |
+|---|---|
+| Lower median time to first idea and to all designs than Phase 1, with ten visitors | **Not shown by the lab.** First idea 13.2 s against 13.2 s (p50, ten visitors, x1): equal, **not lower**. Four designs 57.7 s against 61.6 s, 6% lower; the run of the same code before agy's merge gave 58.1 s, 6% lower. One Phase 1 run cannot tell that difference from the spread between runs, so for the designs the gate is neither shown nor refuted, and for the first idea it is not met. What Phase 2 removed (a catalogue read every 30 s, a swatch read per render) costs milliseconds against the fake's in-memory store, so this harness cannot show it. The real gain is the Modal cold read below, measured on the live reader; it arrives with the next deploy |
+| `finishRender` waits under 1 s on average for a worker (ten visitors) | **Met:** 0.34 s on average in the final ten-visitor run (p90 1.6 s, max 2.7 s; 40 tasks), 0.07 s in the run before Phase 4 was merged and 0.04 s in agy's first run: the figure moves with how the BFL answers happen to line up. With twenty visitors at once it was 0.51 s on average (p90 1.4 s, max 6.3 s). The plan's limit is 1 s on average. `TERUCON_VISION_THREADS` stays at its default (2 on a machine with 3 or more cores) |
+| Renders no longer read the catalogue or swatches from the store, proved with a store-call counter | **Met at the lookups:** `test/phase3-cache.test.js` makes ten `rt.catalogue()` and `rt.swatch()` calls and counts one store read and one media read (a refresh makes two). The render paths call only those two lookups (`pipeline/finals.js`, `reel.js`, `render.js` and `common.js`); their other `media.get` calls read the customer's own photo files |
+
+Image-worker waits with ten visitors at once (fake providers, x1, steady state, `cf1aa95`; from the `vision <task>: wait=... run=...` log lines):
+
+| Vision task | Calls | Wait avg | Wait p90 | Wait max | Run avg | Run p90 | Run max |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `readFloors` | 10 | 1.244 s | 2.726 s | 2.726 s | 1.139 s | 1.202 s | 1.202 s |
+| `prepareRender` | 40 | 2.631 s | 4.544 s | 4.952 s | 0.281 s | 0.466 s | 0.544 s |
+| `estimate` | 10 | 2.054 s | 4.127 s | 4.127 s | 1.226 s | 1.418 s | 1.418 s |
+| `finishRender` | 40 | 0.340 s | 1.631 s | 2.729 s | 1.235 s | 1.400 s | 1.710 s |
+
+`prepareRender`, `estimate` and `readFloors` queue behind each other when all ten visitors arrive together; `finishRender` queues far less (its tasks arrive as BFL's answers come back, spread over time), though it too reached 2.7 s at worst. Whether four threads shorten those three waits was not measured; end to end, 2 and 4 threads gave the same numbers (see the release check below).
+
+**The Modal reader (2.3, agy; the live app's models, L40S, five cold reads each, about $0.66 spent):**
+
+| | Memory snapshot off | Memory snapshot on |
+|---|---:|---:|
+| Cold read, median | 34.3 s | **16.6 s (-51.7%)** |
+| Cold read, worst | 63.4 s | 18.3 s |
+| Warm read, median | 11.5 s | 8.7 s |
+
+Masks, geometry and the summary came out identical; the shading differs run to run as before. `MODAL_MEMORY_SNAPSHOT=1` is the default in `backend/terucon_backend.py`; **it takes effect at the next Modal deploy.** Warm containers stay at 0 (about $1.95 an hour each). In the ten-visitor load test the fake GPU started 10 containers; `@modal.concurrent(max_inputs=2, target_inputs=1)` stays, with `(4, 2)` as the proposal if bursts cause too many cold boots.
+
+**2.5 (each image the moment it is ready):** checked in `index.html`: `reel_ready` and `final_ready` each update one card (`fin(st, d.variant, ...)`); nothing waits for all four. No change needed.
+
 ## Phase 5: realism and no invented geometry. **Gate failed 2026-12-06; the user switched designs to v3 anyway**
 
 Defaults since the user's decisions (`decisions.md` D5.6 and D5.8): `PROMPT_VERSION_FINAL=v3`, `PROMPT_VERSION_REEL=v2`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=0`, `REEL_CHECK=0`. Choices and deviations: `decisions.md` D5. With these defaults, `npm test`: 208 passed, 0 failed, 1 skipped, of 209 (2026-12-06). The figures in the first three points below are from before these changes.
@@ -221,29 +254,34 @@ The user's check: five design inputs, no in-front sentence, FLUX 3 (the third-wo
 
 **Neither mode passes, so by the user's rule the default is FLUX 3 for everything** (`BFL_FINAL_PATH` and `BFL_REEL_PATH` on `/v1/flux-3-image`, `1f8f814`). BFL's render time (FLUX 3 35 to 47 s; 3.1 Fast 3 to 5 s, Quality 4 to 8 s) and the whole call (48 to 59 s against 12 to 17 s) are given up: quality comes before speed. Single samples, one reader.
 
-## Release check: load tests against fake providers (2026-12-06, branch `v3/flux31` at `13cab15`)
+## Release check: load tests against fake providers (2026-12-06, `main` at `cf1aa95`)
 
-`node scripts/loadtest.mjs --sessions N --bfl-latency-scale S --no-warmup`, real time (`TIME_SCALE=1`), `caffeinate` on, 2 vision threads, the fixture photo, one process on this laptop (Apple M5, 10 cores), every default on. No paid calls. Times are seconds, p50 / p90. **Steady state** (`--no-warmup`) is the only run that can be compared with Phase 1: see the next section.
+`node scripts/loadtest.mjs --sessions N --bfl-latency-scale S --no-warmup`, real time (`TIME_SCALE=1`), `caffeinate` on, 2 vision threads, the fixture photo, one process on this laptop (Apple M5, 10 cores), **every default on**: FLUX 3, the render broker, the Phase 5 settings, Phase 4's `STRICT_SYSTEMS` and `SCOPED_PROMPTS` (the art director is off). No paid calls. Times are seconds, p50 / p90. **Steady state** (`--no-warmup`) is the only run that can be compared with Phase 1: see the next section.
 
 | Sessions, BFL times | | Complete | 429s / submissions | `bfl_busy` | Ideas on Klein | Final retries | First idea | Four designs | Four "More ideas" | Whole session |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 10, x1 | Phase 1 (FLUX 3 times) | 10/10 | 0 / 120 | 0 | 0 | 0 | 13.2 / 21.6 | 61.6 / 66.6 | 63.8 / 68.2 | 102.3 / 105.9 |
-|  | control: today's code, FLUX 3 settings | 10/10 | 0 / 120 | 0 | 0 | 0 | 13.2 / 21.5 | 58.1 / 69.9 | 64.4 / 67.7 | 100.9 / 108.3 |
-|  | release check: FLUX 3.1 Quality | 10/10 | 0 / 120 | 0 | 0 | 0 | 10.2 / 18.2 | 30.1 / 33.1 | 33.7 / 35.5 | 72.1 / 74.2 |
-| 20, x1 | Phase 1 (FLUX 3 times) | 20/20 | 0 / 240 | 0 | 0 | 0 | 20.2 / 23.6 | 93.4 / 104.1 | 136.7 / 139 | 179.3 / 185.7 |
-|  | control: today's code, FLUX 3 settings | not run | | | | | | | | |
-|  | release check: FLUX 3.1 Quality | 20/20 | 0 / 240 | 0 | 0 | 0 | 17 / 19.8 | 59.4 / 62.8 | 70.1 / 72.4 | 112.1 / 116.1 |
-| 10, x2.5 | Phase 1 (FLUX 3 times) | 10/10 | 0 / 120 | 0 | 0 | 0 | 29.7 / 46.3 | 138 / 164.7 | 165.2 / 184.5 | 223.1 / 231.1 |
-|  | control: today's code, FLUX 3 settings | 10/10 | 0 / 120 | 0 | 0 | 0 | 29.7 / 46.3 | 135 / 165.5 | 166.1 / 190.9 | 223.7 / 231.6 |
-|  | release check: FLUX 3.1 Quality | 10/10 | 0 / 120 | 0 | 0 | 0 | 25.2 / 46.1 | 69.6 / 78.8 | 98.4 / 107.8 | 147.1 / 151.5 |
-| 20, x2.5 | Phase 1 (FLUX 3 times) | 20/20 | 0 / 240 | 0 | 0 | 0 | 51.1 / 67.2 | 299.7 / 332.5 | 344.7 / 378.1 | 443.5 / 456 |
-|  | control: today's code, FLUX 3 settings | not run | | | | | | | | |
-|  | release check: FLUX 3.1 Quality | 20/20 | 0 / 240 | 0 | 0 | 0 | 44.7 / 49.3 | 145.4 / 152.6 | 198 / 214.7 | 274.2 / 276.7 |
+| 10, x1 | Phase 1 (4 December) | 10/10 | 0 / 120 | 0 | 0 | 0 | 13.2 / 21.6 | 61.6 / 66.6 | 63.8 / 68.2 | 102.3 / 105.9 |
+|  | **release check: FLUX 3 (the default)** | 10/10 | 0 / 120 | 0 | 0 | 0 | 13.2 / 21.5 | 57.7 / 67.6 | 62.8 / 65.3 | 99.5 / 106.4 |
+|  | earlier run of the same settings, before the Phase 2 merge | 10/10 | 0 / 120 | 0 | 0 | 0 | 13.2 / 21.5 | 58.1 / 69.9 | 64.4 / 67.7 | 100.9 / 108.3 |
+|  | FLUX 3.1 Quality (off; for the record) | 10/10 | 0 / 120 | 0 | 0 | 0 | 10.2 / 18.2 | 30.1 / 33.1 | 33.7 / 35.5 | 72.1 / 74.2 |
+| 20, x1 | Phase 1 (4 December) | 20/20 | 0 / 240 | 0 | 0 | 0 | 20.2 / 23.6 | 93.4 / 104.1 | 136.7 / 139 | 179.3 / 185.7 |
+|  | **release check: FLUX 3 (the default)** | 20/20 | 0 / 240 | 0 | 0 | 0 | 19.8 / 23.6 | 93 / 104.2 | 135 / 138.7 | 178.9 / 184.5 |
+|  | FLUX 3.1 Quality (off; for the record) | 20/20 | 0 / 240 | 0 | 0 | 0 | 17 / 19.8 | 59.4 / 62.8 | 70.1 / 72.4 | 112.1 / 116.1 |
+| 10, x2.5 | Phase 1 (4 December) | 10/10 | 0 / 120 | 0 | 0 | 0 | 29.7 / 46.3 | 138 / 164.7 | 165.2 / 184.5 | 223.1 / 231.1 |
+|  | **release check: FLUX 3 (the default)** | 10/10 | 0 / 120 | 0 | 0 | 0 | 29.7 / 46.3 | 134.6 / 165.3 | 166.1 / 190.8 | 223.7 / 231.5 |
+|  | earlier run of the same settings, before the Phase 2 merge | 10/10 | 0 / 120 | 0 | 0 | 0 | 29.7 / 46.3 | 135 / 165.5 | 166.1 / 190.9 | 223.7 / 231.6 |
+|  | FLUX 3.1 Quality (off; for the record) | 10/10 | 0 / 120 | 0 | 0 | 0 | 25.2 / 46.1 | 69.6 / 78.8 | 98.4 / 107.8 | 147.1 / 151.5 |
+| 20, x2.5 | Phase 1 (4 December) | 20/20 | 0 / 240 | 0 | 0 | 0 | 51.1 / 67.2 | 299.7 / 332.5 | 344.7 / 378.1 | 443.5 / 456 |
+|  | **release check: FLUX 3 (the default)** | 20/20 | 0 / 240 | 0 | 0 | 0 | 50.3 / 63 | 301.3 / 332.3 | 344.8 / 370.5 | 441.6 / 455 |
+|  | FLUX 3.1 Quality (off; for the record) | 20/20 | 0 / 240 | 0 | 0 | 0 | 44.7 / 49.3 | 145.4 / 152.6 | 198 / 214.7 | 274.2 / 276.7 |
 
+- **Every visitor complete in every run (60 of 60), 0 BFL 429s in 720 submissions, 0 `bfl_busy`, 0 ideas on Klein or Gemini, 0 design retries, 0 priority violations**; the BFL lane reached its limit (peak 22 active) and the harness's event-loop delay was 12.1 ms at p99 and at most 78 ms in the worst run, so the harness is not what is measured.
+- **With the FLUX 3 default the release check reproduces Phase 1; it is not faster.** Medians, release check against Phase 1: 10 visitors x1: first idea 13.2 s (Phase 1 13.2), four designs 57.7 s (61.6); 20 visitors x1: first idea 19.8 s (Phase 1 20.2), four designs 93 s (93.4); 10 visitors x2.5: first idea 29.7 s (Phase 1 29.7), four designs 134.6 s (138); 20 visitors x2.5: first idea 50.3 s (Phase 1 51.1), four designs 301.3 s (299.7). The largest difference in any median (first idea, four designs, "More ideas" or whole session) is 6.3% (finals4_s, std 10 visitors). So the speed-up of Phase 2 is **not visible in this lab** (its gate asked for lower medians than Phase 1; see the Phase 2 section): the fake has constant render and read times and an in-memory store (`decisions.md` D0.4), so the waits Phase 2 removed cost it almost nothing; and what Phases 3 to 5 add costs nothing measurable either.
+- Runs of the same settings before the Phase 2 merge (`load-2026-12-06-control-*`, 10 visitors) gave four designs 58.1 s and whole session 100.9 s at x1, against 57.7 s and 99.5 s now.
+- The FLUX 3.1 rows (**off**, kept for the record) are faster only because the fake's FLUX 3.1 render time (7.7 s in Fast, 9.8 s in Quality, measured on 4 MP edits on 2026-12-06) is shorter than the 12 s and 25 s placeholders it uses for FLUX 3: four designs 30.1 s at 10 visitors x1. The fake does not vary its time with the picture size, and the 3.1 times come from six real renders.
+- The vision pool is not the limit at 10 visitors: 2 and 4 vision threads gave the same numbers (first idea 17.6 s, four designs 63.8 s, session 147 s in both; measured on the FLUX 3.1 runs with the restart limit on, `64d3d79`).
 
-- **Every visitor complete in every run, 0 BFL 429s, 0 `bfl_busy`, 0 ideas on Klein or Gemini, 0 design retries, 0 priority violations**; the BFL lane stood at its limit of 22 (peak 22 active) and the harness's event-loop delay was 12.6 ms at p99 and at most 31 ms, so the harness is not what is measured.
-- **The release check is faster than Phase 1 at every size, and none of that is the code.** The control row runs today's code on the FLUX 3 settings (`BFL_FINAL_PATH` and `BFL_REEL_PATH` on `/v1/flux-3-image`) and reproduces Phase 1 to within the noise at both sizes it was run (10 visitors: four designs 58.1 against 61.6 s, whole session 100.9 against 102.3 s; x2.5: 135 against 138 s and 223.7 against 223.1 s). So Phase 3, the Phase 5 settings, the rim fix and the rest cost nothing measurable here, and **the whole gain is the fake's FLUX 3.1 render time (7.7 s in Fast, 9.8 s in Quality, measured on 4 MP edits on 2026-12-06) against the 12 s and 25 s placeholders it used for FLUX 3.** The fake does not vary its time with the picture size, and the 3.1 times come from six real renders; the real model will differ.
-- The vision pool is not the limit at 10 visitors: 2 and 4 vision threads gave the same numbers (first idea 17.6 s, four designs 63.8 s, session 147 s in both, restart limit on).
+- Files: `load-2026-12-06-final-{std,slow}-{10,20}.json` (the release check, FLUX 3, `cf1aa95`) and `load-2026-12-06-final-restart-std-10.json`; `load-2026-12-06-flux31-*` and `flux31-restart-*` (FLUX 3.1 Quality, off); `load-2026-12-06-control-{std,slow}-10.json` (FLUX 3 before the Phase 2 merge); Phase 1: `load-2026-12-04-p1-*`. Each file says what it measured in `meta` (`bfl_restart_limit`, `git`).
 
 ### The first ten minutes after a restart
 
@@ -251,13 +289,38 @@ Since review fix `29bbada` the broker holds the BFL lane at `BFL_MIN_CONCURRENT`
 
 | Sessions, BFL times | | Complete | 429s / submissions | `bfl_busy` | Ideas on Klein | Final retries | First idea | Four designs | Four "More ideas" | Whole session |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 10, x1 | FLUX 3.1 Quality, restart limit on | 10/10 | 0 / 120 | 0 | 0 | 0 | 17.6 / 19.3 | 63.8 / 68.7 | 99 / 114.2 | 147.3 / 158.9 |
-| 20, x1 | FLUX 3.1 Quality, restart limit on | 20/20 | 0 / 240 | 0 | 0 | 0 | 27.4 / 37.2 | 150.6 / 166.6 | 203.9 / 221.3 | 294.1 / 316.8 |
-| 10, x2.5 | FLUX 3.1 Quality, restart limit on | 10/10 | 0 / 120 | 0 | 0 | 0 | 46.3 / 48.4 | 192.7 / 213.1 | 232.7 / 314.5 | 350.8 / 380.7 |
-| 20, x2.5 | FLUX 3.1 Quality, restart limit on | 20/20 | 0 / 240 | 0 | 0 | 0 | 68.5 / 90 | 412.5 / 460.4 | 452.1 / 566.8 | 650.1 / 666.2 |
+| 10, x1 | **FLUX 3 (the default), restart limit on** | 10/10 | 0 / 120 | 0 | 0 | 0 | 18.2 / 22.5 | 128.4 / 149.9 | 187.1 / 193.8 | 239.5 / 254.4 |
+| 10, x1 | FLUX 3.1 Quality, restart limit on (off; for the record) | 10/10 | 0 / 120 | 0 | 0 | 0 | 17.6 / 19.3 | 63.8 / 68.7 | 99 / 114.2 | 147.3 / 158.9 |
+| 20, x1 | FLUX 3.1 Quality, restart limit on (off; for the record) | 20/20 | 0 / 240 | 0 | 0 | 0 | 27.4 / 37.2 | 150.6 / 166.6 | 203.9 / 221.3 | 294.1 / 316.8 |
+| 10, x2.5 | FLUX 3.1 Quality, restart limit on (off; for the record) | 10/10 | 0 / 120 | 0 | 0 | 0 | 46.3 / 48.4 | 192.7 / 213.1 | 232.7 / 314.5 | 350.8 / 380.7 |
+| 20, x2.5 | FLUX 3.1 Quality, restart limit on (off; for the record) | 20/20 | 0 / 240 | 0 | 0 | 0 | 68.5 / 90 | 412.5 / 460.4 | 452.1 / 566.8 | 650.1 / 666.2 |
 
+So for ten minutes after every start, ten visitors at once wait about 2.2 times as long for their four designs as in steady state (128.4 s against 57.7 s at x1; whole session 239.5 s against 99.5 s) and are slower than the Phase 1 lab. That is the price of the restart limit, written in `deploy-checklist.md`. The FLUX 3.1 rows were run before `--no-warmup` existed, on `64d3d79`.
 
-So for ten minutes after every start, 20 visitors at once wait about 2.5 times as long for their designs as in steady state (150.6 s against 59.4 s at x1) and are slower than the Phase 1 lab. That is the price of the restart limit, written in `deploy-checklist.md`; the first four rows were run before `--no-warmup` existed, on `64d3d79`.
+### The staging run with real providers (2026-12-06, 16:44 to 16:55, `main` at `cf1aa95`)
+
+`node scripts/staging.mjs --photos ../bench/photos --pick <5 bench photos> --max-usd 4.5 --label release-check --yes`, started by a wrapper that first checked that no other run was going and read BFL's balance (free `GET /v1/credits`, a number only) before and after. One process on this laptop with an in-memory store (`MONGO_URI` removed), **real BFL (FLUX 3 for ideas and designs), real Gemini and the live Modal reader**, five photos from `bench/photos` uploaded within one second, each visitor answering the brief, asking for "More ideas" once and getting four designs: 12 BFL renders each, 60 in all. Result file: `staging-2026-12-06-release-check.json`. The cap was $4.50 (below your $5), counted on BFL's reported cost; it was not reached.
+
+**Read the times with two things in mind.** (1) The process had just started, so the BFL lane was held at 8 concurrent calls for the whole run (the restart limit above); in steady state it would be 22. (2) The live Modal reader has no memory snapshot yet (cold read about 34 s, worst 63 s; the snapshot arrives with the next Modal deploy), and five photos at once start five containers. Seconds from the upload:
+
+| Visitor | Photo read | First idea | Four ideas | Four designs | Four "More ideas" | Whole session |
+|---|---|---|---|---|---|---|
+| 1 | 103 | 30 | 50 | 415 | 535 | 638 |
+| 2 | 74 | 40 | 67 | 198 | 552 | 627 |
+| 3 | 81 | 61 | 91 | 216 | 468 | 559 |
+| 4 | 79 | 85 | 136 | 261 | 484 | 620 |
+| 5 | 80 | 94 | 151 | 306 | 420 | 571 |
+| **median** | **80** | **61** | **91** | **261** | **484** | **620** |
+
+- **All five visitors complete; every one of the 60 renders came from FLUX 3 on BFL: 0 ideas on Klein or Gemini, 0 layout drafts, 0 design retries** (generation log: `delivered_by` bfl 40 + 20, one attempt each, no failed call).
+- **Cost per visitor $0.784** by BFL's reported cost (4.8 credits an idea at 1K, 10 a design at 2K; no promotion on FLUX 3), the same as the list estimate: **$3.92 for the five**. BFL's balance went from 567 to 199 credits, **$3.68, 24 credits less than the reported cost**; the reported cost is the safe upper bound. Gemini calls and the Modal GPU reads are not counted.
+- **BFL answered 429 to 265 of 325 submissions (82%). The target is at most 1%, so it is not met outside the lab (the lab: 0).** The broker put every refused job back in line, so nothing failed and nothing gave up (0 `bfl_busy`), but 193 of the refusals hit ideas and 72 hit designs, the first came 153 s into the run and the last 593 s in, and most of the time between was spent in back-off (retry delays 1.3 to 12.5 s, median 9.8 s). **BFL refused while the broker had only 1 to 7 of its own calls active (median 3 not yet rendered, 4 not yet downloaded)** and the lane never held more than 8, so BFL's limit at those moments was below the broker's floor (`BFL_MIN_CONCURRENT=8`), or something else was using the account: it is shared, and the live site can hold up to 22 slots on it. The balance did not fall by more than this run spent, which speaks against other spending, but BFL's side cannot be seen from here. This is the first real evidence on BFL's limit; `decisions.md` D0.2 had assumed 24 for every endpoint.
+- **First idea:** median 61 s, slowest 94 s. Visitors 1 and 2 filled the eight slots with their four ideas each, so the first ideas of visitors 3 to 5 waited for slots to free (BFL renders an idea in about 40 s); with 22 slots all five would start at once and the first idea would be about 40 s for everyone (an inference, not measured).
+- **Four designs:** 198 to 415 s from the upload, median 261 s. They start after the photo read (74 to 103 s: five cold Modal containers at once, Gemini facts, `readFloors`), then wait in line behind the ideas and the 429 back-off (design `wait_s` median 60 s, p90 74 s).
+- **Real BFL render times:** ideas 40.2 s median (p90 53.8 s), designs 41.5 s (p90 49.0 s), 1.4 s queued at BFL, 2.2 s to accept, 3.6 s to download. The fake's placeholders were 12 s and 25 s, so **the lab's absolute times do not predict these**; the lab shows the broker's behaviour, not speed.
+- **No real-traffic baseline exists.** `baseline.md` section 2 (the production generation log) was never filled: nobody gave me read access, and the staging run's in-memory log is gone, so these are the first real numbers and have nothing to be compared with except the lab's. The report above is `genlog-report.mjs`'s own summary function over the run's records.
+
+What to do about the 429s (not done: it is tuning, which you did not ask for): ask BFL in writing for FLUX 3 Image's concurrency limit on this account and whether it depends on the image size; find out whether the live site or anything else uses the same key; if the limit is below 8, lower `BFL_MIN_CONCURRENT` (the broker's floor) and `BFL_MAX_CONCURRENT` to it. Until then watch `rate_429` under `bfl_stats` in `/health?deep=1` in the first hour after a deploy.
 
 ## Phase 4: design brain v2. Code on `v3/phase4` 2026-12-04, **gate not run**
 

@@ -178,7 +178,11 @@ The v3 plan (`implementation.md`, notes and numbers in `docs/v3/`) put one fair 
 | `SWATCH_CACHE_SIZE`, `MAX_SWATCH_REFS` | `64`, `4` | Product reference images: how many 1024 px references stay in memory, and how many go into one render (FLUX takes 10 images in all) |
 | `FINAL_GEMINI_AFTER_CHECK_FAIL`, `REEL_KLEIN_FALLBACK` | `0`, `1` | Gemini only after a provider failure, not after a failed check; Klein for an idea only after a provider error |
 | `BENCH_MAX_USD` | `5` | A paid script (`compare.mjs`) refuses a render that would pass this estimate |
-| `TERUCON_VISION_THREADS` | blank (2 on a machine with 3 or more cores) | Image workers (about 450 to 700 MB each when busy). Every image task logs `vision <task>: wait=<N>s run=<N>s`, and `/health?deep=1` shows the averages. `finishRender` waited 0.07 s on average with ten visitors at once (the plan's trigger for more threads is 1 s), so 2 stays; 4 only on a host with 4 cores and 3 GB spare |
+| `TERUCON_VISION_THREADS` | blank (2 on a machine with 3 or more cores) | Image workers (about 450 to 700 MB each when busy). Every image task logs `vision <task>: wait=<N>s run=<N>s`, and `/health?deep=1` shows the averages. `finishRender` waited 0.34 s on average with ten visitors at once and 0.51 s with twenty (the plan's trigger for more threads is 1 s), so 2 stays; 4 only on a host with 4 cores and 3 GB spare |
+| `STRICT_SYSTEMS` | `1` | Phase 4. Every slot of every design and idea takes products only from the cladding systems the customer picked (else the niche's likely ones); glass as the only system leaves the walls as they are; kept windows get no new glass. `0` = the old planning, **and it makes the page's "windows kept" wording false** (`docs/v3/decisions.md` D4.12) |
+| `SCOPED_PROMPTS` | `1` | Phase 4. The prompt lists only the wall parts and glazing in scope, plus what must stay as it is, and no reference sample is sent for a wall that stays or a slot the design leaves out |
+| `ART_DIRECTOR`, `ART_DIRECTOR_REEL` | `0`, `0` | Phase 4, **off** (its gate was not passed, D4.13). `1` = one Gemini call chooses among the solver's candidates for the four designs / for the ideas (that one adds its time before the first idea). Picks are saved on the session, so a later brief save does not re-render paid designs |
+| `ART_DIRECTOR_TIMEOUT_S` | `9.3` | After this the solver's own picks are used (logged `art_director_fallback`) |
 
 The Modal reader has its own settings in `backend/.env`, read when you run `./deploy.sh` or `modal deploy`: `MODAL_APP_NAME` (`terucon-facade`), `MODAL_SCALEDOWN_WINDOW` (`300` s), `MODAL_MIN_CONTAINERS` (`0`; a warm L40S costs about $1.95 an hour), `MODAL_MEMORY_SNAPSHOT` (`1` since 2026-12-06: median cold read 34.3 s to 16.6 s, **on the next deploy**) and `MODAL_GPU_SNAPSHOT` (`0`, experimental). Measurements and costs: `docs/v3/phase2-ops.md`. To deploy the server itself: `deploy/` (Dockerfile, PM2, nginx) and `docs/v3/deploy-guide.md`.
 
@@ -190,9 +194,10 @@ Scripts (`server/scripts/`; the paid ones need `--yes` and stop at a dollar cap)
 | `staging.mjs` | **Paid.** The same visitors against the real providers (BFL, Gemini, the Modal reader) with bench photos. The cap is counted on BFL's *reported* cost; it stops on a price surprise. `node scripts/staging.mjs --photos ../bench/photos --yes` |
 | `genlog-report.mjs` | Reads the generation log (read-only; `--env-file` or `--from-json`) and prints times, models, 429s and fallbacks |
 | `compare.mjs` | **Paid.** The blind comparison of today's renders and the new ones (A against B) with a vote page; `--review` is the Phase 4 form. Tests use fakes only |
+| `review.mjs`, `director-smoke.mjs` | **Paid.** `review.mjs` is the Phase 4 form of `compare.mjs --review` (four designs as today against four with Phase 4 on, per photo). `director-smoke.mjs` asks the real Gemini the art director's question without rendering anything (Gemini text only; `--max-usd 0.4`). Both print what they would do and cost first |
 | `check-votes.mjs`, `gate-phase1.mjs` | Check a saved vote file; print the Phase 1 gate verdict from the load-test files |
 
-Tests: `npm test` runs 272 tests in about 10 minutes (the live-MongoDB test is skipped). Do not run it, or a load test, while another agent's paid script is running on this machine: they share the CPU and the BFL account.
+Tests: `npm test` runs 332 tests in about 15 minutes (the live-MongoDB test is skipped). Do not run it, or a load test, while another agent's paid script is running on this machine: they share the CPU and the BFL account.
 
 ## Operations
 
