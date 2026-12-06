@@ -17,7 +17,7 @@ Everything below was read from `backend/terucon_backend.py` (the whole backend i
 
 A user uploads a photo of a building. Your **API server** keeps it, asks **Gemini** (Google Vertex AI) what is in it, then sends a 1600 px copy to a **GPU endpoint on Modal** that reads the photo with five open-source vision models (OneFormer, SAM 3, MoGe-2, Depth Anything 3, Marigold) and returns masks, metric geometry, floor bands and areas. A rule-based "design brain" (no AI model) picks materials from the catalogue. Then **FLUX 3 (Black Forest Labs)** repaints the user's own photo with that design. The result is checked, blended so only the chosen part of the building changes, and shown to the user. If FLUX fails the chain falls back to **Gemini image ("Nano Banana")** and finally to a labelled, painted-in-code layout draft.
 
-**FLUX never sees the Modal outputs.** It is sent only the photo (plus up to 2 real swatch photos) and a text prompt. The Modal read is used to decide *where* the render is allowed to replace the photo, to align and check the render, to measure areas for the estimate, and to build the fallback draft.
+**FLUX never sees the Modal outputs.** It is sent only the photo (plus up to 4 product reference images, Phase 3) and a text prompt. The Modal read is used to decide *where* the render is allowed to replace the photo, to align and check the render, to measure areas for the estimate, and to build the fallback draft.
 
 ---
 
@@ -133,6 +133,8 @@ This is the part with a cold start, so it is built to be woken before it is need
 - The container then stays up for `scaledown_window=300` s after its last request.
 - The routes are `POST /analyze` (image + facts → arrays) and `GET /status` (model load status). Inference runs behind a `threading.Lock`, one photo at a time per container. `max_inputs=2, target_inputs=1` lets the warm-up ping and a photo share one container, while a third concurrent request scales out to another GPU instead of queueing.
 
+**Settings and memory snapshots (Phase 2.3; measurements in `docs/v3/phase2-ops.md`).** `backend/terucon_backend.py` reads these at deploy time from the shell, then from `backend/.env`: `MODAL_APP_NAME` (`terucon-facade`), `MODAL_SCALEDOWN_WINDOW` (300 s), `MODAL_MIN_CONTAINERS` (0), `MODAL_MEMORY_SNAPSHOT` (**1**) and `MODAL_GPU_SNAPSHOT` (0, experimental); the numbers above are their defaults. With the memory snapshot on, `@modal.enter(snap=True)` loads the models onto the CPU before the snapshot is taken and `@modal.enter(snap=False)` moves them to CUDA when a container restores. Measured on the live app's models (L40S, five cold reads each): median cold read **34.3 s without it, 16.6 s with it (-51.7%)**, worst 63.4 s against 18.3 s, warm read 11.5 against 8.7 s; masks, geometry and the summary came out identical. **It takes effect at the next `./deploy.sh` or `modal deploy`; the live app is unchanged until then.** A warm L40S costs about $0.000542/s ($1.95 an hour), so `MODAL_MIN_CONTAINERS` stays 0 (one container from 10:00 to 20:00 IST would cost about $585 a month). `@modal.concurrent(max_inputs=2, target_inputs=1)` stays; `(4, 2)` is the proposal if bursts cause too many cold boots.
+
 **Warm-up (`warm_perception`, line ~3973):** the server pings `GET /status` so the cold start overlaps with the user answering questions. Modal holds that request until `@modal.enter` has finished loading, which is the point. Pings fire on: session creation, session resume (`GET /sessions/{id}`), every brief save (step change) until the photo is read, and photo upload. They run on a daemon thread, at most once per 60 s across all users, and are skipped once that session's photo is `ready`. A failed or timed-out ping is ignored.
 
 **If Modal is unreachable or `PERCEPTION_URL` is blank:** `analyze()` catches the error and reads the photo on the API server instead, with classical heuristics (or the real models when `LOCAL_MODELS=1` and the server has a GPU and torch). The README warns floors and width can be off by one floor in that mode.
@@ -157,6 +159,12 @@ python terucon_backend.py serve --host 0.0.0.0 --port 8000
 | `render_pool` | `TERUCON_RENDER_WORKERS` | 512 (64 with `BROKER=0`) | `reel`, `final`, `hd` jobs (each waits for its whole provider call, 30-100 s) |
 
 **The render broker** (`server/src/broker.js`; v3 plan, Phase 1; on by default, `BROKER=0` turns it off). With it on, a render job no longer calls BFL or Gemini directly: every provider call is `rt.viaBroker({ lane, sid, priority, ... }, fn)`, one fair priority queue per lane (`bfl`: `BFL_MAX_CONCURRENT` 22 of BFL's 24 active tasks, `gemini`: `GEMINI_MAX_CONCURRENT` 16). A slot is held for the whole provider call. Order: strictly by priority (0 first idea of a session, 1 other ideas of round 1 and every retry attempt, 2 finals, 3 "More ideas", 4 HD), then the session with the fewest calls in flight, then the longest waiting; one session holds at most `BROKER_SESSION_MAX_INFLIGHT` slots for priority 2 and above. A 429 (`busyMode: 'throw'` makes the adapter hand it back as `LaneBusy`) puts the job back at the head of its priority and lowers the lane's limit for 60 s; it is never a failed attempt, so `bfl_busy` and the Klein fallback no longer happen because of load. `SESSION_MAX_USD` stops a session's renders (`session_budget`) and `BROKER_MAX_WAIT_S` a render that waited too long (`lane_timeout`); both end as the labelled layout draft. With the broker on `TERUCON_RENDER_WORKERS` defaults to 512 (the jobs wait inside the broker, which orders them). The page is told "In line, about N s" by the throttled `render_queue` event; `/health?deep=1` and the admin overview show `broker.stats()`. The limits are per process: keep **one** API process (`TERUCON_INSTANCES>1` logs an error). `BROKER=0` means every render calls its provider directly, as before the broker. Decisions and the gate numbers: `docs/v3/decisions.md` (D1.x) and `docs/v3/results.md`.
+
+**Image workers** (`server/src/vision/pool.js`). `TERUCON_VISION_THREADS` (default 2; a busy thread uses 450 to 700 MB) runs the OpenCV work: `readFloors`, `estimate`, `prepareRender`, `finishRender`, `draftRender`. Every task logs `vision <task>: wait=<N>s run=<N>s (queued=..., busy=.../...)`, and `/health?deep=1` shows the averages per task. In the 10-visitor load test `finishRender` waited 0.07 s on average (the plan's trigger is 1 s), so two threads stay the default; `prepareRender`, `estimate` and `readFloors` queue for 1.4 to 2.7 s on average when all ten visitors arrive together. Four threads (2 to 3 GB) are optional on a larger machine: 2 and 4 gave the same end-to-end load-test numbers (`docs/v3/results.md`).
+
+**Catalogue and swatch cache** (`server/src/runtime.js`; Phase 2.1). `rt.catalogue()` is loaded at start, reloaded after `PUT /admin/catalogue` and `POST /admin/swatch/:pid`, and refreshed every five minutes; `rt.swatch(pid)` keeps the normalized 1024 px JPEG of up to `SWATCH_CACHE_SIZE` (64) products in an LRU, warmed at start and after admin writes. A failed refresh keeps the last good data. Renders call only these two lookups (`test/phase3-cache.test.js`: ten lookups, one store read, one media read).
+
+**Deploy kit.** `deploy/` (Dockerfile, PM2 config for the single process, nginx example with the SSE settings) and the runbook `docs/v3/deploy-guide.md`; the release checks are in `docs/v3/deploy-checklist.md`.
 
 Keep **one process**: jobs live in its thread pools. Check `GET /health` (and `/health?deep=1`, which asks Modal which models loaded).
 
@@ -213,7 +221,7 @@ The page saves the brief with `PATCH /sessions/{id}/brief` on every step. When i
    - Floors / zones / painted mask: only the selected part of the main building (closed, with a small spill into open air), never into unselected floors.
    - Also computes an `align` region (pixels expected to stay unchanged) and 0-1000 grid boxes for the prompt.
 3. **Canvas**: the *original upload* (not the 1600 px copy) resampled with Lanczos to about 4 MP in the photo's own aspect, sides a multiple of 16 (`canvas_size`, `FINAL_RESOLUTION=2k` → 4,000,000 px).
-4. **References sent to FLUX**: `[canvas photo as JPEG q93]` + at most 2 **real** swatch photos (only those uploaded via `/admin/swatch`; generated swatches and the colour-coded map are no longer sent because FLUX copied their flat colours).
+4. **References sent to FLUX**: `[canvas photo as JPEG q93]` + up to `MAX_SWATCH_REFS` (4) **real** product reference images (Phase 3: only products with a swatch uploaded through `POST /admin/swatch/:pid`), taken in the order base wall, ground floor, accent, glass, each product once, the ground one left out when the ground floor is not in scope. Each is the product's 1024 px JPEG from `rt.swatch(pid)` (section 5), so a render never reads the store or the media for it; the prompt rows name the image numbers. A product without a swatch is logged once (`missing swatch`) and is described by its colour and name only. Generated swatches and the colour-coded map are not sent (FLUX copied their flat colours).
 5. **Prompt** (`compile_final_prompt`): "ref_image_0 is a photograph of a real building. Show the same photograph after a professionally designed facade renovation…", then scope sentence (whole facade / only floors X / only zones / only the masked part), makeover mode (replace / overclad / accent only), the design move, mood caption, JSON rows of materials with exact colours, window handling, the user's notes and "avoid" chips, "remove scaffolding, bamboo poles, nets, debris", keep-from-photo rules, "no text, letters, numbers, logos or signage", and a box table on a 0-1000 grid. Attempt ≥1 appends a strictness line.
 6. **Provider chain** for one design (`max_attempts = MAX_RETRIES + 1 = 3`):
 
@@ -221,7 +229,7 @@ The page saves the brief with `PATCH /sessions/{id}/brief` on every step. When i
    |---|---|---|
    | 1 | **FLUX 3** `/v1/flux-3-image` | `BFL_API_KEY` set |
    | 2 | **FLUX 3** again, with the strict line | `BFL_API_KEY` set |
-   | 3 | **Gemini image** (Nano Banana) | Gemini enabled; if Gemini is off but BFL is on, a third FLUX attempt instead |
+   | 3 | **Gemini image** (Nano Banana) | Gemini enabled **and the last failure was the provider's** (error, timeout, moderation). Not after a failed check unless `FINAL_GEMINI_AFTER_CHECK_FAIL=1`: a failed check needs the strict FLUX prompt, not another model. If Gemini is off but BFL is on, a third FLUX attempt instead |
    | after all | **Layout draft** from `compose`, labelled preview | everything failed or drifted |
 
 7. **After each generation**: load the result, Lanczos-fit to the canvas, `ecc_align` (OpenCV ECC affine, matched on the eroded keep mask, a warp that fits worse than no warp is rejected), `blend` it into the photo with a soft feathered alpha of the render zone, so everything outside the chosen area is the user's original pixels.
@@ -294,8 +302,8 @@ The reel does **not** wait for the photo read and does not use Modal's output.
 | Photo read | Modal GPU, 5 models | models on the API server (`LOCAL_MODELS=1`) | classical heuristics on the API server | |
 | Segmentation | OneFormer + SAM 3 | OneFormer only | OpenCV heuristic | |
 | Geometry / scale | MoGe-2 (+DA3, doors, storeys) | storey prior | | |
-| Final design | FLUX 3 | FLUX 3 retry | Gemini image | labelled layout draft |
-| Reel image | FLUX 3 | FLUX klein | Gemini image | compositor draft after photo read |
+| Final design | FLUX 3 | FLUX 3 retry (strict prompt) | Gemini image, after a provider failure only (`FINAL_GEMINI_AFTER_CHECK_FAIL=0`) | labelled layout draft |
+| Reel image | FLUX 3 | FLUX klein, after a provider error only (`REEL_KLEIN_FALLBACK=1`) | Gemini image | compositor draft after photo read |
 | Reference read | Gemini text | k-means heuristic | | |
 | HD | the final's own full-resolution file | FLUX 3 re-render | plain upscale | |
 
