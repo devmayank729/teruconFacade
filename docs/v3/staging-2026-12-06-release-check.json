@@ -1,0 +1,442 @@
+{
+ "meta": {
+  "date": "2026-12-06",
+  "label": "release-check",
+  "sessions": 5,
+  "photos": [
+   "ennelise-building-927100_1920.jpg",
+   "image.png",
+   "manueltapi-building-1771484_1920.jpg",
+   "pexels-hamidoffstudio-18503230.jpg",
+   "pexels-shox-34360408.jpg"
+  ],
+  "models": {
+   "final": "/v1/flux-3-image",
+   "reel": "/v1/flux-3-image"
+  },
+  "max_usd": 4.5,
+  "more": true
+ },
+ "sessions": [
+  {
+   "photo": "ennelise-building-927100_1920.jpg",
+   "reported_usd": 0.784,
+   "est_usd": 0.784,
+   "i": 0,
+   "complete": true,
+   "marks": {
+    "start": 0.0036774169999999884,
+    "upload": 0.07543133400000002,
+    "finals_start": 103.190932042,
+    "more_start": 103.1939325,
+    "end": 638.05514175
+   },
+   "d": {
+    "photo_read_s": 103.084263,
+    "first_idea_s": 30.380771209000002,
+    "ideas4_s": 50.063093667,
+    "more4_s": 534.857351042,
+    "finals4_s": 311.687719709,
+    "finals4_from_upload_s": 414.800085584,
+    "session_s": 638.0514644170001
+   },
+   "counts": {
+    "ideas_ready": 4,
+    "ideas_preview": 0,
+    "ideas_failed": 0,
+    "more_blocked": 0,
+    "more_ready": 4,
+    "more_preview": 0,
+    "finals_ready": 4,
+    "finals_preview": 0,
+    "final_retrying": 0,
+    "server_errors": 0,
+    "queue_events": 126,
+    "stream_reconnects": 0
+   },
+   "notes": []
+  },
+  {
+   "photo": "image.png",
+   "reported_usd": 0.784,
+   "est_usd": 0.784,
+   "i": 1,
+   "complete": true,
+   "marks": {
+    "start": 0.250586959,
+    "upload": 0.3233152919999999,
+    "finals_start": 74.562750709,
+    "more_start": 74.569463584,
+    "end": 626.8169667500001
+   },
+   "d": {
+    "photo_read_s": 74.207801167,
+    "first_idea_s": 39.827622708,
+    "ideas4_s": 66.572664375,
+    "more4_s": 552.229277291,
+    "finals4_s": 123.610899417,
+    "finals4_from_upload_s": 197.844376792,
+    "session_s": 626.566380166
+   },
+   "counts": {
+    "ideas_ready": 4,
+    "ideas_preview": 0,
+    "ideas_failed": 0,
+    "more_blocked": 0,
+    "more_ready": 4,
+    "more_preview": 0,
+    "finals_ready": 4,
+    "finals_preview": 0,
+    "final_retrying": 0,
+    "server_errors": 0,
+    "queue_events": 116,
+    "stream_reconnects": 0
+   },
+   "notes": []
+  },
+  {
+   "photo": "manueltapi-building-1771484_1920.jpg",
+   "reported_usd": 0.784,
+   "est_usd": 0.784,
+   "i": 2,
+   "complete": true,
+   "marks": {
+    "start": 0.5001923750000001,
+    "upload": 0.5510730420000001,
+    "finals_start": 81.353146834,
+    "more_start": 91.385028125,
+    "end": 559.000743375
+   },
+   "d": {
+    "photo_read_s": 80.792591042,
+    "first_idea_s": 60.563326917000005,
+    "ideas4_s": 90.79158370900001,
+    "more4_s": 467.5791621249999,
+    "finals4_s": 134.863325125,
+    "finals4_from_upload_s": 215.66158637499998,
+    "session_s": 558.500553417
+   },
+   "counts": {
+    "ideas_ready": 4,
+    "ideas_preview": 0,
+    "ideas_failed": 0,
+    "more_blocked": 0,
+    "more_ready": 4,
+    "more_preview": 0,
+    "finals_ready": 4,
+    "finals_preview": 0,
+    "final_retrying": 0,
+    "server_errors": 0,
+    "queue_events": 119,
+    "stream_reconnects": 0
+   },
+   "notes": []
+  },
+  {
+   "photo": "pexels-hamidoffstudio-18503230.jpg",
+   "reported_usd": 0.784,
+   "est_usd": 0.784,
+   "i": 3,
+   "complete": true,
+   "marks": {
+    "start": 0.7509916249999999,
+    "upload": 0.846306,
+    "finals_start": 79.392862917,
+    "more_start": 137.14751737499998,
+    "end": 621.1568879170001
+   },
+   "d": {
+    "photo_read_s": 78.524175292,
+    "first_idea_s": 85.194182667,
+    "ideas4_s": 136.284973959,
+    "more4_s": 483.97847308400003,
+    "finals4_s": 182.13996254100002,
+    "finals4_from_upload_s": 260.682214,
+    "session_s": 620.405896542
+   },
+   "counts": {
+    "ideas_ready": 4,
+    "ideas_preview": 0,
+    "ideas_failed": 0,
+    "more_blocked": 0,
+    "more_ready": 4,
+    "more_preview": 0,
+    "finals_ready": 4,
+    "finals_preview": 0,
+    "final_retrying": 0,
+    "server_errors": 0,
+    "queue_events": 138,
+    "stream_reconnects": 0
+   },
+   "notes": []
+  },
+  {
+   "photo": "pexels-shox-34360408.jpg",
+   "reported_usd": 0.784,
+   "est_usd": 0.784,
+   "i": 4,
+   "complete": true,
+   "marks": {
+    "start": 0.9995449590000001,
+    "upload": 1.102031459,
+    "finals_start": 81.476005375,
+    "more_start": 152.61947354199998,
+    "end": 572.464181292
+   },
+   "d": {
+    "photo_read_s": 80.362903042,
+    "first_idea_s": 93.62564850000001,
+    "ideas4_s": 151.4751555,
+    "more4_s": 419.830790083,
+    "finals4_s": 225.49455270800001,
+    "finals4_from_upload_s": 305.864301375,
+    "session_s": 571.464636541
+   },
+   "counts": {
+    "ideas_ready": 4,
+    "ideas_preview": 0,
+    "ideas_failed": 0,
+    "more_blocked": 0,
+    "more_ready": 4,
+    "more_preview": 0,
+    "finals_ready": 4,
+    "finals_preview": 0,
+    "final_retrying": 0,
+    "server_errors": 0,
+    "queue_events": 122,
+    "stream_reconnects": 0
+   },
+   "notes": []
+  }
+ ],
+ "bfl": {
+  "since": 1796555643.071,
+  "submissions": 325,
+  "accepted": 60,
+  "ok": 60,
+  "http429": 265,
+  "http5xx": 0,
+  "http4xx": 0,
+  "net_errors": 0,
+  "busy_giveups": 0,
+  "busy_handed_back": 265,
+  "reported_cost": {
+   "n": 60,
+   "sum": 392
+  },
+  "rate_429": 0.82,
+  "failed": {},
+  "by_path": {
+   "/v1/flux-3-image": {
+    "submissions": 325,
+    "ok": 60,
+    "http429": 265
+   }
+  },
+  "accepted_s": {
+   "n": 60,
+   "avg": 2.19,
+   "max": 4,
+   "sum": 131.63
+  },
+  "queued_s": {
+   "n": 60,
+   "avg": 1.65,
+   "max": 5.83,
+   "sum": 99.22
+  },
+  "render_s": {
+   "n": 60,
+   "avg": 40.85,
+   "max": 70.83,
+   "sum": 2451.28
+  },
+  "unsplit_s": {
+   "n": 0,
+   "avg": null,
+   "max": 0,
+   "sum": 0
+  },
+  "download_s": {
+   "n": 60,
+   "avg": 3.59,
+   "max": 10.46,
+   "sum": 215.65
+  },
+  "reported_usd": 3.92
+ },
+ "ledger": {
+  "reported_usd": 3.92,
+  "accepted": 60,
+  "refused": 0,
+  "stopped": null,
+  "capped": false,
+  "kinds": {
+   "idea": {
+    "calls": 233,
+    "accepted": 40,
+    "est_usd": 1.920000000000001,
+    "reported_usd": 1.920000000000001,
+    "checked": true
+   },
+   "design": {
+    "calls": 92,
+    "accepted": 20,
+    "est_usd": 2.0000000000000004,
+    "reported_usd": 2.0000000000000004,
+    "checked": true
+   }
+  }
+ },
+ "genlog": {
+  "total": 60,
+  "kinds": {
+   "reel": {
+    "count": 40,
+    "status": {
+     "ready": 40
+    },
+    "wait_s": {
+     "n": 40,
+     "p50": 139.55,
+     "p90": 261.5,
+     "max": 269.5,
+     "avg": 125.75
+    },
+    "run_s": {
+     "n": 40,
+     "p50": 63.57,
+     "p90": 225.86,
+     "max": 284.12,
+     "avg": 98.26
+    },
+    "total_s": {
+     "n": 40,
+     "p50": 228.18,
+     "p90": 470.45,
+     "max": 552.23,
+     "avg": 224.01
+    },
+    "attempts": {
+     "n": 40,
+     "p50": 1,
+     "p90": 1,
+     "max": 1,
+     "avg": 1
+    },
+    "records_with_a_failed_call": 0,
+    "call_outcomes": {},
+    "delivered_by": {
+     "bfl /v1/flux-3-image": 40
+    },
+    "models": {
+     "bfl /v1/flux-3-image": {
+      "calls": 40,
+      "outcomes": {
+       "ok": 40
+      },
+      "seconds": {
+       "n": 40,
+       "p50": 47,
+       "p90": 63.5,
+       "max": 75.5,
+       "avg": 47.04,
+       "sum": 1881.7
+      }
+     }
+    }
+   },
+   "final": {
+    "count": 20,
+    "status": {
+     "ready": 20
+    },
+    "wait_s": {
+     "n": 20,
+     "p50": 59.62,
+     "p90": 74.04,
+     "max": 87.55,
+     "avg": 52.27
+    },
+    "run_s": {
+     "n": 20,
+     "p50": 68.35,
+     "p90": 180.04,
+     "max": 254.11,
+     "avg": 91.48
+    },
+    "total_s": {
+     "n": 20,
+     "p50": 132.72,
+     "p90": 237.09,
+     "max": 311.69,
+     "avg": 143.75
+    },
+    "attempts": {
+     "n": 20,
+     "p50": 1,
+     "p90": 1,
+     "max": 1,
+     "avg": 1
+    },
+    "records_with_a_failed_call": 0,
+    "call_outcomes": {},
+    "delivered_by": {
+     "bfl /v1/flux-3-image": 20
+    },
+    "models": {
+     "bfl /v1/flux-3-image": {
+      "calls": 20,
+      "outcomes": {
+       "ok": 20
+      },
+      "seconds": {
+       "n": 20,
+       "p50": 49.5,
+       "p90": 65.1,
+       "max": 67.4,
+       "avg": 50.81,
+       "sum": 1016.3
+      }
+     }
+    }
+   },
+   "hd": {
+    "count": 0,
+    "status": {},
+    "wait_s": {
+     "n": 0,
+     "p50": null,
+     "p90": null,
+     "max": null,
+     "avg": null
+    },
+    "run_s": {
+     "n": 0,
+     "p50": null,
+     "p90": null,
+     "max": null,
+     "avg": null
+    },
+    "total_s": {
+     "n": 0,
+     "p50": null,
+     "p90": null,
+     "max": null,
+     "avg": null
+    },
+    "attempts": {
+     "n": 0,
+     "p50": null,
+     "p90": null,
+     "max": null,
+     "avg": null
+    },
+    "records_with_a_failed_call": 0,
+    "call_outcomes": {},
+    "delivered_by": {},
+    "models": {}
+   }
+  }
+ }
+}

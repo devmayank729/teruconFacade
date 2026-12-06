@@ -1,7 +1,7 @@
 {
  "meta": {
   "date": "2026-12-06",
-  "label": "restart-slow-20",
+  "label": "flux31-restart-slow-20",
   "sessions": 20,
   "time_scale": 1,
   "vision_threads": 2,
