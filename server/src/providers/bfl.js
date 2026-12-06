@@ -7,6 +7,8 @@ import { b64, errMessage, now, sleep } from '../util.js';
 export { RenderError };
 
 const MAX_RESULT_BYTES = 80 * 1024 * 1024;
+// BFL's final answers about a task: it has left BFL's workers and holds no slot there, whether it drew or refused.
+const FINISHED = ['Ready', 'Error', 'Failed', 'Content Moderated', 'Request Moderated'];
 const CONNECT_ERRORS = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
 
 function errCode(e) { return e?.cause?.code || e?.code; }
@@ -97,7 +99,7 @@ export class BFL {
     if (!poll) return new BflTaskOutstanding(code, message);
     return new BflTaskOutstanding(code, message, async (signal) => {
       const result = await this.#readStatus(poll, AbortSignal.any([signal, AbortSignal.timeout(30000)]));
-      return ['Ready', 'Error', 'Failed'].includes(result?.status);
+      return FINISHED.includes(result?.status);
     });
   }
 
@@ -243,7 +245,7 @@ export class BFL {
       if (['Error', 'Failed', 'Content Moderated', 'Request Moderated', 'Task not found'].includes(st)) {
         const code = 'bfl_' + st.toLowerCase().replaceAll(' ', '_');
         const detail = JSON.stringify(g.details ?? '').slice(0, 200);
-        if (st !== 'Error' && st !== 'Failed') throw this.#outstanding(code, detail, poll);
+        if (!FINISHED.includes(st)) throw this.#outstanding(code, detail, poll); // 'Task not found': it may still be running
         throw new RenderError(code, detail);
       }
     }

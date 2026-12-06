@@ -34,7 +34,7 @@ test('startup limits only BFL and wakes queued jobs at ten minutes', async () =>
 const run = (broker, bfl) => broker.run({ lane: 'bfl' }, () =>
   bfl.generate('/submit', 'prompt', [], '1k', 'auto', 0, '', { busyMode: 'throw' }));
 
-for (const terminal of ['Ready', 'Error', 'Failed']) {
+for (const terminal of ['Ready', 'Error', 'Failed', 'Content Moderated', 'Request Moderated']) {
   test('accepted timeout keeps polling and releases on ' + terminal, async (t) => {
     const { broker, clock } = setup();
     const bfl = new BFL();
@@ -88,6 +88,37 @@ for (const mode of ['lost response', 'gateway timeout', 'truncated acknowledgeme
     broker.close();
   });
 }
+
+for (const status of ['Content Moderated', 'Request Moderated']) {
+  test('a render refused as ' + status + ' is finished: its slot is free at once', async (t) => {
+    const { broker, clock } = setup(); // one BFL slot
+    const bfl = new BFL();
+    bfl.base = 'http://127.0.0.1';
+    t.mock.method(globalThis, 'fetch', async (url, opts) => (opts.method === 'POST' ? Response.json({ id: 'abc' })
+      : Response.json({ status, details: { 'Moderation Reasons': ['Protected Content'] } })));
+    const refused = broker.run({ lane: 'bfl' }, () => bfl.generate('/submit', 'prompt', [], '1k', 'auto', 5, '', { busyMode: 'throw' }));
+    await assert.rejects(refused, { code: 'bfl_' + status.toLowerCase().replaceAll(' ', '_') });
+    assert.equal(broker.stats().lanes.bfl.in_flight, 0);
+    assert.equal(broker.slotHolds.size, 0);
+    let started = false;
+    const next = broker.run({ lane: 'bfl' }, () => { started = true; });
+    await clock.advance(0);
+    assert.ok(started, 'the next render does not wait');
+    await next;
+    broker.close();
+  });
+}
+
+test('closing the broker releases a held slot and clears every timer, the startup limit\'s too', async (t) => {
+  const { broker, clock } = setup(true);
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('lost response'); });
+  await assert.rejects(run(broker, new BFL()));
+  assert.equal(broker.slotHolds.size, 1);
+  assert.ok(clock.timers.length >= 2, 'the startup limit and the fifteen-minute hold');
+  broker.close();
+  assert.equal(broker.slotHolds.size, 0);
+  assert.equal(clock.timers.length, 0);
+});
 
 test('a rejected submission releases its slot immediately', async (t) => {
   const { broker } = setup();
