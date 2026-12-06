@@ -22,3 +22,25 @@ test('catalogue and swatch lookups use warmed data', async () => {
     await rt.catalogue(true); assert.equal(reads, 2); assert.equal(mediaReads, 2);
   } finally { await rt.close(); }
 });
+
+test('evicted swatches are rebuilt from warmed memory without storage reads', async () => {
+  const previous = process.env.SWATCH_CACHE_SIZE;
+  process.env.SWATCH_CACHE_SIZE = '1';
+  const cat = defaultCatalogue();
+  const [a, b] = cat.systems[0].products;
+  a.img_key = 'a'; b.img_key = 'b';
+  const image = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#abc' } }).jpeg().toBuffer();
+  let reads = 0;
+  const store = { init: async () => {}, close: async () => {}, getCatalogue: async () => cat };
+  const media = { get: async () => { reads++; return image; } };
+  const rt = new Runtime({ store, media, vision: { close: async () => {} }, broker: null });
+  try {
+    await rt.init();
+    assert.equal(reads, 2);
+    assert.ok(await rt.swatch(b.id)); assert.ok(await rt.swatch(a.id));
+    assert.equal(reads, 2); assert.equal(rt._swatches.size, 1);
+  } finally {
+    await rt.close();
+    if (previous === undefined) delete process.env.SWATCH_CACHE_SIZE; else process.env.SWATCH_CACHE_SIZE = previous;
+  }
+});

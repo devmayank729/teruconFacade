@@ -79,6 +79,12 @@ test('reel and final pass every selected reference and image number to the provi
     const spec = structuredClone(finals.modern);
     Object.assign(spec.slots, { base: chosen[0].id, ground: chosen[1].id, accent: chosen[2].id });
     Object.assign(spec.glass, { product: chosen[3].id, pattern: 'ribbon' });
+    assert.deepEqual(reelRows(spec, cat, Object.fromEntries(chosen.map((p, i) => [p.id, i + 2]))), [
+      { id: 'base_cladding', desc: 'upper floors: acp panels (as in image 2, solid finish), 1220 x 2440 mm panels with 6 mm dark recessed joints' },
+      { id: 'ground_cladding', desc: 'ground floor: acp panels (as in image 3, solid finish), 1220 x 2440 mm panels with 6 mm dark recessed joints' },
+      { id: 'accent_cladding', desc: 'parapet, entrance and edges: acp panels (as in image 4, metallic finish), 1220 x 2440 mm panels with 6 mm dark recessed joints' },
+      { id: 'glazing', desc: 'ribbon glazing as in image 5, semi-structural system' },
+    ]);
     const calls = [];
     let catalogueReads = 0, swatchReads = 0, photoReads = 0;
     const rt = {
