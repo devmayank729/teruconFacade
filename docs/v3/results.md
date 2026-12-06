@@ -118,6 +118,23 @@ Before/after page (not in git): `bench-out/halo-2026-12-05T21-42-52/index.html`.
 - On the 16 v3 designs the run had also checked (2 ticked): the earlier wording caught 0 and flagged 0 others; the new one caught 0 and flagged 2.
 - The v3 design prompt asks to "show the renovated part completed and cared for" and does not say to keep open terraces or floors open. With the check on, this may cause rejections and layout drafts on buildings that have them.
 
+### The open-terrace sentence with its railings (2026-12-06, `809dc6a`)
+
+Page: `bench-out/terrace2-2026-12-06T07-14-18/index.html` (not committed). Five renders, BFL only, one at a time, $0.50 of the $1 cap: no busy answers, one try each, 49-74 s each, no findings. Same photo analysis, the voted design and the halo-fix compositing as before; Gemini and the check off. The prompts differ only by the sentence: on photo 1 the new prompt without the sentence is byte for byte the earlier no-sentence prompt, and with the first wording it is the earlier first-wording prompt; photo 7's "without" is the same prompt with exactly one copy of the sentence taken out. **One render per picture: samples, not proof.**
+
+| Picture | Open floor / terraces | Balconies and railings |
+|---|---|---|
+| p01 modern, no sentence (earlier render) | walled in, beams gone | |
+| p01 modern, first wording (earlier render) | stays open | **small upper balconies lost their railings** |
+| p01 modern, new wording, render 1 and render 2 | stays open (beams, columns, railings) | railings on the small upper balconies in both |
+| p01 contemporary, new wording | stays open | railings on the small upper balconies |
+| p07 contemporary, no sentence | | no railings along the tower's balconies (the few at the right edge are the photo's own pixels) |
+| p07 contemporary, new wording | | railings along the balconies from top to bottom, slabs open |
+
+- On photo 1 contemporary the first wording had kept the railings too, so the loss was seen on one modern render only.
+- **Photo 7 tested railings, not enclosure.** The v3 picture the user ticked had its balconies glazed in; this render without the sentence dropped the railings but did not glaze the balconies. It does not show that the sentence stops glazing.
+- **Not covered by the sentence, and the user's call:** on photo 1 the ground floor on columns got panels or glass between some of the columns in every render, with and without the sentence. The sentence names terraces and balconies only. Whether that ground floor counts as an open floor to keep open, or as missing walls between columns (which may be filled), is not decided (D5.6); the user has been asked.
+
 ### To run the gate
 
 1. Put 10 or more photos (jpg, png or webp) in `bench/photos/` (gitignored): finished and under-construction buildings, straight-on and corner views, narrow shopfronts and full fronts, some with trees, poles or scaffolding in front. A spare or two helps: the photo read may reject one.
