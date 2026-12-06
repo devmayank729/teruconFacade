@@ -159,7 +159,7 @@ The log line `photo read: floors N (gemini A, geometry B, read C; source, confid
 
 ## v3: the render broker, FLUX 3.1 and the release scripts
 
-The v3 plan (`implementation.md`, notes and numbers in `docs/v3/`) put one fair queue in front of BFL and Gemini, made the render model FLUX 3.1, and added the scripts that measure it. Every behaviour change is a setting in `src/config.js` (`DEFAULTS`; `.env.example` lists the ones you may want to change). Settings that differ from the Python port:
+The v3 plan (`implementation.md`, notes and numbers in `docs/v3/`) put one fair queue in front of BFL and Gemini, added FLUX 3.1 Image as an option that is off (it failed the check on the prompt we ship, `docs/v3/decisions.md` D9.5), and added the scripts that measure it. Every behaviour change is a setting in `src/config.js` (`DEFAULTS`; `.env.example` lists the ones you may want to change). Settings that differ from the Python port:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -170,8 +170,8 @@ The v3 plan (`implementation.md`, notes and numbers in `docs/v3/`) put one fair 
 | `SESSION_MAX_USD`, `GEMINI_IMAGE_USD` | `3.00`, `0.05` | A runaway guard: estimated render spend per session (list prices; `0` = no cap), and what one Gemini image counts as |
 | `TERUCON_RENDER_WORKERS` | blank | Blank = 512 with the broker on, 64 with it off. Renders only orchestrate; the broker limits provider calls |
 | `TERUCON_INSTANCES` | `1` | Run exactly one API process per BFL account: the limits are per process. A value above 1 only warns |
-| `BFL_FINAL_PATH`, `BFL_REEL_PATH` | `/v1/flux-3.1-image` | The render model: FLUX 3.1 Image. **Rollback to FLUX 3:** both back to `/v1/flux-3-image` |
-| `BFL_IMAGE_MODE` | `quality` | FLUX 3.1 only: `quality`, or `fast` (about 40% of Quality's price; not proven as good). Ignored on the FLUX 3 and Klein paths |
+| `BFL_FINAL_PATH`, `BFL_REEL_PATH` | `/v1/flux-3-image` | The render model: FLUX 3 Image. **To try FLUX 3.1 Image** set both to `/v1/flux-3.1-image`; it passed 2 of 5 inputs in Quality and 0 of 5 in Fast on the shipped prompt (4 were needed), so it is off |
+| `BFL_IMAGE_MODE` | `quality` | Only when the paths above are FLUX 3.1: `quality`, or `fast` (about 40% of Quality's price). Ignored on the FLUX 3 and Klein paths |
 | `PROMPT_VERSION_FINAL`, `PROMPT_VERSION_REEL` | `v3`, `v2` | The wording of the four designs ("re-clad only the listed parts, keep every window and door where it is") and of the ideas. `PROMPT_VERSION` sets both when a kind's own setting is empty |
 | `ALPHA_INWARD` | `1` | The blend edge lies inside the scope: no generated pixel passes it, and a tight edge where the building meets something that is not building |
 | `FINAL_STRUCTURE_CHECK`, `REEL_CHECK` | `0`, `0` | `1` = designs / ideas are also checked for added floors, balconies or windows (off: on the 64 voted pictures the check caught at most 1 of 5 invented marks and wrongly flagged 4 to 6) |
@@ -197,7 +197,7 @@ Tests: `npm test` runs 272 tests in about 10 minutes (the live-MongoDB test is s
   Raise `TERUCON_VISION_THREADS` only on a machine with the memory and cores. Photo reads and renders wait on providers far
   longer than they compute, so two is enough for dozens of sessions.
 - **Disk.** Session media older than `MEDIA_RETENTION_DAYS` is deleted (first sweep a minute after start, then every 6 h).
-- **Logs.** Same line shape as the Python server, so the `README`'s grep patterns work (`BFL /v1/flux-3.1-image [final …]: accepted in …`).
+- **Logs.** Same line shape as the Python server, so the `README`'s grep patterns work (`BFL /v1/flux-3-image [final …]: accepted in …`).
 - **Restarts.** Jobs run in this process. On start-up, sessions a previous process left mid-job are marked failed so the page
   stops waiting (Mongo-backed sessions).
 - **Limits.** 15 MB per photo, 6 MB per mask or swatch, JSON bodies 64 KB (brief), 32 KB (quote), 4 MB (admin catalogue).

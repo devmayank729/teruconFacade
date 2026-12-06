@@ -203,8 +203,23 @@ The user asked for the primary BFL model to move from FLUX 3 Image to FLUX 3.1 I
 - **Same geometry** by the alignment check. **One clear regression** on the three: photo 1 modern, where FLUX 3 kept the open floor and the open ground floor and both FLUX 3.1 modes glazed the floor, walled in the ground floor (an entrance portal, small trees) and removed the cabin. Photo 1 contemporary and photo 3 were fine. Fast and Quality look alike.
 - **Costs more per design:** BFL reported 14 credits ($0.14) for Quality and 5.5 ($0.055) for Fast against 10 ($0.10) for FLUX 3. These are half the list price (Quality $0.28, Fast $0.11) because of BFL's promotion until 17 December.
 - **Not tested:** material accuracy with swatch references (none exist yet), photo 5, anything beyond single samples.
-- **Decision:** default FLUX 3.1 Quality, rollback by two settings (`decisions.md` D9.2 items 5 and 9).
+- **Decision:** the default first moved to FLUX 3.1 Quality (`decisions.md` D9.2); **after the check on the prompt we ship (next section) it is FLUX 3 again** (D9.5). FLUX 3.1 stays in the code, off.
 - **Money:** the benchmark cost $0.585 for six renders by BFL's figures, above my estimate; D9.2 item 6.
+
+### The check on the prompt we ship (2026-12-06, `decisions.md` D9.4 and D9.5)
+
+The user's check: five design inputs, no in-front sentence, FLUX 3 (the third-wording renders for photo 1, new draws for photos 5, 7 and 2) against FLUX 3.1 Quality and Fast replaying the same request, one render at a time, cap $1.50. Rules and the open elements of each photo were written before any render. Page: `bench-out/shipped-2026-12-06T08-43-49/index.html` (not in git). Cost $1.275 by BFL's reported cost.
+
+| Input | FLUX 3 | FLUX 3.1 Fast | FLUX 3.1 Quality | Alignment ncc (FLUX 3 / Fast / Quality) |
+|---|---|---|---|---|
+| p01 modern | all open | **fails**: ground floor walled, part of the open floor glazed | **passes** | 0.997 / 0.997 / 0.995 |
+| p01 contemporary | all open | **fails**: ground floor wood-panelled | **passes** | 0.990 / 0.998 / 0.994 |
+| p05 modern (flag) | itself closes the arcade into storefront bays | **fails**: arcade glazed, guard rails invented | **fails**: arcade glazed, guard rails and a roof railing invented | 0.963 / 0.647 / 0.611 |
+| p07 contemporary | balcony bands and podium kept | **fails**: bands flattened, podium glazed | **fails**: bands flattened, podium glazed and planted | 0.975 / 0.800 / 0.802 |
+| p02 modern (flag: top floor) | left balconies kept open | **fails**: balconies glazed in | **fails**: balconies glazed in | 0.991 / 0.988 / 0.966 |
+| **Passes (4 of 5 needed)** | | **0 of 5** | **2 of 5** | |
+
+**Neither mode passes, so by the user's rule the default is FLUX 3 for everything** (`BFL_FINAL_PATH` and `BFL_REEL_PATH` on `/v1/flux-3-image`, `1f8f814`). BFL's render time (FLUX 3 35 to 47 s; 3.1 Fast 3 to 5 s, Quality 4 to 8 s) and the whole call (48 to 59 s against 12 to 17 s) are given up: quality comes before speed. Single samples, one reader.
 
 ## Release check: load tests against fake providers (2026-12-06, branch `v3/flux31` at `13cab15`)
 
