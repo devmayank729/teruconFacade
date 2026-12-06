@@ -34,7 +34,7 @@ function rng(seed) {
 
 export const DEFAULT_LATENCY = {
   // [mean, plus/minus] seconds from an accepted submit to Ready, at TIME_SCALE=1
-  bfl: { full1k: [12, 4], full2k: [25, 8], klein1k: [4, 1], flux31fast: [6, 2], flux31quality: [14, 4] }, // flux31*: placeholders until the benchmark measures them
+  bfl: { full1k: [12, 4], full2k: [25, 8], klein1k: [4, 1], flux31fast: [7.7, 0.5], flux31quality: [9.8, 1.0] }, // flux31*: accepted to ready, measured on 4 MP edits on 2026-12-06 (fast 7.6-7.9 s, quality 9.2-10.6 s; FLUX 3's 25 s and 12 s remain placeholders)
   gemini: { facts: [3, 1], check: [2, 0.5], image: [20, 5], other: [1, 0.3] },
   // Modal: a container boot (models loading) and one photo read. Placeholders until measured on the real endpoint.
   gpu: { cold: 25, warm: 4 },

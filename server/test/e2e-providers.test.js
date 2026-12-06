@@ -188,7 +188,9 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   assert.ok(finals.every((f) => f.data.preview === false), 'real renders, not drafts');
   const calls = seen.bfl.slice(before).filter((c) => c.prompt.includes('ref_image_0'));
   assert.ok(calls.length >= 4, 'each design is one FLUX call');
-  assert.ok(calls.every((c) => c.resolution === 'match_input' && c.nRefs === 1));
+  // FLUX 3 says match_input; FLUX 3.1 (the default since the migration, decisions.md D9) says match_first_image for the same thing.
+  const sizeWord = /flux-3\.1-image/.test(process.env.BFL_FINAL_PATH || '/v1/flux-3.1-image') ? 'match_first_image' : 'match_input';
+  assert.ok(calls.every((c) => c.resolution === sizeWord && c.nRefs === 1));
   assert.ok(calls.every((c) => c.prompt.includes('the 1st to 3rd floors') && c.prompt.includes('Leave the ground floor exactly as') && c.prompt.includes('keep the ground floor simple') && c.prompt.includes('parked vehicles')));
   const { promptVersion } = await import('../src/prompts.js');
   assert.ok(calls.every((c) => c.prompt.includes('Re-clad only the parts listed below') === (promptVersion('final') === 'v3')), 'designs use their own wording setting');
