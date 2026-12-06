@@ -14,6 +14,10 @@ export const DEFAULTS = {
   // The inspiration reel renders on the full model (it redesigns, not just recolours); klein is the fallback.
   BFL_REEL_PATH: '/v1/flux-3-image',
   BFL_REEL_FALLBACK_PATH: '/v1/flux-3-image-klein',
+  // FLUX 3.1 Image (BFL_*_PATH=/v1/flux-3.1-image): "quality" (BFL's own default and ours; fine detail, consistency across
+  // references) or "fast" (volume and latency; 40 to 67% of quality's list price, 67% at our 2k finals). Ignored on the FLUX 3
+  // and Klein paths.
+  BFL_IMAGE_MODE: 'quality',
   // Finals render at this tier (about 4 MP for "2k") in the photo's own aspect; "2k" finals are their own HD file.
   FINAL_RESOLUTION: '2k',
   REEL_RESOLUTION: '1k',
