@@ -95,7 +95,7 @@ Before/after page (not in git): `bench-out/halo-2026-12-05T21-42-52/index.html`.
 
 **The v3 idea halo is not fixed:** ideas are not composited. Ideas stay on v2.
 
-### The rim at the foot of the building (2026-12-06, branch `v3/rim-fix`, `dc0bc35`; held for the user's yes)
+### The rim at the foot of the building (2026-12-06, branch `v3/rim-fix`, `dc0bc35`; the user said yes, merged into `main` as `9284019`)
 
 **Cause.** The halo fix made the edge tight against the sky only. Everywhere else the composite kept its wide inward fade (about 14 canvas pixels), so at the foot of the wall and around objects in front of it a band of the old photo showed through (the pale haze of the old site cabin above the containers on photo 1, the blurred foot of the wall on photo 3).
 
