@@ -8,6 +8,15 @@
 
 ## Verification and scope
 
-The fake-provider HTTP gate verifies reference count, order and image numbers on reel and final requests. The HTTP upload test verifies normalization, stored dimensions and the warmed reference. Product names, `design.js` and the no-swatch v2 prompt snapshot remain unchanged. Tests check the seeded catalogue's IDs across prompt variants; the admin warning is advisory, so an administrator can still introduce a code through an arbitrary name, or a visitor through free text. The real-image quality gate has not been attempted; no paid calls were made.
+The fake-provider HTTP gate verifies reference count, order and image numbers on reel and final requests. The HTTP upload test verifies normalization, stored dimensions and the warmed reference. Product names and `design.js` remain unchanged. The real-image quality gate has not been attempted; no paid calls were made.
 
 On 2026-12-06 the fake-provider reference gate and the HTTP upload test passed on loopback. One full `npm test` run completed with 244 tests: 243 passed, none failed and one live MongoDB test skipped. The suite used a clean environment and a temporary loopback-only connection guard.
+
+## Review decisions
+
+- Catalogue writes reject blank names and names containing any product ID, case-insensitively. A final guard removes IDs from generated prompt text for legacy or malformed catalogue data, with one `prompt_id_stripped` log per render across retries and checks. Visitor-provided lines are deliberately untouched, including any IDs the visitor types.
+- For floor scope, selection uses the resolved render scope and omits the ground slot when ground is excluded, before deduplication and the reference cap. Other slot and glazing selection follows the existing prompt rows.
+- Both prompt versions explain sample numbering when swatch rows exist. A photo mapping is stated only when a row actually refers to `ref_image_0`. The old no-swatch v2 snapshots remain unchanged; the swatch case gains the requested bridge.
+- Missing swatches are logged once per product per process and not logged or read when references are disabled. Products beyond the cap are not checked for missing photos during that render.
+- Admin writes invalidate cached swatches before the write and use a strict refresh afterwards. A failed refresh returns 503, explicitly says the write was saved, and disables swatch lookups until a successful refresh; this avoids restoring a stale key. Concurrent older refreshes cannot reinstall invalidated data. Upload keys use 128-bit random suffixes.
+- Merge local `main` into the phase branch and retain its v3 open-terrace and railing wording. No push or merge into main.

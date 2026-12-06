@@ -146,13 +146,13 @@ const CHECK_LIMIT_S = 30; // a first idea does not wait longer than this for its
 
 /** Ask the check about one drawn idea. null = show it (clean, or no answer: the record is then marked unchecked), otherwise
  *  { reason, answer } for the call that drew it. */
-async function checkIdea(rt, { g, ctx, tag, photo, edited, spec, cat }) {
+async function checkIdea(rt, { g, ctx, tag, photo, edited, spec, cat, promptGuard }) {
   let answer = null;
   try {
     const small = await rt.vision.run('checkPair', { photo, edited });
     answer = await runCheck(rt, {
       sid: ctx?.sid ?? '', item: ctx?.rid ?? null, priority: ctx?.priority ?? PRIORITY.SOON, limitS: CHECK_LIMIT_S,
-      photo: Buffer.from(small.photo), edited: Buffer.from(small.edited), allowed: allowedChanges(spec, cat),
+      photo: Buffer.from(small.photo), edited: Buffer.from(small.edited), allowed: allowedChanges(spec, cat, {}, null, { promptGuard }),
     });
   } catch (e) { log.warn('reel %s: the check could not run: %s', tag, errMessage(e)); }
   if (!answer) { g.note({ unchecked: true }); log.warn('reel %s: shown without a structure check', tag); return null; }
@@ -176,9 +176,9 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
  *  The settings come from the environment unless given (the comparison script passes both sides explicitly); `onAttempt({ out,
  *  ok, reason, check })` sees every checked draw. */
 export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null,
-  { version = promptVersion('reel'), check = envOn('REEL_CHECK'), onAttempt = null } = {}) {
+  { version = promptVersion('reel'), check = envOn('REEL_CHECK'), onAttempt = null, promptGuard = {} } = {}) {
   const { refs: swatches, images: swatchImages } = await collectSwatches(rt, spec, cat);
-  const prompt = compileReelPhotoPrompt(spec, cat, brief, { version, swatchImages });
+  const prompt = compileReelPhotoPrompt(spec, cat, brief, { version, swatchImages, promptGuard });
   g.setPrompt(prompt, version);
   let photo = await loadRgb(origBytes, WORK_SIDE);
   if (Math.max(photo.h, photo.w) < REEL_MIN_SIDE) { // small uploads are enlarged first
@@ -233,7 +233,7 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
   // The image to show. With REEL_CHECK a draw the check turns down gets exactly one more, on the same model with the stricter
   // prompt; anything but a showable image from that try rejects the idea.
   const checked = async (draw) => {
-    const hit = await checkIdea(rt, { g, ctx, tag, photo: ref, edited: draw.out, spec, cat });
+    const hit = await checkIdea(rt, { g, ctx, tag, photo: ref, edited: draw.out, spec, cat, promptGuard });
     onAttempt?.({ out: draw.out, ok: !hit, reason: hit?.reason ?? null, check: hit?.answer ?? null });
     return hit;
   };
@@ -242,7 +242,7 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
     let hit = await checked(first);
     if (!hit) return first.out;
     Object.assign(first.entry, { outcome: hit.reason, check: hit.answer });
-    const second = await again(compileReelPhotoPrompt(spec, cat, brief, { version, attempt: 1, swatchImages }));
+    const second = await again(compileReelPhotoPrompt(spec, cat, brief, { version, attempt: 1, swatchImages, promptGuard }));
     if (second === STALE_REEL) return STALE_REEL;
     if (!second.out) return REEL_REJECTED;
     hit = await checked(second);
@@ -287,6 +287,7 @@ export const reelJob = {
 };
 
 async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item }) {
+  const promptGuard = {};
   const brief = sess.brief || {};
   const spec = item.spec;
   const cat = await rt.catalogue();
@@ -324,7 +325,7 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
   };
   if (pid && quick) {
     const data = await rt.media.get(photoKeys(sid, pid).orig);
-    if (data) { out = await renderReelFromPhoto(rt, data, spec, cat, tag, brief, g, ctx); preview = out === null; }
+    if (data) { out = await renderReelFromPhoto(rt, data, spec, cat, tag, brief, g, ctx, { promptGuard }); preview = out === null; }
     if (out === STALE_REEL) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
     if (out === REEL_REJECTED) { await rejectIdea(); return; }
     if (out === null) {
@@ -346,7 +347,7 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
       const lean = { scope: { mode: 'all' }, existing_windows: 'keep', makeover: 'replace' };
       const paths = reelModelPaths();
       const opts = { sess, inputs, brief: lean, spec, resolution: env('REEL_RESOLUTION'), maxAttempts: 1, strictChecks: false, tag: `reel ${tag}`, g,
-        priority, isStale, kind: 'reel', item: rid, ...(envOn('REEL_CHECK') ? { edit: { limitS: CHECK_LIMIT_S, priority, rejectRetry: true } } : {}) };
+        priority, isStale, kind: 'reel', item: rid, promptGuard, ...(envOn('REEL_CHECK') ? { edit: { limitS: CHECK_LIMIT_S, priority, rejectRetry: true } } : {}) };
       let res = await renderOnPhoto(rt, { ...opts, path: paths[0] });
       if (!res.rejected && res.preview && rt.bfl.enabled && res.reasons.includes('bfl_rejected') && paths.length > 1) res = await renderOnPhoto(rt, { ...opts, path: paths[1], priority: Math.min(priority, PRIORITY.SOON) });
       if (res.stale) { await g.drop('the photo was replaced, or the ideas were re-planned, while this idea waited for a render slot'); return; }
@@ -358,7 +359,7 @@ async function renderReel(rt, g, { sid, rid, usePhoto, pid, quick, sess, item })
   if (out === null) {
     const [, niche] = nicheFor(brief);
     const floors = Math.trunc(Number((sess.photo || {}).floors) || niche.floors);
-    const prompt = compileReelPrompt(spec, cat, niche, floors, brief);
+    const prompt = compileReelPrompt(spec, cat, niche, floors, brief, { promptGuard });
     g.setPrompt(prompt);
     let raw = null, noProvider = false;
     if (rt.bfl.enabled) {

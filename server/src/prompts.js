@@ -5,8 +5,25 @@ import { env } from './config.js';
 import { STYLE_PRESETS, clientLines, moveText } from './design.js';
 import { GLASS_WHERE, layoutFor, moduleOf } from './vision/compose.js';
 import { pyJson } from './util.js';
+import { log } from './log.js';
 
 const dumps = (o) => pyJson(o, { sortKeys: false, ascii: false });
+
+// Mark visitor-provided lines so the last catalogue-ID guard never rewrites them.
+const visitorLines = (brief) => clientLines(brief || {}).map((text) => ({ text }));
+function guardedPrompt(lines, cat, guard = {}) {
+  const ids = catalogueProducts(cat).map((p) => p.id).filter((id) => typeof id === 'string' && id.length)
+    .sort((a, b) => b.length - a.length).map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const pattern = ids.length ? new RegExp(ids.join('|'), 'gi') : null;
+  let stripped = false;
+  const text = lines.map((line) => {
+    if (typeof line !== 'string') return line.text;
+    if (!pattern) return line;
+    return line.replace(pattern, () => { stripped = true; return ' '; });
+  }).join('\n');
+  if (stripped && !guard.logged) { guard.logged = true; log.warn('prompt_id_stripped'); }
+  return text;
+}
 
 /** Which wording the renovation prompts use: 'v2' is the original text, 'v3' asks for a re-clad that keeps the building as it
  *  is (v3 plan, Phase 5). `kind` is 'reel' for ideas, anything else is a design. In order: the kind's own setting
@@ -84,7 +101,7 @@ export function finalRows(spec, cat, groundInScope = true, swatchImages = {}) {
 
 /** One final design as an edit of the user's photo. scope: { mode, floors (selected indices), total (storeys), zones,
  *  box, keep_boxes }. */
-export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = null, remove = null, brief = null, { version = 'v2', swatchImages = {} } = {}) {
+export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = null, remove = null, brief = null, { version = 'v2', swatchImages = {}, promptGuard = {} } = {}) {
   const style = STYLE_PRESETS[spec.variant];
   const mode = scope.mode || 'all';
   const total = Math.trunc(Number(scope.total) || 0);
@@ -125,7 +142,7 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
     + 'and reveals, finished slab edges and soffits, a finished parapet'
     + (groundIn ? ' and a clean, well-detailed ground floor and entrance.' : '.'));
   lines.push('Facade elements:', dumps(finalRows(spec, cat, groundIn, swatchImages)));
-  lines.push(...clientLines(brief || {}));
+  lines.push(...visitorLines(brief));
   const ew = spec.existing_windows || 'keep';
   if (ew === 'replace') lines.push('Replace the existing windows with the new glazing in the same openings, with slim dark frames.');
   else if (ew === 'frame') lines.push('Keep every window in place and add slim 80 mm metal frames around each opening.');
@@ -148,34 +165,37 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
   (scope.keep_boxes || []).forEach((b, i) => rows.push({ id: `keep_${i + 1}`, from: 'ref_image_0', src_bbox: b, tgt_bbox: b, desc: 'neighbouring building, unchanged' }));
   rows.push(...(swatchRows || []));
   // The prose counts images from 1 ("image 1"); BFL's box rows name them from 0 (ref_image_0 is the first). Say it once.
-  if (version === 'v3' && rows.length) {
-    lines.push('In the element rows below, ref_image_0 is image 1'
-      + (swatchRows && swatchRows.length ? '; ref_image_1 and higher are images 2 and higher, the product samples.' : '.'));
+  if (rows.length && (version === 'v3' || swatchRows?.length)) {
+    const hasPhotoRow = rows.some((row) => row.from === 'ref_image_0');
+    const hasSwatchRows = !!swatchRows?.length;
+    lines.push('In the element rows below, ' + (hasPhotoRow ? 'ref_image_0 is image 1' : '')
+      + (hasPhotoRow && hasSwatchRows ? '; ' : '')
+      + (hasSwatchRows ? 'ref_image_1 and higher are images 2 and higher, the product samples' : '') + '.');
   }
   if (rows.length) lines.push('Elements, boxes as [top, left, bottom, right] on a 0-1000 grid of the photo: ' + dumps(rows));
-  return lines.join('\n');
+  return guardedPrompt(lines, cat, promptGuard);
 }
 
-export function compileReelPrompt(spec, cat, niche, floors, brief = null) {
+export function compileReelPrompt(spec, cat, niche, floors, brief = null, { promptGuard = {} } = {}) {
   const style = STYLE_PRESETS[spec.variant];
   const mt = moveText(spec, cat);
-  return [
+  return guardedPrompt([
     `Photorealistic architectural photograph of a ${floors}-storey ${niche.noun} in an Indian city, `
     + 'street-level eye-height view, soft daylight, 24 mm lens, the whole front facade in frame.',
     ...(mt ? [mt] : []),
     `Mood: ${style.caption}.`,
     'Facade elements:', dumps(reelRows(spec, cat)),
-    ...clientLines(brief || {}),
+    ...visitorLines(brief),
     'No text, letters, logos, signage, people or watermarks. Real built materials only.',
-  ].join('\n');
+  ], cat, promptGuard);
 }
 
 /** An inspiration image on the user's own photo: no masks or layout draft, so the prompt carries the structure rules
  *  itself. The design move leads, so the four ideas differ in composition, not only in colour. */
-export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2', attempt = 0, swatchImages = {} } = {}) {
+export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2', attempt = 0, swatchImages = {}, promptGuard = {} } = {}) {
   const style = STYLE_PRESETS[spec.variant];
   const mt = moveText(spec, cat);
-  return [
+  return guardedPrompt([
     version === 'v3'
       ? `Image 1 is a photograph of a real building. ${RECLAD} Show the result as an architect's finished project photograph of the same building.`
       : 'Image 1 is a photograph of a real building. Show the same building after a complete, professionally '
@@ -188,7 +208,7 @@ export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2'
     + 'at a glance: real material texture, crisp panel joints and edges, neat window surrounds and reveals, a '
     + 'finished parapet and a clean, well-detailed ground floor and entrance.',
     'Facade elements:', dumps(reelRows(spec, cat, swatchImages)),
-    ...clientLines(brief || {}),
+    ...visitorLines(brief),
     'Show the building completed and cared for: remove scaffolding, bamboo poles, construction fencing and '
     + 'sheeting, loose cables, debris and stains.',
     'Rules: use only the listed materials and colours; do not add floors or new openings; no text, letters, '
@@ -196,13 +216,13 @@ export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2'
     + 'detail, natural shadows and reflections.',
     // a second try, after the check found added structure or text in the first
     ...(attempt >= 1 ? ['Be strict: the camera, perspective, building outline and every opening stay exactly where they are in the photo.'] : []),
-  ].join('\n');
+  ], cat, promptGuard);
 }
 
 /** What a render was asked to do, in words, for the check call (gemini.checkEdit): everything named here is intended and is not
  *  "added structure". Built from what the spec already has: the scope, the materials, the design idea, the listed glazing (the
  *  render rules allow it where it replaces wall), the window treatment and what was to be removed. */
-export function allowedChanges(spec, cat, scope = {}, remove = null) {
+export function allowedChanges(spec, cat, scope = {}, remove = null, { promptGuard = {} } = {}) {
   const sel = [...new Set((scope.floors || []).map((i) => Math.trunc(Number(i))))].sort((a, b) => a - b);
   const zones = (scope.zones || []).filter((z) => z in ZONE_WORDS).map((z) => ZONE_WORDS[z]);
   let where = 'the visible facade of the main building';
@@ -220,5 +240,5 @@ export function allowedChanges(spec, cat, scope = {}, remove = null) {
   const gone = ['scaffolding, poles, nets, sheeting, loose cables, debris and stains',
     ...(remove || []).filter((r) => r in REMOVE_WORDS).map((r) => REMOVE_WORDS[r])];
   out.push(`Removing ${gone.join(', ')}`);
-  return out.map((x) => x.replace(/\.$/, '')).join('.\n') + '.';
+  return guardedPrompt([out.map((x) => x.replace(/\.$/, '')).join('.\n') + '.'], cat, promptGuard);
 }

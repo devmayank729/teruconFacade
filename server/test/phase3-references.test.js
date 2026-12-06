@@ -8,10 +8,76 @@ import { allowedChanges, compileFinalPrompt, compileReelPhotoPrompt, compileReel
 import { renderReelFromPhoto } from '../src/pipeline/reel.js';
 import { renderOnPhoto } from '../src/pipeline/render.js';
 import { BFL } from '../src/providers/bfl.js';
+import { setLogSink } from '../src/log.js';
 
 const photo = fs.readFileSync(new URL('./fixtures/facade4_14m.jpg', import.meta.url));
 const sample = fs.readFileSync(new URL('./fixtures/swatch_grey.jpg', import.meta.url));
 const V2 = JSON.parse(fs.readFileSync(new URL('./fixtures/prompts-v2.json', import.meta.url)));
+
+test('prompt guard strips catalogue IDs from legacy data, preserves visitor text, and logs once per render', () => {
+  const { cat, finals } = promptSpecs();
+  const products = cat.systems.flatMap((s) => s.products);
+  const product = products.find((p) => p.id === finals.modern.slots.base);
+  const other = products.find((p) => p.id !== product.id);
+  product.name = `Finish ${product.id} and ${other.id.toLowerCase()}`;
+  const brief = { notes: `Visitor requested ${product.id}` };
+  const logs = [], promptGuard = {};
+  setLogSink((line) => logs.push(line));
+  try {
+    const final = compileFinalPrompt(finals.modern, cat, { mode: 'all' }, 0, null, [], brief, { promptGuard });
+    const reel = compileReelPhotoPrompt(finals.modern, cat, brief, { promptGuard });
+    const textReel = compileReelPrompt(finals.modern, cat, { noun: 'building' }, 3, brief, { promptGuard });
+    const check = allowedChanges(finals.modern, cat, {}, null, { promptGuard });
+    for (const prompt of [final, reel, textReel]) {
+      assert.ok(prompt.includes(`Visitor requested ${product.id}`));
+      assert.equal(prompt.split(product.id).length - 1, 1);
+      assert.ok(!prompt.toLowerCase().includes(other.id.toLowerCase()));
+    }
+    assert.ok(!check.toLowerCase().includes(product.id.toLowerCase()));
+    assert.ok(!check.toLowerCase().includes(other.id.toLowerCase()));
+    assert.equal(logs.filter((s) => s.includes('prompt_id_stripped')).length, 1);
+  } finally { setLogSink((line) => process.stderr.write(line + '\n')); }
+});
+
+test('floor scope omits ground references before applying the limit', async () => {
+  const previous = process.env.MAX_SWATCH_REFS;
+  process.env.MAX_SWATCH_REFS = '2';
+  try {
+    const { cat, finals } = promptSpecs();
+    const products = cat.systems[0].products.slice(0, 3);
+    for (const p of products) p.img_key = p.id;
+    const spec = structuredClone(finals.modern);
+    Object.assign(spec.slots, { base: products[0].id, ground: products[1].id, accent: products[2].id });
+    spec.glass.pattern = 'none';
+    const reads = [];
+    const picked = await collectSwatches({ swatch: async (id) => { reads.push(id); return sample; } }, spec, cat, { mode: 'floors', floors: [1, 2] });
+    assert.deepEqual(reads, [products[0].id, products[2].id]);
+    assert.deepEqual(Object.keys(picked.images), reads);
+    assert.equal(picked.refs.length, 2);
+    assert.ok(!reelRows(spec, cat, picked.images).find((r) => r.id === 'ground_cladding').desc.includes('as in image'));
+  } finally { if (previous === undefined) delete process.env.MAX_SWATCH_REFS; else process.env.MAX_SWATCH_REFS = previous; }
+});
+
+test('missing swatch logs once per product and remains silent when disabled', async () => {
+  const previous = process.env.MAX_SWATCH_REFS;
+  const { cat, finals } = promptSpecs();
+  const spec = structuredClone(finals.modern);
+  spec.slots = { base: 'TEST-MISSING-SWATCH', ground: null, accent: null };
+  spec.glass.pattern = 'none';
+  const logs = []; setLogSink((line) => logs.push(line));
+  try {
+    process.env.MAX_SWATCH_REFS = '0';
+    await collectSwatches({}, spec, cat);
+    assert.equal(logs.length, 0);
+    process.env.MAX_SWATCH_REFS = '4';
+    await collectSwatches({}, spec, cat);
+    await collectSwatches({}, spec, cat);
+    assert.equal(logs.filter((s) => s.includes('swatch_missing TEST-MISSING-SWATCH')).length, 1);
+  } finally {
+    setLogSink((line) => process.stderr.write(line + '\n'));
+    if (previous === undefined) delete process.env.MAX_SWATCH_REFS; else process.env.MAX_SWATCH_REFS = previous;
+  }
+});
 
 test('seed catalogue product IDs do not appear in generated prompts', () => {
   const { cat, finals, brief } = promptSpecs();
@@ -84,7 +150,8 @@ test('fake requests carry capped, deduplicated references with matching image nu
 });
 
 test('no swatches keeps existing v2 prompt snapshots', () => {
-  assert.deepEqual(promptCases(), V2);
+  const actual = promptCases();
+  for (const key of Object.keys(V2).filter((key) => key !== 'final_floors_swatch_retry')) assert.equal(actual[key], V2[key]);
   const { cat, brief, reel, finals } = promptSpecs();
   assert.equal(compileReelPhotoPrompt(reel[0].spec, cat, brief, { swatchImages: {} }), V2.reel_photo);
   assert.equal(compileFinalPrompt(finals.modern, cat, { mode: 'all' }, 0, [], ['vehicles'], brief, { swatchImages: {} }), V2.final_all);

@@ -59,3 +59,23 @@ test('a failed initial catalogue read keeps a cached default until refresh', asy
     assert.equal(reads, 1);
   } finally { await rt.close(); }
 });
+
+test('a failed strict swatch refresh keeps invalidated references unavailable until recovery', async () => {
+  const cat = defaultCatalogue(), product = cat.systems[0].products[0];
+  product.img_key = 'sample';
+  const image = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#abc' } }).png().toBuffer();
+  let fail = false;
+  const store = { init: async () => {}, close: async () => {}, getCatalogue: async () => cat };
+  const rt = new Runtime({ store, media: { get: async () => { if (fail) throw Error('unavailable'); return image; } }, vision: { close: async () => {} }, broker: null });
+  try {
+    await rt.init();
+    assert.ok(await rt.swatch(product.id));
+    rt.invalidateSwatches();
+    fail = true;
+    await assert.rejects(rt.catalogue(true, { strict: true }), /unavailable/);
+    assert.equal(await rt.swatch(product.id), null);
+    fail = false;
+    await rt.catalogue(true, { strict: true });
+    assert.ok(await rt.swatch(product.id));
+  } finally { await rt.close(); }
+});

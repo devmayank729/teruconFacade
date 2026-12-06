@@ -37,7 +37,7 @@ export async function renderOnPhoto(rt, o) {
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
     priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion(kind),
-    onAttempt = null } = o;
+    onAttempt = null, promptGuard = {} } = o;
   const check = o.edit !== undefined ? o.edit : (strictChecks && envOn('FINAL_STRUCTURE_CHECK') ? { limitS: 60, priority: PRIORITY.SOON } : null);
   const tJob = now();
   const cat = await rt.catalogue();
@@ -46,7 +46,7 @@ export async function renderOnPhoto(rt, o) {
   const prep = await rt.vision.run('prepareRender', base);
   log.info('render %s: %dx%d canvas from a %dx%d photo, scope %s, %d%% of the building renders (%ss)', tag, prep.W, prep.H,
     prep.w, prep.h, prep.scope.mode, Math.round(100 * prep.share), ms(tJob));
-  const { refs: swatches, images: swatchImages } = await collectSwatches(rt, spec, cat);
+  const { refs: swatches, images: swatchImages } = await collectSwatches(rt, spec, cat, prep.scope);
   const swatchRows = swatches.map((_, i) => ({ id: `swatch_${i + 1}`, from: `ref_image_${i + 1}`, src_bbox: [0, 0, 1000, 1000], tgt_bbox: prep.scope.box ?? null, desc: 'product sample' }));
   const refs = [Buffer.from(prep.canvasJpeg), ...swatches];
   const remove = (Array.isArray(brief.remove) ? brief.remove : []).map((x) => String(x).toLowerCase());
@@ -61,7 +61,7 @@ export async function renderOnPhoto(rt, o) {
   for (let n = 0; n < providers.length; n++) {
     const [prov, firm] = providers[n];
     if (prov === 'gemini' && n > 0 && lastFailure === 'check' && !envOn('FINAL_GEMINI_AFTER_CHECK_FAIL')) continue;
-    const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief, { version, swatchImages });
+    const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief, { version, swatchImages, promptGuard });
     g.setPrompt(prompt, version);
     const tGen = now();
     const model = prov === 'bfl' ? path : rt.gemini.imageModel;
@@ -116,7 +116,7 @@ export async function renderOnPhoto(rt, o) {
     if (check && !drifted) {
       const answer = wantSmall && fin.small ? await runCheck(rt, {
         sid: sess._id, item, priority: check.priority, limitS: check.limitS,
-        photo: Buffer.from(fin.small.photo), edited: Buffer.from(fin.small.final), allowed: allowedChanges(spec, cat, prep.scope, remove),
+        photo: Buffer.from(fin.small.photo), edited: Buffer.from(fin.small.final), allowed: allowedChanges(spec, cat, prep.scope, remove, { promptGuard }),
       }) : null;
       if (answer) {
         call.check = metrics.check = answer;

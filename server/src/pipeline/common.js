@@ -44,20 +44,27 @@ export async function loadPhotoInputs(rt, sess, brief) {
 
 export { getPath };
 
+const missingSwatches = new Set();
+const logMissingSwatch = (id) => {
+  if (!missingSwatches.has(id)) { missingSwatches.add(id); log.info('swatch_missing %s', id); }
+};
+
 /** Select distinct cached references in slot order; image 1 is always the building photo. */
-export async function collectSwatches(rt, spec, cat) {
+export async function collectSwatches(rt, spec, cat, scope = {}) {
   const limit = Math.max(0, Math.min(9, Math.trunc(envNum('MAX_SWATCH_REFS', 4))));
+  if (!limit) return { refs: [], images: {} };
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
-  const ids = [spec.slots?.base, spec.slots?.ground, spec.slots?.accent, spec.glass?.pattern !== 'none' ? spec.glass?.product : null];
+  const groundIn = scope.mode !== 'floors' || (scope.floors || []).some((floor) => Math.trunc(Number(floor)) === 0);
+  const ids = [spec.slots?.base, groundIn ? spec.slots?.ground : null, spec.slots?.accent, spec.glass?.pattern !== 'none' ? spec.glass?.product : null];
   const images = {}, refs = [], seen = new Set();
   for (const id of ids) {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const p = byid.get(id);
-    if (!p?.img_key) { log.info('swatch_missing %s', id); continue; }
     if (refs.length >= limit) continue;
+    if (!p?.img_key) { logMissingSwatch(id); continue; }
     const data = await rt.swatch?.(id);
-    if (!data) { log.info('swatch_missing %s', id); continue; }
+    if (!data) { logMissingSwatch(id); continue; }
     refs.push(data);
     images[id] = refs.length + 1;
   }
