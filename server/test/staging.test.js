@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { choosePhotos, guardBfl, parseArgs, sessionEstimateUsd } from '../scripts/staging.mjs';
+import { env } from '../src/config.js';
 import { bflPriceUsd } from '../src/pricing.js';
 
 const P31 = '/v1/flux-3.1-image';
@@ -44,7 +45,7 @@ test('photos: the named ones in order, else the folder\'s images by name, repeat
 
 test('the estimate of one visitor is the list price of the models in use: 8 ideas and 4 designs', () => {
   const e = sessionEstimateUsd(true);
-  assert.equal(e.design, bflPriceUsd(process.env.BFL_FINAL_PATH || P31, 'match_input', 3.98));
+  assert.equal(e.design, bflPriceUsd(env('BFL_FINAL_PATH'), 'match_input', 3.98), 'the models the settings name, whichever they are');
   assert.ok(Math.abs(e.total - (8 * e.idea + 4 * e.design)) < 1e-9);
   assert.ok(Math.abs(sessionEstimateUsd(false).total - (4 * e.idea + 4 * e.design)) < 1e-9, '--no-more leaves out the second round of ideas');
 });
