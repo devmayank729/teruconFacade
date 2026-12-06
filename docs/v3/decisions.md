@@ -222,3 +222,10 @@ The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs tick
 3. The user asked for test renders under a $1 cap, one at a time (another agent's paid review shares the BFL account): photo 1 modern twice and contemporary once with the new wording, and one more bench photo with open balconies, with and without the sentence (photo 7 contemporary, the v3 picture the user ticked as invented). Results in `results.md`.
 4. **Held:** not merged into `main`. The user says yes first. Nothing else is merged into `main` unless the user asks; the other agents' branches (`v3/phase3`, `v3/phase2-ops`, `v3/phase4`) are merged later, one at a time, on the user's word.
 
+### D5.10 The user's answers on the terrace wording, the ground floor and the rim, 2026-12-06
+
+1. **Second wording: yes.** `v3/perf-design` with it was merged into `main` (`1aa901a`), not pushed.
+2. **An open ground floor on columns counts as an open floor** (the user's answer to the question in `results.md`): it is kept open, like a terrace. The user's third wording, on `v3/perf-design` only (`ee9cd62`): "Keep open terraces and balconies open, with their railings, and keep an open ground floor on columns open; do not enclose any of them with glass or walls." Tried on photo 1 modern and contemporary, one render each, cap $0.50 (`results.md`). Held for the user's yes.
+3. **The soft rim at the base: fix it, on a branch** (`v3/rim-fix`), by re-compositing the existing renders with no new BFL calls; objects in front of the building (the site cabin on photo 1) must stay present and sharp; a before/after page, then the user's yes before any merge.
+4. The full `npm test` on `main` waits until the other agent's paid review (`compare.mjs --review`) has ended.
+

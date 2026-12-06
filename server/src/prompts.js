@@ -22,7 +22,9 @@ const RECLAD = "Re-clad only the parts listed below with the products shown. Kee
   + 'door and balcony exactly where they are.';
 // v3 designs only (the user's sentence, 2026-12-06): the model tended to wall in open floors of unfinished buildings.
 // "with their railings" is the user's second wording: with the first the small balconies lost their railings.
-const KEEP_OPEN = 'Keep open terraces and balconies open, with their railings; do not enclose them with glass or walls.';
+// The third wording (2026-12-06, the user's): an open ground floor on columns counts as an open floor, so it is named too.
+const KEEP_OPEN = 'Keep open terraces and balconies open, with their railings, and keep an open ground floor on columns open; '
+  + 'do not enclose any of them with glass or walls.';
 const num = (x) => (Number.isInteger(x) ? String(x) : String(x)); // Python prints 12.0 for a float; the port prints 12
 
 export function productDesc(p, cat, layout) {
