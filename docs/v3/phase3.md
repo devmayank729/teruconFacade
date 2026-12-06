@@ -20,3 +20,5 @@ On 2026-12-06 the fake-provider reference gate and the HTTP upload test passed o
 - Missing swatches are logged once per product per process and not logged or read when references are disabled. Products beyond the cap are not checked for missing photos during that render.
 - Admin writes invalidate cached swatches before the write and use a strict refresh afterwards. A failed refresh returns 503, explicitly says the write was saved, and disables swatch lookups until a successful refresh; this avoids restoring a stale key. Concurrent older refreshes cannot reinstall invalidated data. Upload keys use 128-bit random suffixes.
 - Merge local `main` into the phase branch and retain its v3 open-terrace and railing wording. No push or merge into main.
+
+Post-review verification: after merging local `main`, the full `npm test` run passed 251 of 252 tests with no failures; the one skipped test requires live MongoDB. The focused prompt, cache and fake-provider checks passed 18 tests, and the focused HTTP admin checks passed three tests. The full run used a clean environment and a temporary loopback-only connection guard; no real provider or internet calls were made.
