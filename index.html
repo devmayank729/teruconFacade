@@ -63,7 +63,7 @@ input[type=range] { -webkit-appearance: auto; }
         <div style="display:flex; flex-direction:column; gap:20px; min-width:0;">
           <p style="display:flex; align-items:center; gap:14px; margin:0; font:500 10.5px/1 Switzer, Helvetica, Arial, sans-serif; letter-spacing:.22em; text-transform:uppercase; color:#6E473B;"><span style="width:32px; height:1px; background:currentColor;"></span>AI Digital Studio · Facades</p>
           <h1 style="margin:0; font:300 clamp(38px, 6vw, 74px)/1 Zodiak, Georgia, serif; letter-spacing:-.025em; text-wrap:balance;">Reimagine your building. <em style="font-style:italic; color:#6E473B;">Design your facade with AI.</em></h1>
-          <p style="margin:0; max-width:46ch; font:400 clamp(16px, 1.8vw, 18px)/1.6 Switzer, Helvetica, Arial, sans-serif; color:#6E473B; text-wrap:pretty;">Share a photo of your building and tell us what you like. Terucon AI builds a live 3D model as you choose, creates four facade designs, then gives you an approximate estimate at the end — your windows and doors stay as they are unless you choose to change them.</p>
+          <p style="margin:0; max-width:46ch; font:400 clamp(16px, 1.8vw, 18px)/1.6 Switzer, Helvetica, Arial, sans-serif; color:#6E473B; text-wrap:pretty;">Share a photo of your building and tell us what you like. Terucon AI builds a live 3D model as you choose, creates four facade designs, then gives you an approximate estimate at the end — you choose whether your windows and doors stay as they are.</p>
           <sc-if value="{{ I.hasDraft }}" hint-placeholder-val="{{ false }}">
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:12px 14px 12px 18px; border-radius:18px; background:rgba(255,255,255,.45); border:1px solid rgba(41,28,14,.16);">
               <span style="flex:1 1 180px; font:500 14.5px/1.4 Switzer, Helvetica, Arial, sans-serif;">{{ I.draftText }}</span>
@@ -122,7 +122,7 @@ input[type=range] { -webkit-appearance: auto; }
           </sc-for>
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <span style="display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border-radius:999px; border:1px solid rgba(41,28,14,.16); font:500 13px/1 Switzer, Helvetica, Arial, sans-serif; color:#6E473B;">Windows and doors kept unless you choose</span>
+          <span style="display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border-radius:999px; border:1px solid rgba(41,28,14,.16); font:500 13px/1 Switzer, Helvetica, Arial, sans-serif; color:#6E473B;">You choose what happens to windows and doors</span>
           <span style="display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border-radius:999px; border:1px solid rgba(41,28,14,.16); font:500 13px/1 Switzer, Helvetica, Arial, sans-serif; color:#6E473B;">Four design variations</span>
           <span style="display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border-radius:999px; border:1px solid rgba(41,28,14,.16); font:500 13px/1 Switzer, Helvetica, Arial, sans-serif; color:#6E473B;">Interactive 3D model</span>
         </div>
@@ -761,7 +761,7 @@ const DOORS = {
     { k: 'review', stage: 'review', name: 'Review', t: 'Ready when', em: 'you are.', sub: 'Check your brief, then we create four designs.' }] },
   guided: { id: 'D2', name: 'Guide me', steps: [
     { k: 'start2', stage: 'start', name: 'Basics', t: 'First, what is', em: 'this building?', sub: 'Its purpose and your budget let us start designing straight away.' },
-    { k: 'photo2', stage: 'photo', name: 'Building', t: 'Let’s see', em: 'your building.', sub: 'A daytime photo of the front. Your structure and windows stay intact.' },
+    { k: 'photo2', stage: 'photo', name: 'Building', t: 'Let’s see', em: 'your building.', sub: 'A daytime photo of the front. Your structure stays intact; you decide about the windows.' },
     { k: 'scope2', stage: 'scope', name: 'Scope', t: 'What are we', em: 'changing?', sub: 'The whole front or just part of it, and how big a change you want.' },
     { k: 'looks2', stage: 'look', name: 'Materials', t: 'Looks that', em: 'catch your eye.', sub: 'Pick one, or two to pair. We match them to real Terucon systems.' },
     { k: 'glass2', stage: 'glass', name: 'Glass', when: c => c.hasGlass(), t: 'How should the', em: 'glass look?', sub: 'How much glass, its tint, and what happens to your existing windows.' },
@@ -1129,7 +1129,12 @@ class Component extends DCLogic {
   hasGlass() { const s = this.state; return this.sysList().some(x => x.key === 'glass') || (s.door === 'inspo' && !!(s.refRead && s.refRead.has_glass)); }
   // What the server glazes while the windows question is unanswered: the amount the customer chose, else the building type's usual.
   // A factory or warehouse with glass among its systems but no amount gets balanced (the server lifts its usual minimal); glass that only a reference has does not.
-  glazeNow() { const s = this.state, W = { min: 'minimal', balanced: 'balanced', max: 'maximum' }; return this.hasGlass() && W[s.glass] ? W[s.glass] + ' glazing, as you chose' : s.btype === 'industrial' && this.sysList().some(x => x.key === 'glass') ? 'balanced glazing' : 'the usual glazing for your building type'; }
+  // "Keep them as they are" cannot hold when glass is the only system picked: with the walls kept too there would be nothing left
+  // to design, so the server draws the glass anyway (requirements.js keepWalls). The brief sends this same sysList().
+  glassOnly() { const k = this.sysList().map(x => x.key); return k.length > 0 && k.every(x => x === 'glass'); }
+  keepHolds() { const s = this.state; return s.windows === 'keep' && s.windowsAnswered && !this.glassOnly(); }
+  // "Overly commercial look" turns an answer of maximum into balanced (design.js pickGlass): the page says so.
+  glazeNow() { const s = this.state, W = { min: 'minimal', balanced: 'balanced', max: 'maximum' }, calm = s.glass === 'max' && s.avoid.indexOf('commercial') >= 0; return this.hasGlass() && W[s.glass] ? (calm ? 'balanced glazing (maximum is lowered when you avoid an overly commercial look)' : W[s.glass] + ' glazing, as you chose') : s.btype === 'industrial' && this.sysList().some(x => x.key === 'glass') ? 'balanced glazing' : 'the usual glazing for your building type'; }
   startDoor(door, extra) {
     this.paths = []; this.resetSession();
     this.setState(Object.assign(this.fresh(), { door, draft: null, pvTab: null, pvOpen: false, showJson: false, quote: false, sent: false, sending: false }, extra || {}));
@@ -1495,7 +1500,7 @@ class Component extends DCLogic {
   photoB(key, head, which) {
     const s = this.state, p = which === 'ref' ? s.ref : s.photo, err = s.err && s.err.which === which ? s.err.msg : '', drag = s.drag === which;
     let st = '', busy = false;
-    if (p && which === 'photo') { st = { uploading: 'Uploading your photo…', reading: 'Reading your photo: floors, windows and doors…', read: 'Photo read. Your windows and doors are locked.', failed: 'The photo did not upload. Tap Replace to try again.' }[s.photoState] || ''; busy = s.photoState === 'uploading' || s.photoState === 'reading'; }
+    if (p && which === 'photo') { st = { uploading: 'Uploading your photo…', reading: 'Reading your photo: floors, windows and doors…', read: 'Photo read. Floors, windows and doors found.', failed: 'The photo did not upload. Tap Replace to try again.' }[s.photoState] || ''; busy = s.photoState === 'uploading' || s.photoState === 'reading'; }
     if (p && which === 'ref' && s.door !== 'inspo') { st = s.refState === 'reading' ? 'Studying your reference…' : 'We use it as a reference for all four designs.'; busy = s.refState === 'reading'; }
     return B(Object.assign({ key, isPhoto: true, has: !!p, none: !p, hasUrl: !!(p && p.url), url: p ? this.cssUrl(p.url) : '', name: p ? p.name : '', meta: p ? ({ upload: 'Uploaded', link: 'From a link', sample: 'Sample photo', gallery: 'Terucon inspiration' }[p.source] || '') + (p.w > 10 ? ' · ' + p.w + ' × ' + p.h + ' px' : '') : '',
       issues: which === 'photo' ? s.issues.map(t => ({ t })) : [], hasStatus: !!st, status: st, busy,
@@ -1543,7 +1548,7 @@ class Component extends DCLogic {
     return [B(Object.assign({ key: 'glook', isSeg: true, part: P[0], min: 140, options: this.seg(GLASS_LOOK, g.appearance, v => this.setSpec('glass', 'appearance', v)) }, head || {})),
       B({ key: 'gtint', isChips: true, part: P[1], options: this.chips(VIS.glass[0].o, v => g.colour === v, v => this.setSpec('glass', 'colour', v)) })];
   }
-  windowsB(part) { const s = this.state; return B({ key: 'windows', isSeg: true, part: part || 'Your existing windows', min: 170, options: this.seg(WINDOWS, s.windowsAnswered || s.windows !== 'keep' ? s.windows : null, v => this.setState({ windows: v, windowsAnswered: true })) }); }
+  windowsB(part) { const s = this.state; return B({ key: 'windows', isSeg: true, part: part || 'Your existing windows', min: 170, options: this.seg(WINDOWS.map(o => (o[0] === 'keep' && this.glassOnly() ? [o[0], o[1], 'Not with glass only: new glazing is still drawn'] : o)), s.windowsAnswered || s.windows !== 'keep' ? s.windows : null, v => this.setState({ windows: v, windowsAnswered: true })) }); }
   avoidB(qid) { const s = this.state; return B(Object.assign({ key: 'avoid', isChips: true, options: this.chips(AVOID, x => s.avoid.indexOf(x) >= 0, x => this.toggleIn('avoid', x), true) }, H(qid, 'Anything you want us to avoid?', 'Tap your deal-breakers. They shape all four designs.', 'Optional'))); }
   notesB() { const s = this.state; return B({ key: 'notes', isText: true, part: 'Notes', value: s.notes, ph: 'Anything else? e.g. keep the ground floor simple', aria: 'Notes', onChange: e => this.set('notes', e.target.value) }); }
   // Card and lightbox frames take the photo's own shape, so a portrait house is never cropped to 3:2.
@@ -1755,7 +1760,7 @@ class Component extends DCLogic {
         b.push(this.photoB('ref', H(e ? 'D3-11' : 'D2-11', 'Have a design you like?', 'Add a photo of a facade you like. We use it as a reference only; your choices above still lead.', 'Optional'), 'ref'));
         b.push(this.reelB('step')); break; }
       case 'review': { b.push(B(Object.assign({ key: 'review', isReview: true, rows: this.reviewRows() }, H('', 'Your brief', 'Tap Edit on any line to change it.'))));
-        const notes = []; if (s.windows === 'keep' && s.windowsAnswered) notes.push({ t: 'Your existing windows, doors and railings stay exactly as they are.' });
+        const notes = []; if (this.keepHolds()) notes.push({ t: 'Your existing windows, doors and railings stay exactly as they are.' });
         notes.push({ t: 'Only Terucon catalogue systems are used. Any extra idea from the AI is labelled as an optional suggestion.' }, { t: 'You get four interpretations: Modern, Contemporary, Minimalist and Premium.' });
         b.push(B({ key: 'guard', isNote: true, part: 'Always on', notes }), this.toggleB('disclaimer', DISCLAIMER, '', s.disclaimer, () => this.flip('disclaimer'), { part: 'Before we start' })); break; }
     }
@@ -1776,7 +1781,7 @@ class Component extends DCLogic {
     rows.push({ label: 'Scope', value: sc + (d === 'expert' ? ' · zones: ' + s.zones3.map(z => L(ZONES3, z)).join(', ') : '') + (s.treat ? ' · ' + L(TREAT, s.treat) : '') + (s.remove.length ? ' · clear ' + s.remove.map(k => (L(REMOVE, k) || k).toLowerCase()).join(', ') : ''), onEdit: at('scope') });
     if (d === 'inspo') rows.push({ label: 'Inspiration', value: (s.ref ? s.ref.name : '—') + (s.transfer.length ? ' · carry over: ' + s.transfer.map(k => (L(TRANSFER, k) || k).replace(/^The /, '')).join(', ') : ''), onEdit: at('reference') });
     if (d !== 'inspo') rows.push({ label: 'Materials', value: sysl.length ? sysl.map(x => SYS[x.key].l + (subL(x) ? ' · ' + subL(x) : '')).join(' + ') : '—', onEdit: at('look') });
-    if (this.hasGlass()) { const g = Object.assign({}, DEF.glass, s.spec.glass || {}), gs = sysl.find(x => x.key === 'glass'); rows.push({ label: 'Glass', value: [L(GLASS, s.glass), L(GLASS_LOOK, g.appearance), (VIS.glass[0].o.find(o => o[0] === g.colour) || [])[1], gs && subL(gs), 'windows: ' + (s.windowsAnswered || s.windows !== 'keep' ? (L(WINDOWS, s.windows) || '').toLowerCase() : 'not answered, so ' + this.glazeNow())].filter(Boolean).join(' · '), onEdit: at(d === 'expert' ? 'details' : 'glass') }); }
+    if (this.hasGlass()) { const g = Object.assign({}, DEF.glass, s.spec.glass || {}), gs = sysl.find(x => x.key === 'glass'); rows.push({ label: 'Glass', value: [L(GLASS, s.glass), L(GLASS_LOOK, g.appearance), (VIS.glass[0].o.find(o => o[0] === g.colour) || [])[1], gs && subL(gs), 'windows: ' + (s.windowsAnswered || s.windows !== 'keep' ? (s.windows === 'keep' && this.glassOnly() ? 'cannot be kept with glass only, so new glazing is drawn' : (L(WINDOWS, s.windows) || '').toLowerCase()) : 'not answered, so ' + this.glazeNow())].filter(Boolean).join(' · '), onEdit: at(d === 'expert' ? 'details' : 'glass') }); }
     if (d !== 'inspo') { const p = s.palette ? (this.palettes().find(x => x.k === s.palette) || PALETTES.find(x => x.k === s.palette) || {}).l : [s.c1, s.c2, s.c3].filter(Boolean).map(c => c.name + (c.code ? ' (' + c.code + ')' : '')).join(', '); rows.push({ label: 'Colour & finish', value: [p, L(FINISH, s.finish), L(PATTERN, s.pattern), s.hlEntrance ? 'entrance highlight' : '', s.hlTop ? 'crown highlight' : ''].filter(Boolean).join(' · ') || 'AI decides', onEdit: at('colour') }); }
     rows.push({ label: 'Avoid', value: s.avoid.length ? s.avoid.map(k => L(AVOID, k)).filter(Boolean).join(', ') : 'Nothing flagged', onEdit: at('dislikes') });
     if (s.notes) rows.push({ label: 'Notes', value: s.notes, onEdit: at('dislikes') });
@@ -1810,7 +1815,7 @@ class Component extends DCLogic {
     const tabs = []; if (s.photo) tabs.push(['photo', 'Photo']); if (s.door === 'inspo' && s.ref && s.photo) tabs.push(['ref', 'Side by side']); tabs.push(['3d', '3D model']);
     const refImg = this.cssUrl(s.ref ? (s.ref.url || (INSPO.find(x => x.k === s.refInspo) ? s.imgs[INSPO.find(x => x.k === s.refInspo).img] : '') || '') : '');
     const outline = mode === 'photo' && !isRes && s.photoRead && s.photoRead.outline_url ? s.photoRead.outline_url : '', reading = s.photoState === 'uploading' || s.photoState === 'reading';
-    const cap = brush ? '' : rendering ? 'Rendering your designs…' : outline ? 'Outlines found in your photo · brush or box to correct' : mode === 'photo' ? (isRes ? 'Before · your photo' : reading ? 'Reading your photo…' : 'Your photo · windows & doors locked') : mode === '3d' ? this.cap3d() : '';
+    const cap = brush ? '' : rendering ? 'Rendering your designs…' : outline ? 'Outlines found in your photo · brush or box to correct' : mode === 'photo' ? (isRes ? 'Before · your photo' : reading ? 'Reading your photo…' : 'Your photo · windows & doors found') : mode === '3d' ? this.cap3d() : '';
     const sysl = this.sysList(), brief = sysl.map((x, i) => ({ label: SYS[x.key].l, dot: this.colourFor(x.key, i), hasDot: true })); if (s.btype) brief.unshift({ label: TYPE(s.btype).l + ' · ' + (s.floors === 1 ? 'G' : 'G+' + (s.floors - 1)), hasDot: false, dot: '' });
     const pv = { open: s.pvOpen, onToggle: () => this.flip('pvOpen'), toggleLabel: s.pvOpen ? 'Hide' : 'Preview', chev: s.pvOpen ? 180 : 0, hasThumb: !!(s.photo && s.photo.url), thumb: s.photo ? this.cssUrl(s.photo.url) : '',
       isPhoto: mode === 'photo', isRef: mode === 'ref', is3d: mode === '3d', isEmpty: mode === 'empty', url: s.photo ? this.cssUrl(s.photo.url) : '', ar: s.photo && s.photo.w ? (s.photo.w / s.photo.h).toFixed(4) : '1.5', refUrl: refImg, hasRefImg: !!refImg, brush, hasOutline: !!outline, outline,
@@ -1828,7 +1833,7 @@ class Component extends DCLogic {
     const rAR = this.reelAR(), cmpPct = clamp(s.resCmp == null ? 50 : +s.resCmp, 0, 100), seg = on => ({ bg: on ? CR : 'transparent', ink: on ? INK : CR, on: on ? 'true' : 'false' });
     const prods = uniq((cf.products || []).filter(p => p && p.name).map(p => p.name + (p.code ? ' (' + p.code + ')' : ''))), andList = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '');
     // Unanswered, the server glazes as chosen or as usual for the building type: nothing is promised about the windows.
-    const keepTxt = s.windowsAnswered || s.windows !== 'keep' ? (s.windows === 'keep' ? 'existing windows and doors untouched' : 'existing doors untouched')
+    const keepTxt = s.windowsAnswered || s.windows !== 'keep' ? (s.windows === 'keep' ? (this.glassOnly() ? 'new glazing, since glass is all you picked, and existing doors untouched' : 'existing windows and doors untouched') : 'existing doors untouched')
       : 'with ' + this.glazeNow() + ', and existing doors untouched';
     const fv = this.finalView(v[0]), canCmp = !!photoUrl && fv.hasImg;
     // Layout. Laptops and up: the design large on the left (as tall as the screen allows, in the photo's own shape and

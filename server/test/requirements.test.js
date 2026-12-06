@@ -73,6 +73,9 @@ test('planned designs and first ideas: shops and offices get glazing, industrial
   const works = { purpose: { type: 'industrial', subtype: 'Warehouse' }, budget: { tier: 1 } };
   assert.ok(patterns(works).every((p) => p === 'none'), `warehouse: ${patterns(works)}`);
   for (const brief of [shop, OFFICE]) assert.ok(patterns({ ...brief, existing_windows: 'keep' }).every((p) => p === 'none'), brief.purpose.subtype);
+  // a wall system and glass both picked, the windows kept: what makes "untouched in every design" true on the page
+  const kept = { ...OFFICE, systems: [{ key: 'acp' }, { key: 'glass' }], existing_windows: 'keep' };
+  assert.ok(patterns(kept).every((p) => p === 'none'), `walls and glass, windows kept: ${patterns(kept)}`);
 });
 
 test('only glass picked: the walls stay as they are', () => {
