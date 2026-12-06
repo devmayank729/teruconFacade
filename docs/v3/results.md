@@ -188,3 +188,20 @@ Page: `bench-out/terrace3-2026-12-06T08-11-25/index.html` (not committed). Two r
 | p05 modern | pallets right / left / trees | 0.02 / 53, 0.10 / 54, 0.63 / 26 | 0.89 / 18, 0.82 / 18, 0.63 / 24 | |
 
 The baselines are the third-wording renders re-composited with the rim fix (p01) and the voted v3 pictures (p03, p05). The cabin, the crane and the pallets stay, but the small balconies of photo 1 lose their railings, which was the user's condition, so the sentence is out. Single samples. Cost $0.40 (BFL reported 10 credits per render), 48 to 59 s per render.
+
+## FLUX 3.1 Image: benchmark and migration (2026-12-06, branch `v3/flux31`)
+
+The user asked for the primary BFL model to move from FLUX 3 Image to FLUX 3.1 Image, Quality mode by default and Fast configurable. `decisions.md` D9.1 has what BFL says and the rules fixed before any paid render; D9.2 has the full write-up. Page: `bench-out/flux31-2026-12-06T06-20-28/index.html`. Four saved requests replayed (the prompts carry the in-front sentence, which is not shipped, for all models), single samples, three inputs rendered on FLUX 3.1 (photo 5 not rendered: budget).
+
+| Input | Model | Alignment ncc | BFL render s | Total s | BFL cost (credits) |
+|---|---|---|---|---|---|
+| p01 modern | FLUX 3 / 3.1 Fast / 3.1 Quality | 1.000 / 0.997 / 0.994 | 46.7 / 4.7 / 6.1 | 59.3 / 15.8 / 13.6 | 10 / 5.5 / 14 |
+| p01 contemporary | FLUX 3 / 3.1 Fast / 3.1 Quality | 0.995 / 0.997 / 0.994 | 39.3 / 4.5 / 6.8 | 47.6 / 13.5 / 16.6 | 10 / 5.5 / 14 |
+| p03 modern | FLUX 3 / 3.1 Fast / 3.1 Quality | 0.938 / 0.917 / 0.921 | 44.6 / 3.2 / 6.2 | 56.0 / 12.0 / 15.6 | 10 / 5.5 / 14 |
+
+- **Faster:** BFL's render takes about 4 s (Fast) or 6 s (Quality) against about 43 s; end to end 12 to 17 s against 48 to 59 s.
+- **Same geometry** by the alignment check. **One clear regression** on the three: photo 1 modern, where FLUX 3 kept the open floor and the open ground floor and both FLUX 3.1 modes glazed the floor, walled in the ground floor (an entrance portal, small trees) and removed the cabin. Photo 1 contemporary and photo 3 were fine. Fast and Quality look alike.
+- **Costs more per design:** BFL reported 14 credits ($0.14) for Quality and 5.5 ($0.055) for Fast against 10 ($0.10) for FLUX 3. These are half the list price (Quality $0.28, Fast $0.11) because of BFL's promotion until 17 December.
+- **Not tested:** material accuracy with swatch references (none exist yet), photo 5, anything beyond single samples.
+- **Decision:** default FLUX 3.1 Quality, rollback by two settings (`decisions.md` D9.2 items 5 and 9).
+- **Money:** the benchmark cost $0.585 for six renders by BFL's figures, above my estimate; D9.2 item 6.
