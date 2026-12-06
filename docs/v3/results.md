@@ -205,3 +205,41 @@ The user asked for the primary BFL model to move from FLUX 3 Image to FLUX 3.1 I
 - **Not tested:** material accuracy with swatch references (none exist yet), photo 5, anything beyond single samples.
 - **Decision:** default FLUX 3.1 Quality, rollback by two settings (`decisions.md` D9.2 items 5 and 9).
 - **Money:** the benchmark cost $0.585 for six renders by BFL's figures, above my estimate; D9.2 item 6.
+
+## Release check: load tests against fake providers (2026-12-06, branch `v3/flux31` at `13cab15`)
+
+`node scripts/loadtest.mjs --sessions N --bfl-latency-scale S --no-warmup`, real time (`TIME_SCALE=1`), `caffeinate` on, 2 vision threads, the fixture photo, one process on this laptop (Apple M5, 10 cores), every default on. No paid calls. Times are seconds, p50 / p90. **Steady state** (`--no-warmup`) is the only run that can be compared with Phase 1: see the next section.
+
+| Sessions, BFL times | | Complete | 429s / submissions | `bfl_busy` | Ideas on Klein | Final retries | First idea | Four designs | Four "More ideas" | Whole session |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10, x1 | Phase 1 (FLUX 3 times) | 10/10 | 0 / 120 | 0 | 0 | 0 | 13.2 / 21.6 | 61.6 / 66.6 | 63.8 / 68.2 | 102.3 / 105.9 |
+|  | control: today's code, FLUX 3 settings | 10/10 | 0 / 120 | 0 | 0 | 0 | 13.2 / 21.5 | 58.1 / 69.9 | 64.4 / 67.7 | 100.9 / 108.3 |
+|  | release check: FLUX 3.1 Quality | 10/10 | 0 / 120 | 0 | 0 | 0 | 10.2 / 18.2 | 30.1 / 33.1 | 33.7 / 35.5 | 72.1 / 74.2 |
+| 20, x1 | Phase 1 (FLUX 3 times) | 20/20 | 0 / 240 | 0 | 0 | 0 | 20.2 / 23.6 | 93.4 / 104.1 | 136.7 / 139 | 179.3 / 185.7 |
+|  | control: today's code, FLUX 3 settings | not run | | | | | | | | |
+|  | release check: FLUX 3.1 Quality | 20/20 | 0 / 240 | 0 | 0 | 0 | 17 / 19.8 | 59.4 / 62.8 | 70.1 / 72.4 | 112.1 / 116.1 |
+| 10, x2.5 | Phase 1 (FLUX 3 times) | 10/10 | 0 / 120 | 0 | 0 | 0 | 29.7 / 46.3 | 138 / 164.7 | 165.2 / 184.5 | 223.1 / 231.1 |
+|  | control: today's code, FLUX 3 settings | 10/10 | 0 / 120 | 0 | 0 | 0 | 29.7 / 46.3 | 135 / 165.5 | 166.1 / 190.9 | 223.7 / 231.6 |
+|  | release check: FLUX 3.1 Quality | 10/10 | 0 / 120 | 0 | 0 | 0 | 25.2 / 46.1 | 69.6 / 78.8 | 98.4 / 107.8 | 147.1 / 151.5 |
+| 20, x2.5 | Phase 1 (FLUX 3 times) | 20/20 | 0 / 240 | 0 | 0 | 0 | 51.1 / 67.2 | 299.7 / 332.5 | 344.7 / 378.1 | 443.5 / 456 |
+|  | control: today's code, FLUX 3 settings | not run | | | | | | | | |
+|  | release check: FLUX 3.1 Quality | 20/20 | 0 / 240 | 0 | 0 | 0 | 44.7 / 49.3 | 145.4 / 152.6 | 198 / 214.7 | 274.2 / 276.7 |
+
+
+- **Every visitor complete in every run, 0 BFL 429s, 0 `bfl_busy`, 0 ideas on Klein or Gemini, 0 design retries, 0 priority violations**; the BFL lane stood at its limit of 22 (peak 22 active) and the harness's event-loop delay was 12.6 ms at p99 and at most 31 ms, so the harness is not what is measured.
+- **The release check is faster than Phase 1 at every size, and none of that is the code.** The control row runs today's code on the FLUX 3 settings (`BFL_FINAL_PATH` and `BFL_REEL_PATH` on `/v1/flux-3-image`) and reproduces Phase 1 to within the noise at both sizes it was run (10 visitors: four designs 58.1 against 61.6 s, whole session 100.9 against 102.3 s; x2.5: 135 against 138 s and 223.7 against 223.1 s). So Phase 3, the Phase 5 settings, the rim fix and the rest cost nothing measurable here, and **the whole gain is the fake's FLUX 3.1 render time (7.7 s in Fast, 9.8 s in Quality, measured on 4 MP edits on 2026-12-06) against the 12 s and 25 s placeholders it used for FLUX 3.** The fake does not vary its time with the picture size, and the 3.1 times come from six real renders; the real model will differ.
+- The vision pool is not the limit at 10 visitors: 2 and 4 vision threads gave the same numbers (first idea 17.6 s, four designs 63.8 s, session 147 s in both, restart limit on).
+
+### The first ten minutes after a restart
+
+Since review fix `29bbada` the broker holds the BFL lane at `BFL_MIN_CONCURRENT` (8) for the first 600 s of a process (`bflWarmupS` in `brokerFromEnv`): tasks BFL accepted before a restart are not recovered, so a new process must not fill the account at once. The load test starts a fresh process, so **by default a run measures that limit, not steady state, and every load run on `main` since that fix was capped at 8 while the Phase 1 runs (4 December, before the fix) ran at 22.** `loadtest.mjs --no-warmup` (`13cab15`) ends the limit before the first request; its reports say which they measured (`meta.bfl_restart_limit`). Without it, the same runs:
+
+| Sessions, BFL times | | Complete | 429s / submissions | `bfl_busy` | Ideas on Klein | Final retries | First idea | Four designs | Four "More ideas" | Whole session |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10, x1 | FLUX 3.1 Quality, restart limit on | 10/10 | 0 / 120 | 0 | 0 | 0 | 17.6 / 19.3 | 63.8 / 68.7 | 99 / 114.2 | 147.3 / 158.9 |
+| 20, x1 | FLUX 3.1 Quality, restart limit on | 20/20 | 0 / 240 | 0 | 0 | 0 | 27.4 / 37.2 | 150.6 / 166.6 | 203.9 / 221.3 | 294.1 / 316.8 |
+| 10, x2.5 | FLUX 3.1 Quality, restart limit on | 10/10 | 0 / 120 | 0 | 0 | 0 | 46.3 / 48.4 | 192.7 / 213.1 | 232.7 / 314.5 | 350.8 / 380.7 |
+| 20, x2.5 | FLUX 3.1 Quality, restart limit on | 20/20 | 0 / 240 | 0 | 0 | 0 | 68.5 / 90 | 412.5 / 460.4 | 452.1 / 566.8 | 650.1 / 666.2 |
+
+
+So for ten minutes after every start, 20 visitors at once wait about 2.5 times as long for their designs as in steady state (150.6 s against 59.4 s at x1) and are slower than the Phase 1 lab. That is the price of the restart limit, written in `deploy-checklist.md`; the first four rows were run before `--no-warmup` existed, on `64d3d79`.
