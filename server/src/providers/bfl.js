@@ -61,6 +61,7 @@ export class BFL {
     this.key = env('BFL_API_KEY');
     this.base = env('BFL_BASE').replace(/\/+$/, '');
     this.refused = new Map(); // path -> optional body fields that endpoint rejects
+    this.creditsEmptyLogged = false;
     this.stats = new BFLStats();
   }
 
@@ -114,6 +115,7 @@ export class BFL {
   async generate(path, prompt, refs, resolution, aspect = 'auto', timeout = 300, tag = '', opts = {}) {
     try {
       const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag, opts.busyMode === 'throw');
+      this.creditsEmptyLogged = false;
       this.stats.ok++;
       this.stats.path(path).ok++;
       return buf;
@@ -157,6 +159,14 @@ export class BFL {
         throw new RenderError('bfl_unreachable', errMessage(e));
       }
       if (r.status === 429) { bs.http429++; ps.http429++; } else if (r.status >= 500) bs.http5xx++; else if (r.status >= 400) bs.http4xx++;
+      if (r.status === 402) { // the account has no credits: nothing was drawn or billed, and waiting or resending cannot help
+        await r.arrayBuffer().catch(() => {});
+        if (!this.creditsEmptyLogged) { // once per outage (a success re-arms it), not once per render
+          this.creditsEmptyLogged = true;
+          log.error('bfl_credits_empty: BFL answered HTTP 402 (insufficient credits) on %s%s; add credits. Renders fall back to the next provider until then', path, suffix);
+        }
+        throw new RenderError('bfl_credits_empty', 'BFL credits are empty (HTTP 402)');
+      }
       if (r.status === 429 && throwOnBusy) {
         await r.arrayBuffer().catch(() => {});
         throw new LaneBusy(Number(r.headers.get('retry-after')) || 0);

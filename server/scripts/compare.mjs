@@ -9,6 +9,9 @@
 //
 // Options: --photos DIR (bench/photos)  --n 10  --designs modern,contemporary  --ideas 2  --max-usd (BENCH_MAX_USD, 5)
 //          --brief file.json  --out DIR (bench-out)  --settings FILE (server/.env)  --voter NAME  --port 8765  --docs DIR (docs/v3)
+//          --review only: --from N (start at photo N, the earlier numbers are not drawn)  --keep RUN (carry the finished buildings before
+//          --from over from that review run folder, so one folder holds all the buildings to vote on)
+//          A run stops at the first BFL "no credits" answer (HTTP 402): "BFL credits are empty", with the spend so far.
 //
 // Pass rule (in the saved votes): for designs and for ideas separately, B wins or ties on at least 80% of pairs with at least 14
 // voted; and no B image is ticked for invented floors or openings. An idea the check turns down leaves B with nothing to show:
@@ -62,6 +65,7 @@ export function parseArgs(argv) {
   const a = {
     yes: false, vote: null, review: false, photos: path.join(REPO, 'bench', 'photos'), n: 10, designs: ['modern', 'contemporary'], ideas: 2, maxUsd: null, brief: null,
     out: path.join(REPO, 'bench-out'), envFile: path.join(SERVER, '.env'), voter: null, port: 8765, docs: path.join(REPO, 'docs', 'v3'), help: false,
+    from: 1, keep: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -79,6 +83,8 @@ export function parseArgs(argv) {
     else if (k === '--settings') a.envFile = path.resolve(val()); // not --env-file: node itself takes that one
     else if (k === '--voter') a.voter = val().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || null;
     else if (k === '--port') a.port = Number(val());
+    else if (k === '--from') a.from = Number(val());
+    else if (k === '--keep') a.keep = path.resolve(val());
     else if (k === '--docs') a.docs = path.resolve(val());
     else if (k === '--help' || k === '-h') a.help = true;
     else throw new Error(`unknown argument ${k}`);
@@ -86,6 +92,8 @@ export function parseArgs(argv) {
   if (!(a.n >= 1)) throw new Error('--n must be at least 1');
   if (!(a.ideas >= 0 && a.ideas <= 4)) throw new Error('--ideas takes 0 to 4 (the ideas of a first round)');
   if (a.maxUsd !== null && !(a.maxUsd > 0)) throw new Error('--max-usd must be above 0');
+  if (!Number.isInteger(a.from) || a.from < 1) throw new Error('--from takes a photo number, 1 or more');
+  if (a.keep && a.from < 2) throw new Error('--keep needs --from 2 or more: it carries over the buildings before that number');
   return a;
 }
 
@@ -138,16 +146,35 @@ export function voteSummary(votes, { pairs = [], no_image: noImage = [] } = {}) 
 // ------------------------------------------------------------------------------------------------ shared by both runs
 
 /** The cap: every paid render goes through viaBroker with its price estimate, and one that would pass `maxUsd` is refused.
- *  `spend.spent_usd_est` is the running total; `spend.hit` turns true once something was refused. */
+ *  `spend.spent_usd_est` is the running total; `spend.hit` turns true once something was refused.
+ *  The first BFL "no credits" answer (HTTP 402, code bfl_credits_empty) stops the whole run: `spend.empty` and `spend.hit` turn
+ *  true, the refused render is taken off the total (nothing was drawn or billed), and every later call is refused, so no
+ *  fallback model is paid for a run that cannot finish. */
 export function capRenders(rt, spend, maxUsd) {
   const viaBroker = rt.viaBroker.bind(rt);
-  rt.viaBroker = (opts, fn) => {
+  const round = (n) => Math.round(n * 1e4) / 1e4;
+  rt.viaBroker = async (opts, fn) => {
+    if (spend.empty) throw new BrokerReject('bench_credits_empty', 'BFL credits are empty');
+    let est = 0;
     if (opts.estUsd > 0) {
-      if (spend.spent_usd_est + opts.estUsd > maxUsd + 1e-9) { spend.hit = true; return Promise.reject(new BrokerReject('bench_cap', `the $${maxUsd} cap`)); }
-      spend.spent_usd_est = Math.round((spend.spent_usd_est + opts.estUsd) * 1e4) / 1e4;
+      if (spend.spent_usd_est + opts.estUsd > maxUsd + 1e-9) { spend.hit = true; throw new BrokerReject('bench_cap', `the $${maxUsd} cap`); }
+      est = opts.estUsd;
+      spend.spent_usd_est = round(spend.spent_usd_est + est);
     }
-    return viaBroker(opts, fn);
+    try {
+      return await viaBroker(opts, fn);
+    } catch (e) {
+      if (e?.code === 'bfl_credits_empty') { spend.empty = true; spend.hit = true; spend.spent_usd_est = round(spend.spent_usd_est - est); }
+      throw e;
+    }
   };
+}
+
+/** The closing line of a run that stopped on money, or null: BFL's credits ran out, or the cap was reached. */
+export function stopNote(spend, maxUsd) {
+  if (spend.empty) return `BFL credits are empty. The run stopped at the first HTTP 402, with about $${spend.spent_usd_est.toFixed(2)} spent on renders before it.`;
+  if (spend.hit) return `Stopped at the cap: about $${spend.spent_usd_est.toFixed(2)} of $${maxUsd.toFixed(2)}.`;
+  return null;
 }
 
 /** One bench photo through the app's photo read, without the upload route (which would start idea renders).
@@ -356,12 +383,12 @@ async function render(args, out) {
         save();
       }
     }
-    if (spend.hit) { results.stopped = 'cap'; out(`Stopped at the cap: about $${spend.spent_usd_est.toFixed(2)} of $${maxUsd.toFixed(2)}.`); }
+    if (spend.hit) { results.stopped = spend.empty ? 'bfl_credits_empty' : 'cap'; out(stopNote(spend, maxUsd)); }
     save();
     const of = (list, kind) => list.filter((p) => p.kind === kind).length;
     out(`To vote on: ${of(results.pairs, 'design')} design pair(s), ${of(results.pairs, 'idea')} idea pair(s). Idea pairs where B showed nothing: ${results.no_image.length}. Left out: ${results.skipped.length}. About $${spend.spent_usd_est.toFixed(2)} spent on renders.`);
     out(`Vote with:  node scripts/compare.mjs --vote ${run}`);
-    return results.pairs.length ? 0 : 1;
+    return results.pairs.length && !spend.empty ? 0 : 1;
   } finally {
     await rt.close();
   }
