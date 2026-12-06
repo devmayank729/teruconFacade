@@ -128,7 +128,7 @@ export async function maybeRenderReel(rt, sid, sess, forceText = false) {
 /** BFL endpoints for the reel, in order: the full model, then klein as the fallback. */
 export function reelModelPaths() {
   const out = [];
-  for (const p of [env('BFL_REEL_PATH'), env('BFL_REEL_FALLBACK_PATH')]) if (p && !out.includes(p)) out.push(p);
+  for (const p of [env('BFL_REEL_PATH'), ...(envOn('REEL_KLEIN_FALLBACK') ? [env('BFL_REEL_FALLBACK_PATH')] : [])]) if (p && !out.includes(p)) out.push(p);
   return out;
 }
 

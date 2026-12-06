@@ -51,6 +51,7 @@ export async function renderOnPhoto(rt, o) {
   const refs = [Buffer.from(prep.canvasJpeg), ...swatches];
   const remove = (Array.isArray(brief.remove) ? brief.remove : []).map((x) => String(x).toLowerCase());
   const result = { preview: true, attempts: 0, metrics: {}, reasons: [], scope: prep.scope };
+  let lastFailure = null;
   let rejected = false; // a reel idea whose first try the check turned down
   let providers = [];
   if (rt.bfl.enabled) providers.push(['bfl', 0], ['bfl', 1]);
@@ -59,6 +60,7 @@ export async function renderOnPhoto(rt, o) {
   providers = providers.slice(0, Math.max(1, maxAttempts));
   for (let n = 0; n < providers.length; n++) {
     const [prov, firm] = providers[n];
+    if (prov === 'gemini' && n > 0 && lastFailure === 'check' && !envOn('FINAL_GEMINI_AFTER_CHECK_FAIL')) continue;
     const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief, { version, swatchImages });
     g.setPrompt(prompt, version);
     const tGen = now();
@@ -84,6 +86,7 @@ export async function renderOnPhoto(rt, o) {
       log.warn('render %s attempt %d (%s) %s after %ss: %s', tag, n, prov, e instanceof RenderError ? 'failed' : 'error', ms(tGen), errMessage(e));
       g.call({ provider: prov, model, seconds: took(), outcome: code, note: errMessage(e), ...callInfo() });
       result.reasons.push(code);
+      lastFailure = 'provider';
       if (isNoProvider(e)) break; // no render budget left, no slot in time, or shutting down: another model would not help, show the draft
       continue;
     }
@@ -100,6 +103,7 @@ export async function renderOnPhoto(rt, o) {
       log.warn('render %s attempt %d (%s): the provider returned an image that cannot be read', tag, n, prov);
       call.outcome = 'bad_image';
       result.reasons.push('bad_image');
+      lastFailure = 'provider';
       continue;
     }
     // Checks. Only drift and new lettering force another attempt; colour and glazing findings are warnings.
@@ -144,6 +148,7 @@ export async function renderOnPhoto(rt, o) {
       if (unchecked) { g.note({ unchecked: true }); log.warn('render %s: shown without a structure check', tag); }
       return { ...result, ...(unchecked ? { unchecked: true } : {}), preview: false, display: Buffer.from(fin.display), full: Buffer.from(fin.full), alphaPng: Buffer.from(fin.alphaPng), W: fin.W, H: fin.H };
     }
+    lastFailure = 'check';
     if (hit && check.rejectRetry && !rejected) { // exactly one more try, same model, stricter prompt
       rejected = true;
       providers.splice(n + 1, providers.length, [prov, 1]);
