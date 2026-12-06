@@ -20,6 +20,8 @@ export function promptVersion(kind) {
 // v3's opening, the same for ideas and designs: what to change, and what must not.
 const RECLAD = "Re-clad only the parts listed below with the products shown. Keep the building's shape, its floors, and every window, "
   + 'door and balcony exactly where they are.';
+// v3 designs only (the user's sentence, 2026-12-06): the model tended to wall in open floors of unfinished buildings.
+const KEEP_OPEN = 'Keep open terraces and balconies open; do not enclose them with glass or walls.';
 const num = (x) => (Number.isInteger(x) ? String(x) : String(x)); // Python prints 12.0 for a float; the port prints 12
 
 export function productDesc(p, cat, layout) {
@@ -91,8 +93,8 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
   const sel = [...new Set((scope.floors || []).map((i) => Math.trunc(Number(i))))].sort((a, b) => a - b);
   const groundIn = mode !== 'floors' || sel.includes(0);
   const lines = [version === 'v3'
-    ? `Image 1 is a photograph of a real building. ${RECLAD} Show the same photograph of the main building <renovate> after this `
-      + 'work, as an architect\'s finished project photograph taken from exactly the same spot.'
+    ? `Image 1 is a photograph of a real building. ${RECLAD} ${KEEP_OPEN} Show the same photograph of the main building `
+      + '<renovate> after this work, as an architect\'s finished project photograph taken from exactly the same spot.'
     : 'ref_image_0 is a photograph of a real building. Show the same photograph after a professionally '
       + 'designed facade renovation of the main building <renovate>, as an architect\'s finished project '
       + 'photograph taken from exactly the same spot.'];
