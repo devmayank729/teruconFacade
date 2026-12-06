@@ -16,8 +16,13 @@
 //                1k      1.5k    2k      2.5k    3.5k    4k
 //   fast         $0.015  $0.024  $0.04   $0.066  $0.089  $0.11
 //   quality      $0.03   $0.042  $0.06   $0.13   $0.203  $0.28
-// Tiers are the squares 1024, 1536, 2048, 2560, 3584 and 4096 pixels on a side. A `match_first_image` render is billed, by the
-// same ASSUMPTION as `match_input`, at the smallest tier with at least as many pixels as the output (docs/v3/decisions.md D9.1).
+// The columns are named by about their megapixels: 1, 1.5, 2, 2.5, 3.5 and 4 MP. EVIDENCE (docs/v3/decisions.md D9.2): our 2448 x 1632
+// (3.98 MP) edits, sent with `match_first_image`, were reported by BFL at 5.5 credits in Fast and 14 credits in Quality, which is exactly
+// the "4K" column at the 50% promotion ($0.11 and $0.28 at list). My first reading (the columns are the squares 1024...4096 pixels on a
+// side, so 3.98 MP would be the 2K column) was wrong and put the estimate at less than half the bill. The price of a render is the
+// smallest column with at least as many pixels as the output (2% slack); above 4 MP the 4K price grows with the megapixels (unmeasured,
+// the cautious side). The size is the output's; input images are not billed on top. Only the 4 MP point is measured: the staging run's
+// reported costs check the others (1 MP ideas, the 2k HD copy).
 //
 // Gemini (`GEMINI_IMAGE_MODEL`, first candidate gemini-nano-banana-2.1), https://aistudio.google.com/docs/pricing, 2026-12-04:
 //   Standard: $0.0336 per 1K image, $0.0504 per 2K image. GEMINI_IMAGE_USD defaults to the 2K price. Text calls are not priced.
@@ -33,9 +38,11 @@ const BFL_PRICE = {
   klein: { '768': 0.008, '1k': 0.009, '1.5k': 0.011, '2k': 0.014, '4k': 0.036 },
 };
 const BFL_TIERS_31 = [
-  { tier: '1k', mp: (1024 * 1024) / 1e6 }, { tier: '1.5k', mp: (1536 * 1536) / 1e6 }, { tier: '2k', mp: (2048 * 2048) / 1e6 },
-  { tier: '2.5k', mp: (2560 * 2560) / 1e6 }, { tier: '3.5k', mp: (3584 * 3584) / 1e6 }, { tier: '4k', mp: (4096 * 4096) / 1e6 },
+  { tier: '1k', mp: 1 }, { tier: '1.5k', mp: 1.5 }, { tier: '2k', mp: 2 }, { tier: '2.5k', mp: 2.5 }, { tier: '3.5k', mp: 3.5 }, { tier: '4k', mp: 4 },
 ];
+// What the size names of the API come to in pixels (the API's 1k / 2k / 4k are the squares 1024, 2048 and 4096; FLUX 3's 1.5k and
+// 768sq have no 3.1 name and are sent as 2MP and 1MP).
+const MP_OF_LABEL_31 = { '1k': (1024 * 1024) / 1e6, '2k': (2048 * 2048) / 1e6, '4k': (4096 * 4096) / 1e6, '1.5k': 2, '768sq': 1, '768': 1 };
 const BFL_PRICE_31 = {
   fast: { '1k': 0.015, '1.5k': 0.024, '2k': 0.04, '2.5k': 0.066, '3.5k': 0.089, '4k': 0.11 },
   quality: { '1k': 0.03, '1.5k': 0.042, '2k': 0.06, '2.5k': 0.13, '3.5k': 0.203, '4k': 0.28 },
@@ -69,23 +76,23 @@ export function matchInputTier(megapixels) {
   return (BFL_TIERS.find((t) => t.mp * SLACK >= megapixels) || BFL_TIERS[BFL_TIERS.length - 1]).tier;
 }
 
-/** The FLUX 3.1 tier a render of `megapixels` is billed at: the smallest with at least that many pixels (4k at most). */
+/** The FLUX 3.1 column a render of `megapixels` is billed in: the smallest with at least that many pixels, "4k" at most (above 4 MP
+ *  bflPriceUsd scales the 4k price by the megapixels). Size unknown: "4k", the app's own final size (3.98 MP) and the cautious side. */
 export function tier31(megapixels) {
-  if (!Number.isFinite(megapixels) || megapixels <= 0) return '2k'; // size unknown: the app's own final size
+  if (!Number.isFinite(megapixels) || megapixels <= 0) return '4k';
   return (BFL_TIERS_31.find((t) => t.mp * SLACK >= megapixels) || BFL_TIERS_31[BFL_TIERS_31.length - 1]).tier;
 }
 
-/** US dollars for one BFL image. `resolution` is a tier ("1k", "2k"...) or "match_input" / "match_first_image" (then `megapixels`
- *  is the output size). On FLUX 3.1 the price depends on the mode too: `mode`, else BFL_IMAGE_MODE. */
+/** US dollars for one BFL image. `resolution` is a size name ("1k", "2k", "2MP"...) or "match_input" / "match_first_image" (then
+ *  `megapixels` is the output size). On FLUX 3.1 the price depends on the mode too: `mode`, else BFL_IMAGE_MODE. */
 export function bflPriceUsd(path, resolution, megapixels = null, mode = null) {
   const r = String(resolution || '').toLowerCase();
   if (bflFamily(path) === 'flux31') {
     const table = BFL_PRICE_31[bflMode(mode)];
-    if (r in table) return table[r];
     const named = /^(\d+(?:\.\d+)?)mp$/.exec(r); // "2MP"
-    if (r === 'match_input' || r === 'match_first_image') return table[tier31(megapixels)];
-    if (named) return table[tier31(Number(named[1]))];
-    return table[r === '768' || r === '768sq' ? '1k' : '2k'];
+    let mp = /^match_(input|first_image)$/.test(r) ? megapixels : (named ? Number(named[1]) : (MP_OF_LABEL_31[r] ?? null));
+    if (!Number.isFinite(mp) || mp <= 0) mp = null; // unknown: the biggest column
+    return mp !== null && mp * 1 > BFL_TIERS_31.at(-1).mp * SLACK ? table['4k'] * (mp / 4) : table[tier31(mp)];
   }
   const table = bflFamily(path) === 'klein' ? BFL_PRICE.klein : BFL_PRICE.full;
   const tier = r === 'match_input' ? matchInputTier(megapixels) : (r in table ? r : '2k');

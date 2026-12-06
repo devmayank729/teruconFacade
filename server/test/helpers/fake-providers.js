@@ -169,8 +169,8 @@ export async function startFakeProviders(opts = {}) {
     stats.bfl.peakActive = Math.max(stats.bfl.peakActive, active(t));
     sweep(t);
     const base = `http://${req.headers.host}`;
-    // FLUX 3.1 reports what the request costs in credits (1 credit = $0.01) and its size; the 2k tier at list price: fast 4, quality 6.
-    const reported = isFlux31(path) ? { cost: b.mode === 'fast' ? 4 : 6, input_mp: 4, output_mp: 3.98 } : {};
+    // FLUX 3.1 reports what the request costs in credits (1 credit = $0.01); for a 4 MP edit BFL reported 5.5 (fast) and 14 (quality) on 2026-12-06.
+    const reported = isFlux31(path) ? { cost: b.mode === 'fast' ? 5.5 : 14, input_mp: 4, output_mp: 3.98 } : {};
     return send(res, 200, { id, polling_url: `${base}/poll/${id}`, ...reported });
   }
 

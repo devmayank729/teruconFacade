@@ -36,20 +36,27 @@ test('the paths: which schema and price table, which mode, how the model is name
   assert.equal(bflModelId(KLEIN), KLEIN);
 });
 
-test('FLUX 3.1 prices: list price per tier and mode; our 3.98 MP final is the 2k tier; FLUX 3 and Klein are unchanged', () => {
-  assert.deepEqual(['1k', '1.5k', '2k', '2.5k', '3.5k', '4k'].map((t) => bflPriceUsd(P31, t, null, 'fast')), [0.015, 0.024, 0.04, 0.066, 0.089, 0.11]);
-  assert.deepEqual(['1k', '1.5k', '2k', '2.5k', '3.5k', '4k'].map((t) => bflPriceUsd(P31, t, null, 'quality')), [0.03, 0.042, 0.06, 0.13, 0.203, 0.28]);
-  assert.equal(bflPriceUsd(P31, 'match_input', 3.98), 0.06, 'the default mode is quality; the callers still say match_input');
-  assert.equal(bflPriceUsd(P31, 'match_first_image', (2304 * 1728) / 1e6, 'fast'), 0.04);
-  assert.equal(bflPriceUsd(P31, 'match_first_image', (2448 * 1632) / 1e6, 'quality'), 0.06);
-  assert.equal(bflPriceUsd(P31, 'match_first_image', 4.5, 'quality'), 0.13, 'above the 2k square (4.19 MP, 2% slack) it is the next tier');
-  assert.equal(bflPriceUsd(P31, 'match_first_image', null, 'quality'), 0.06, 'size unknown: the app\'s own final size');
-  assert.equal(bflPriceUsd(P31, '2MP', null, 'quality'), 0.042, 'a megapixel name is priced by its area');
+test('FLUX 3.1 prices: list price per column and mode; our 3.98 MP final is the "4K" column, as BFL billed it; FLUX 3 and Klein are unchanged', () => {
+  const cols = ['1MP', '1.5MP', '2MP', '2.5MP', '3.5MP', '4MP'];
+  assert.deepEqual(cols.map((t) => bflPriceUsd(P31, t, null, 'fast')), [0.015, 0.024, 0.04, 0.066, 0.089, 0.11]);
+  assert.deepEqual(cols.map((t) => bflPriceUsd(P31, t, null, 'quality')), [0.03, 0.042, 0.06, 0.13, 0.203, 0.28]);
+  // The measured point (decisions.md D9.2): a 2448x1632 edit was reported by BFL at 5.5 credits in Fast and 14 in Quality, the "4K"
+  // column at the 50% promotion: half of 0.11 and half of 0.28 dollars.
+  assert.equal(bflPriceUsd(P31, 'match_first_image', (2448 * 1632) / 1e6, 'fast'), 0.11);
+  assert.equal(bflPriceUsd(P31, 'match_first_image', (2448 * 1632) / 1e6, 'quality'), 0.28);
+  assert.equal(bflPriceUsd(P31, 'match_input', 3.98), 0.28, 'the default mode is quality; the callers still say match_input');
+  assert.equal(bflPriceUsd(P31, 'match_first_image', (2304 * 1728) / 1e6, 'fast'), 0.11, 'the p05 canvas, 3.98 MP');
+  assert.equal(bflPriceUsd(P31, 'match_first_image', 3.4, 'quality'), 0.203);
+  assert.equal(bflPriceUsd(P31, 'match_first_image', 1.9, 'quality'), 0.06);
+  assert.ok(Math.abs(bflPriceUsd(P31, 'match_first_image', 4.5, 'quality') - 0.315) < 1e-9, 'above 4 MP the 4K price grows with the megapixels (unmeasured, the cautious side)');
+  assert.ok(Math.abs(bflPriceUsd(P31, '2k', null, 'quality') - 0.28 * ((2048 * 2048) / 1e6 / 4)) < 1e-9, 'the API\'s 2k is the square of 2048: 4.19 MP, a little above the 4K column');
+  assert.equal(bflPriceUsd(P31, '1k', null, 'quality'), 0.042, 'the API\'s 1k is 1.05 MP, a little above the 1 MP column');
   assert.equal(bflPriceUsd(P31, '768sq', null, 'fast'), 0.015);
-  assert.equal(bflPriceUsd(P31, 'weird', null, 'fast'), 0.04, 'an unknown tier is priced as 2k, the cautious side');
-  assert.equal(tier31(100), '4k', 'capped at the biggest tier');
+  assert.equal(bflPriceUsd(P31, 'match_first_image', null, 'quality'), 0.28, 'size unknown: the app\'s own final size');
+  assert.equal(bflPriceUsd(P31, 'weird', null, 'fast'), 0.11, 'an unknown size is priced in the biggest column, the cautious side');
+  assert.deepEqual([tier31(0.9), tier31(1.2), tier31(3.98), tier31(100), tier31(null)], ['1k', '1.5k', '4k', '4k', '4k']);
   process.env.BFL_IMAGE_MODE = 'fast';
-  try { assert.equal(bflPriceUsd(P31, 'match_input', 3.98), 0.04, 'the setting picks the mode when the caller does not'); } finally { delete process.env.BFL_IMAGE_MODE; }
+  try { assert.equal(bflPriceUsd(P31, 'match_input', 3.98), 0.11, 'the setting picks the mode when the caller does not'); } finally { delete process.env.BFL_IMAGE_MODE; }
   assert.equal(bflPriceUsd(P3, 'match_input', 3.98), 0.10);
   assert.equal(bflPriceUsd(KLEIN, 'match_input', 3.98), 0.014);
 });
@@ -106,7 +113,7 @@ test('the client end to end on 3.1: the body that reaches BFL, Quality by defaul
     const s = bfl.snapshot();
     assert.equal(s.by_path[`${P31}:quality`].ok, 1);
     assert.equal(s.by_path[`${P31}:fast`].ok, 1);
-    assert.deepEqual(s.reported_cost, { n: 2, sum: 10 }, 'BFL\'s own cost in credits is counted: 6 for quality and 4 for fast on the 2k tier');
+    assert.deepEqual(s.reported_cost, { n: 2, sum: 19.5 }, 'BFL\'s own cost in credits is counted: 14 for quality and 5.5 for fast, what it reported for a 4 MP edit');
   } finally { restore(); }
 });
 
