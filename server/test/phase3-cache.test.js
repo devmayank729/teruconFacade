@@ -44,3 +44,15 @@ test('evicted swatches are rebuilt from warmed memory without storage reads', as
     if (previous === undefined) delete process.env.SWATCH_CACHE_SIZE; else process.env.SWATCH_CACHE_SIZE = previous;
   }
 });
+
+test('a failed initial catalogue read keeps a cached default until refresh', async () => {
+  let reads = 0;
+  const store = { init: async () => {}, close: async () => {}, getCatalogue: async () => { reads++; throw Error('offline'); } };
+  const rt = new Runtime({ store, media: { get: async () => null }, vision: { close: async () => {} }, broker: null });
+  try {
+    await rt.init();
+    assert.ok((await rt.catalogue()).systems.length);
+    await rt.catalogue();
+    assert.equal(reads, 1);
+  } finally { await rt.close(); }
+});

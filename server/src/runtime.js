@@ -79,7 +79,11 @@ export class Runtime {
       this._catRefresh = this._catRefresh.catch(() => {}).then(async () => {
         let cat;
         try { cat = (await this.store.getCatalogue()) || defaultCatalogue(); }
-        catch (e) { log.warn('catalogue read failed: %s', errMessage(e)); return this._cat || defaultCatalogue(); }
+        catch (e) {
+          log.warn('catalogue read failed: %s', errMessage(e));
+          if (this._cat) return this._cat;
+          cat = defaultCatalogue();
+        }
         const swatches = new Map();
         const sources = new Map();
         const limit = Math.max(0, Math.trunc(envNum('SWATCH_CACHE_SIZE', 64)));
