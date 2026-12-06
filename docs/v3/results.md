@@ -132,7 +132,8 @@ Page: `bench-out/terrace2-2026-12-06T07-14-18/index.html` (not committed). Five 
 | p07 contemporary, new wording | | railings along the balconies from top to bottom, slabs open |
 
 - On photo 1 contemporary the first wording had kept the railings too, so the loss was seen on one modern render only.
-- **Not covered by the sentence:** the open ground floor on columns of photo 1 got panels or glass between some columns in every render, with and without the sentence. The user's rule (D5.6) allows filling missing walls between columns, so it is not counted as invented.
+- **Photo 7 tested railings, not enclosure.** The v3 picture the user ticked had its balconies glazed in; this render without the sentence dropped the railings but did not glaze the balconies. It does not show that the sentence stops glazing.
+- **Not covered by the sentence, and the user's call:** on photo 1 the ground floor on columns got panels or glass between some of the columns in every render, with and without the sentence. The sentence names terraces and balconies only. Whether that ground floor counts as an open floor to keep open, or as missing walls between columns (which may be filled), is not decided (D5.6); the user has been asked.
 
 ### To run the gate
 
