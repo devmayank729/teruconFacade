@@ -10,9 +10,11 @@ export const DEFAULTS = {
   CORS_ORIGINS: '*',
   BFL_API_KEY: '',
   BFL_BASE: 'https://api.bfl.ai',
-  BFL_FINAL_PATH: '/v1/flux-3-image',
+  // FLUX 3.1 Image since the user's migration of 2026-12-06 (docs/v3/decisions.md D9). Rollback to FLUX 3: set both paths to
+  // /v1/flux-3-image (BFL_IMAGE_MODE is then ignored and the request is exactly the one FLUX 3 always got).
+  BFL_FINAL_PATH: '/v1/flux-3.1-image',
   // The inspiration reel renders on the full model (it redesigns, not just recolours); klein is the fallback.
-  BFL_REEL_PATH: '/v1/flux-3-image',
+  BFL_REEL_PATH: '/v1/flux-3.1-image',
   BFL_REEL_FALLBACK_PATH: '/v1/flux-3-image-klein',
   // FLUX 3.1 Image (BFL_*_PATH=/v1/flux-3.1-image): "quality" (BFL's own default and ours; fine detail, consistency across
   // references) or "fast" (volume and latency; 40 to 67% of quality's list price, 67% at our 2k finals). Ignored on the FLUX 3
