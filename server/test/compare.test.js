@@ -121,10 +121,11 @@ test('a B image that cannot be checked is never shown: the pair is drawn again o
 
 test('ideas: the first two of the first round, A with today\'s prompt and B with v3 and the check, whatever the shell says', async () => {
   fake.set({ structure: false, checkDown: false, lettering: false });
-  Object.assign(process.env, { PROMPT_VERSION: 'v3', REEL_CHECK: '1', FINAL_STRUCTURE_CHECK: '1', ALPHA_INWARD: '1' }); // explicit settings must win
+  const shell = { PROMPT_VERSION: 'v3', PROMPT_VERSION_FINAL: 'v3', PROMPT_VERSION_REEL: 'v3', REEL_CHECK: '1', FINAL_STRUCTURE_CHECK: '1', ALPHA_INWARD: '1' };
+  Object.assign(process.env, shell); // explicit settings must win
   const at = { prompts: fake.bflPrompts.length, checks: fake.editPrompts.length };
   const r = await run(['--yes', '--n', '1']);
-  for (const k of ['PROMPT_VERSION', 'REEL_CHECK', 'FINAL_STRUCTURE_CHECK', 'ALPHA_INWARD']) delete process.env[k];
+  for (const k of Object.keys(shell)) delete process.env[k];
   assert.equal(r.code, 0, r.lines.join('\n'));
   assert.deepEqual(r.results.pairs.map((p) => [p.id, p.kind]), [['p01-modern', 'design'], ['p01-idea1', 'idea'], ['p01-idea2', 'idea']], 'designs and ideas take turns');
   const prompts = fake.bflPrompts.slice(at.prompts);

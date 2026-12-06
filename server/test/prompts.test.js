@@ -1,4 +1,5 @@
-// Phase 5: prompt v3 behind PROMPT_VERSION. v2 must stay byte for byte the text it was (fixtures/prompts-v2.json).
+// Phase 5: prompt v3 behind PROMPT_VERSION_FINAL / PROMPT_VERSION_REEL (PROMPT_VERSION for both). v2 must stay byte for byte
+// the text it was (fixtures/prompts-v2.json).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,14 +46,20 @@ test('a second try at an idea adds the strict line (and only then)', () => {
   assert.ok(compileFinalPrompt(promptSpecs().finals.modern, cat, { mode: 'all' }, 1).includes(strict));
 });
 
-test('PROMPT_VERSION picks v3 only when it says v3', () => {
-  const prev = process.env.PROMPT_VERSION;
+test('each kind takes its own setting, then PROMPT_VERSION, then its default; only "v3" means v3', () => {
+  const names = ['PROMPT_VERSION', 'PROMPT_VERSION_FINAL', 'PROMPT_VERSION_REEL'];
+  const prev = names.map((n) => [n, process.env[n]]);
+  const set = (vars) => { for (const n of names) delete process.env[n]; Object.assign(process.env, vars); };
+  const both = () => [promptVersion('final'), promptVersion('reel')];
   try {
-    delete process.env.PROMPT_VERSION;
-    assert.equal(promptVersion(), 'v2');
-    for (const [v, want] of [['v3', 'v3'], ['V3', 'v3'], ['v2', 'v2'], ['3', 'v2'], ['', 'v2']]) {
-      process.env.PROMPT_VERSION = v;
-      assert.equal(promptVersion(), want, JSON.stringify(v));
+    set({}); assert.deepEqual(both(), ['v3', 'v2'], 'the defaults');
+    set({ PROMPT_VERSION: 'v2' }); assert.deepEqual(both(), ['v2', 'v2']);
+    set({ PROMPT_VERSION: 'v3' }); assert.deepEqual(both(), ['v3', 'v3']);
+    set({ PROMPT_VERSION: 'v2', PROMPT_VERSION_FINAL: 'v3' }); assert.deepEqual(both(), ['v3', 'v2']);
+    set({ PROMPT_VERSION: 'v3', PROMPT_VERSION_REEL: 'v2' }); assert.deepEqual(both(), ['v3', 'v2']);
+    set({ PROMPT_VERSION: 'v3', PROMPT_VERSION_FINAL: '' }); assert.equal(promptVersion('final'), 'v3', 'empty counts as unset');
+    for (const [v, want] of [['V3', 'v3'], [' v3 ', 'v3'], ['v2', 'v2'], ['3', 'v2']]) {
+      set({ PROMPT_VERSION_REEL: v }); assert.equal(promptVersion('reel'), want, JSON.stringify(v));
     }
-  } finally { if (prev === undefined) delete process.env.PROMPT_VERSION; else process.env.PROMPT_VERSION = prev; }
+  } finally { for (const [n, v] of prev) { if (v === undefined) delete process.env[n]; else process.env[n] = v; } }
 });

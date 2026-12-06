@@ -1,0 +1,387 @@
+{
+ "run": "compare-2026-12-04T23-37-52",
+ "voter": null,
+ "saved_at": "2026-12-05T21:02:26.824Z",
+ "summary": {
+  "designs": {
+   "pairs": 16,
+   "voted": 16,
+   "b_wins": 5,
+   "ties": 7,
+   "a_wins": 4,
+   "b_showed_nothing": 0,
+   "b_wins_or_ties_share": 0.75,
+   "invented_in_b": 2,
+   "invented_in_a": 1,
+   "pass": false
+  },
+  "ideas": {
+   "pairs": 16,
+   "voted": 16,
+   "b_wins": 4,
+   "ties": 4,
+   "a_wins": 8,
+   "b_showed_nothing": 0,
+   "b_wins_or_ties_share": 0.5,
+   "invented_in_b": 1,
+   "invented_in_a": 1,
+   "pass": false
+  },
+  "pass": false
+ },
+ "b_showed_nothing": [],
+ "votes": {
+  "p01-modern": {
+   "kind": "design",
+   "photo": 1,
+   "design": "modern",
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p01-idea1": {
+   "kind": "idea",
+   "photo": 1,
+   "idea": 1,
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p01-contemporary": {
+   "kind": "design",
+   "photo": 1,
+   "design": "contemporary",
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": true
+   }
+  },
+  "p01-idea2": {
+   "kind": "idea",
+   "photo": 1,
+   "idea": 2,
+   "left_was": "A",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p02-modern": {
+   "kind": "design",
+   "photo": 2,
+   "design": "modern",
+   "left_was": "B",
+   "winner": "B",
+   "invented": {
+    "A": true,
+    "B": false
+   }
+  },
+  "p02-idea1": {
+   "kind": "idea",
+   "photo": 2,
+   "idea": 1,
+   "left_was": "B",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p02-contemporary": {
+   "kind": "design",
+   "photo": 2,
+   "design": "contemporary",
+   "left_was": "B",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p02-idea2": {
+   "kind": "idea",
+   "photo": 2,
+   "idea": 2,
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p03-modern": {
+   "kind": "design",
+   "photo": 3,
+   "design": "modern",
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p03-idea1": {
+   "kind": "idea",
+   "photo": 3,
+   "idea": 1,
+   "left_was": "A",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": true
+   }
+  },
+  "p03-contemporary": {
+   "kind": "design",
+   "photo": 3,
+   "design": "contemporary",
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p03-idea2": {
+   "kind": "idea",
+   "photo": 3,
+   "idea": 2,
+   "left_was": "A",
+   "winner": "B",
+   "invented": {
+    "A": true,
+    "B": false
+   }
+  },
+  "p04-modern": {
+   "kind": "design",
+   "photo": 4,
+   "design": "modern",
+   "left_was": "A",
+   "winner": "B",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p04-idea1": {
+   "kind": "idea",
+   "photo": 4,
+   "idea": 1,
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p04-contemporary": {
+   "kind": "design",
+   "photo": 4,
+   "design": "contemporary",
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p04-idea2": {
+   "kind": "idea",
+   "photo": 4,
+   "idea": 2,
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p05-modern": {
+   "kind": "design",
+   "photo": 5,
+   "design": "modern",
+   "left_was": "B",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p05-idea1": {
+   "kind": "idea",
+   "photo": 5,
+   "idea": 1,
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p05-contemporary": {
+   "kind": "design",
+   "photo": 5,
+   "design": "contemporary",
+   "left_was": "A",
+   "winner": "B",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p05-idea2": {
+   "kind": "idea",
+   "photo": 5,
+   "idea": 2,
+   "left_was": "A",
+   "winner": "B",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p06-modern": {
+   "kind": "design",
+   "photo": 6,
+   "design": "modern",
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p06-idea1": {
+   "kind": "idea",
+   "photo": 6,
+   "idea": 1,
+   "left_was": "B",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p06-contemporary": {
+   "kind": "design",
+   "photo": 6,
+   "design": "contemporary",
+   "left_was": "A",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p06-idea2": {
+   "kind": "idea",
+   "photo": 6,
+   "idea": 2,
+   "left_was": "B",
+   "winner": "B",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p07-modern": {
+   "kind": "design",
+   "photo": 7,
+   "design": "modern",
+   "left_was": "A",
+   "winner": "tie",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p07-idea1": {
+   "kind": "idea",
+   "photo": 7,
+   "idea": 1,
+   "left_was": "A",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p07-contemporary": {
+   "kind": "design",
+   "photo": 7,
+   "design": "contemporary",
+   "left_was": "B",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": true
+   }
+  },
+  "p07-idea2": {
+   "kind": "idea",
+   "photo": 7,
+   "idea": 2,
+   "left_was": "A",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p08-modern": {
+   "kind": "design",
+   "photo": 8,
+   "design": "modern",
+   "left_was": "B",
+   "winner": "B",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p08-idea1": {
+   "kind": "idea",
+   "photo": 8,
+   "idea": 1,
+   "left_was": "A",
+   "winner": "A",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p08-contemporary": {
+   "kind": "design",
+   "photo": 8,
+   "design": "contemporary",
+   "left_was": "B",
+   "winner": "B",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  },
+  "p08-idea2": {
+   "kind": "idea",
+   "photo": 8,
+   "idea": 2,
+   "left_was": "B",
+   "winner": "B",
+   "invented": {
+    "A": false,
+    "B": false
+   }
+  }
+ }
+}

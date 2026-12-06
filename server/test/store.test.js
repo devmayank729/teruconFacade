@@ -2,6 +2,7 @@
 // is installed here). Covers the behaviour the Python versions disagreed on: claim(), client_rev handling, event numbering.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { RenderBroker } from '../src/broker.js';
 import { MemoryStore } from '../src/store/memory.js';
 import { MongoStore } from '../src/store/mongo.js';
 import { getPath, setPath } from '../src/util.js';
@@ -104,6 +105,28 @@ if (process.env.TEST_MONGO_URI) {
 }
 
 for (const [name, make] of Object.entries(stores)) {
+  test(`${name}: broker restart enforces the session record's remaining budget`, async (t) => {
+    const store = make();
+    t.after(() => store.close());
+    await store.init();
+    await store.ensureIndexes?.();
+    const { _id: sid } = await store.createSession('D1');
+    const broker = () => new RenderBroker({ lanes: { bfl: {} }, store, sessionMaxUsd: 0.1 });
+    const job = { lane: 'bfl', sid, estUsd: 0.06 };
+    const first = broker();
+    await assert.rejects(first.run({ ...job, onStart: () => false }, assert.fail), { stale: true });
+    assert.equal((await store.getSession(sid)).spent_usd, 0);
+    await first.run(job, async () => assert.equal((await store.getSession(sid)).spent_usd, 0.06));
+    first.close();
+    const next = broker();
+    await assert.rejects(next.run(job, assert.fail), { code: 'session_budget' });
+    assert.equal(next.spent(sid), 0.06);
+    const contenders = await Promise.allSettled([1, 2].map(() => next.run({ ...job, estUsd: 0.04 }, () => true)));
+    assert.equal(contenders.filter(x => x.status === 'fulfilled').length, 1);
+    assert.equal((await store.getSession(sid)).spent_usd, 0.1);
+    next.close();
+  });
+
   test(`${name}: sessions, set() with dotted paths, copies not aliases`, async () => {
     const s = make(); await s.init();
     const doc = await s.createSession('D2');

@@ -272,7 +272,7 @@ async function render(args, out) {
         const attempts = [], log_ = callLog();
         const res = await renderOnPhoto(rt, {
           sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'),
-          maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag: `${id} ${name}`,
+          maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag: `${id} ${name}`, item: `${id}-${name}`,
           alphaInward: cfg.alphaInward, promptVersion: cfg.promptVersion, edit: cfg.edit, onAttempt: (a) => attempts.push(a), g: log_.record,
         });
         const model = res.preview ? null : log_.model(); // a layout draft is not a model's picture

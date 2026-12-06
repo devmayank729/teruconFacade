@@ -159,7 +159,7 @@ export const STALE_REEL = Symbol('stale reel');
 /** What it returns when the check (REEL_CHECK) turned the idea down and one stricter try gave nothing better: the idea ends as
  *  failed, with no other model, no redraw after the photo read and no layout draft. */
 export const REEL_REJECTED = Symbol('reel rejected by the check');
-const CHECK_LIMIT_S = 15; // a first idea does not wait longer than this for its check
+const CHECK_LIMIT_S = 30; // a first idea does not wait longer than this for its check
 
 /** Ask the check about one drawn idea. null = show it (clean, or no answer: the record is then marked unchecked), otherwise
  *  { reason, answer } for the call that drew it. */
@@ -193,7 +193,7 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
  *  The settings come from the environment unless given (the comparison script passes both sides explicitly); `onAttempt({ out,
  *  ok, reason, check })` sees every checked draw. */
 export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null,
-  { version = promptVersion(), check = envOn('REEL_CHECK'), scoped = envOn('SCOPED_PROMPTS'), onAttempt = null } = {}) {
+  { version = promptVersion('reel'), check = envOn('REEL_CHECK'), scoped = envOn('SCOPED_PROMPTS'), onAttempt = null } = {}) {
   if (scoped) spec = scopedFor(spec, brief, null, cat); // prompt and check name only what the brief puts in scope
   const prompt = compileReelPhotoPrompt(spec, cat, brief, { version });
   g.setPrompt(prompt, version);

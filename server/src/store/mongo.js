@@ -88,6 +88,18 @@ export class MongoStore extends Store {
     return d;
   }
 
+  async adjustSpend(sid, usd, cap) {
+    const filter = { _id: sid };
+    if (usd > 0 && cap > 0) {
+      const available = cap + 1e-9 - usd;
+      if (available < 0) return null;
+      filter.$or = [{ spent_usd: { $exists: false } }, { spent_usd: { $lte: available } }];
+    }
+    const session = await this.sessions.findOneAndUpdate(filter, { $inc: { spent_usd: usd } },
+      { returnDocument: 'after', projection: { spent_usd: 1 } });
+    return session?.spent_usd ?? null;
+  }
+
   async set(sid, updates) {
     if (updates && Object.keys(updates).length) await this.sessions.updateOne({ _id: sid }, { $set: updates });
   }

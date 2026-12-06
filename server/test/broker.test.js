@@ -23,6 +23,30 @@ const settled = (p) => p.then((value) => ({ ok: true, value }), (error) => ({ ok
 /** A provider call that takes `s` virtual seconds and returns its own name. */
 const takes = (clock, s, value = 'ok') => async () => { await clock.sleep(s); return value; };
 
+test('concurrent start hooks reserve the session budget before either provider call', async () => {
+  const { broker } = setup({ sessionMaxUsd: 0.1 });
+  let release;
+  const hook = new Promise((resolve) => { release = resolve; });
+  let calls = 0;
+  const first = job(broker, { estUsd: 0.06, onStart: () => hook }, async () => { calls++; });
+  const second = settled(job(broker, { estUsd: 0.06, onStart: () => hook }, async () => { calls++; }));
+  const result = await second;
+  assert.equal(result.error.code, 'session_budget');
+  release(true);
+  await first;
+  assert.equal(calls, 1);
+  assert.equal(broker.spent('a'), 0.06);
+});
+
+test('a failed start hook releases its reserved budget', async () => {
+  const { broker } = setup({ sessionMaxUsd: 0.1 });
+  const result = await settled(job(broker, { estUsd: 0.06, onStart: () => false }, async () => {}));
+  assert.ok(result.error instanceof StaleJob);
+  assert.equal(broker.spent('a'), 0);
+  await job(broker, { estUsd: 0.1 }, async () => {});
+  assert.equal(broker.spent('a'), 0.1);
+});
+
 test('a job runs at once when a slot is free, and its meta says how long it waited and ran', async () => {
   const { clock, broker } = setup();
   const meta = {};

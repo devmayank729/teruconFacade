@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeProviders } from './helpers/fake-providers.js';
-import { checkReasons } from '../src/pipeline/check.js';
+import { checkReasons, runCheck } from '../src/pipeline/check.js';
+import { setLogSink } from '../src/log.js';
 
 const photo = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'facade4_14m.jpg'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -37,7 +38,7 @@ before(async () => {
     DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-edit-check-')), TERUCON_VISION_THREADS: '1',
   });
   for (const k of ['MONGO_URI', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON',
-    'FINAL_STRUCTURE_CHECK', 'REEL_CHECK', 'PROMPT_VERSION', 'ALPHA_INWARD']) delete process.env[k];
+    'FINAL_STRUCTURE_CHECK', 'REEL_CHECK', 'PROMPT_VERSION', 'PROMPT_VERSION_FINAL', 'PROMPT_VERSION_REEL', 'ALPHA_INWARD']) delete process.env[k];
   const { start } = await import('../src/server.js');
   app = await start({ port: 0, settings: false, background: false });
   base = `http://127.0.0.1:${app.port}`;
@@ -85,11 +86,14 @@ test('hard reasons from an answer: text, and added floors, balconies or openings
 });
 
 test('off: designs get today\'s lettering question, not the edit check', async () => {
-  const { res, checks, editChecks } = await render({}, { structure: true });
-  assert.equal(res.preview, false);
-  assert.equal(res.attempts, 1);
-  assert.equal(editChecks, 0);
-  assert.equal(checks, 1, 'the lettering check, as before');
+  process.env.FINAL_STRUCTURE_CHECK = '0';
+  try {
+    const { res, checks, editChecks } = await render({}, { structure: true });
+    assert.equal(res.preview, false);
+    assert.equal(res.attempts, 1);
+    assert.equal(editChecks, 0);
+    assert.equal(checks, 1, 'the lettering check, as before');
+  } finally { delete process.env.FINAL_STRUCTURE_CHECK; }
 });
 
 test('a structure hit on a design is re-rendered and ships; the check is told what was intended', async () => {
@@ -107,6 +111,11 @@ test('a structure hit on a design is re-rendered and ships; the check is told wh
   assert.match(asked, /the 1st to 3rd floors of the main building/);
   assert.match(asked, /Design idea, /, 'the design idea is named, so bands, frames or a screen are not reported as structure');
   assert.match(asked, /Removing .*parked vehicles/);
+  // the user's rule (decisions.md D5.6): walls between columns may be filled, the design's open spaces may not be closed
+  assert.match(asked, /filling the missing walls between its columns/);
+  assert.match(asked, /open terrace, a roof deck, a loggia or recessed balcony, or an open floor.*Walling or glazing one of those in was not asked for and must be reported/);
+  assert.match(asked, /added_or_moved_openings: .*or an open terrace, loggia or open floor of the design that image 2 walls or glazes in\?/);
+  assert.doesNotMatch(asked, /closing the open floor plates/);
 });
 
 test('every try turned down: the labelled layout draft, as today', async () => {
@@ -257,6 +266,27 @@ test('REEL_CHECK off: ideas are not checked', async () => {
   const items = await ideasSettled(await uploader());
   assert.ok(items.every((i) => i.status === 'ready'));
   assert.equal(since(c).checks, 0);
+});
+
+test('every check logs how long it took; one given up on also logs how its call ended, and a late failure is handled', async () => {
+  const stub = (ms, answer) => ({
+    gemini: { enabled: true, checkEdit: () => new Promise((ok, fail) => setTimeout(() => (answer instanceof Error ? fail(answer) : ok(answer)), ms)) },
+    viaBroker: (opts, fn) => fn(undefined),
+  });
+  const ask = (rtStub, item, limitS) => runCheck(rtStub, { sid: 's', item, priority: 1, limitS, photo: null, edited: null, allowed: '' });
+  const lines = [];
+  setLogSink((line) => lines.push(line));
+  try {
+    assert.deepEqual(await ask(stub(5, { new_text: false }), 'quick', 5), { new_text: false });
+    assert.equal(await ask(stub(60, new Error('late boom')), 'fails', 0.02), null);
+    assert.equal(await ask(stub(60, { new_text: false }), 'slow', 0.02), null);
+    await sleep(150);
+  } finally { setLogSink((line) => process.stderr.write(line + '\n')); }
+  const text = lines.join('\n');
+  assert.match(text, /structure check quick: answered after \d+\.\ds \(limit 5 s\)/);
+  assert.match(text, /structure check fails: no answer within 0\.02 s/);
+  assert.match(text, /structure check fails: the call given up on ended after \d+\.\ds: late boom/);
+  assert.match(text, /structure check slow: the call given up on ended after \d+\.\ds: an answer/);
 });
 
 // Last on purpose: the call that was given up on keeps retrying inside the Gemini client for a few seconds, and the fake would

@@ -153,7 +153,7 @@ The stall rule was added after a real miss: on the first full pass the lid was c
 1. **Inward edge: the zone is shrunk by 2 × feather, not 1 ×.** Cutting at 1 × leaves a step of about 16% at the zone edge, at 2 × about 2%. Parts of a zone thinner than about 4 × feather (14 px on a 2k canvas) keep the photo.
 2. **Listed glazing counts as intended, even where it replaces wall.** The designs' glazing patterns (ribbon window bands, glazed bays, one glazed panel, a double-height glazed entrance) add glass on purpose, and today's rules line allows it ("no new openings except the listed glass"). The check is told so; otherwise most designs would be rejected. It is therefore **blind to extra glass that looks like the listed pattern**. v3's opening says to keep every window where it is, so the two pull against each other. **For the user to decide** if new glazing should count as invented openings.
 3. **`FINAL_STRUCTURE_CHECK` is a setting the plan does not name** (its rule: every behaviour change behind a setting).
-4. **No answer from the check = the image is shown** and its record marked `unchecked` (approved; it relaxes "never show an image with invented structure"). Limit 15 s for an idea, waiting for a lane slot included; 60 s for a design. A call we stopped waiting for keeps retrying inside the Gemini client for a few seconds and holds one lane slot.
+4. **No answer from the check = the image is shown** and its record marked `unchecked` (approved; it relaxes "never show an image with invented structure"). Limit 30 s for an idea (15 s before D5.5), waiting for a lane slot included; 60 s for a design. A call we stopped waiting for keeps retrying inside the Gemini client for a few seconds and holds one lane slot.
 5. **A turned-down idea** gets one try on the same model at priority 1 with the stricter prompt, else `reel_failed`: no other model, no redraw after the photo read, no layout draft. At most 2 renders and 2 checks an idea. An unanswered check on the second try shows it (item 4).
 6. **Page:** besides the placeholder condition, the empty reel needed its own sentence; the existing one asks to add a photo.
 7. **The genlog `note()` method did not persist fields** noted after a record started (it had no callers). Fixed; `unchecked` relies on it.
@@ -177,6 +177,43 @@ The first run is not voted (`results.md`). One clean run follows these changes.
    - **Open, for the user:** the user also listed changes to neighbouring buildings or the background as a hard fail. `changed_outside_area` still rejects nothing, because it was true 3 of 3 on both pictures the user called good.
 4. **Script:** the different-models guard works now (it never fired). It stays on ideas, as in D5.3: a design B reaches another model when the check turns down both BFL tries, which is what the app would show. Each design side's model is noted in `results.json`. An idea with no picture on either side is left out, not drawn again and not counted against B.
    - **Open, for the user:** whether design pairs drawn on two models should be left out too.
+
+### D5.5 The user's answers, 2026-12-05, before the clean run
+
+1. Changes to neighbours or the background stay a warning (`changed_outside_area` rejects nothing).
+2. The four allowances the user had not listed are fine, the parapet included: a parapet on completed floors is normal finishing; a whole extra storey still fails.
+3. Idea check limit **30 s for this run**, and every check's duration logged. `CHECK_LIMIT_S` is 30, so the bench tests what would ship; it runs only with `REEL_CHECK=1`, which is off. **To confirm before the settings are switched on:** keep 30 s.
+4. Design pairs drawn by two different image models are kept.
+5. No separate BFL test: the paid run is stopped if BFL refuses an idea on photo 1. If a kind ends below 14 voted pairs, that is noted and the user adds photos.
+
+### D5.6 The user's decision on the vote, 2026-12-06
+
+The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs ticked invented; ideas 50% with 1). The user's decision, overriding the 80% rule for designs:
+
+1. **Designs switch to v3.** (v3 won 5, v2 won 4, 7 ties.)
+2. **Ideas stay on v2.** (v2 won 8 of 16, v3 won 4.)
+3. The prompt setting is split: `PROMPT_VERSION_FINAL` and `PROMPT_VERSION_REEL`, with `PROMPT_VERSION` as the fallback for both. New defaults: `PROMPT_VERSION_FINAL=v3`, `PROMPT_VERSION_REEL=v2`, `FINAL_STRUCTURE_CHECK=1`, `ALPHA_INWARD=1`, `REEL_CHECK=0`. With `REEL_CHECK` off, ideas are not checked, and D5.5 item 3 (30 s) has no effect.
+4. **The halo is fixed before merging:** a tight building mask that follows the silhouette and never dilates into the sky; exposure and colour matched to the original in a thin ring around the edge; the original sky wherever the mask edge touches sky.
+5. **Check:** closing open terraces or open floors that are part of the building's design counts as invented; filling missing walls between columns is still allowed. This narrows D5.4 item 3.
+6. When the halo fix works and `npm test` is green: set the defaults and merge `v3/perf-design` into `main`. No push; the user looks at the before/after page first.
+
+### D5.7 Choices made while carrying out D5.6, 2026-12-06 (not asked; the user can overrule)
+
+1. **Composite:** building pixels only: the main building's outline, not grown, and never the sky outside it. Sky seen only through an open frame counts as building, so open bays can be closed. Ground, trees, street and neighbours now come from the photo; before, the whole frame except other buildings came from the render.
+2. **Anything above the old outline is trimmed.** That includes a new parapet, which D5.5 item 2 allows (the check accepts it, the composite removes it). Rebar on an unfinished roof stays in the picture.
+3. **Wires:** the "remove wires" area is a strip of sky above the roof. The composite never takes the render's sky, so wires against the sky are no longer removed.
+4. **Vehicles and people** are removed only if their patch does not touch the sky; the mobile crane on photo 3 is now kept.
+5. **Floor and zone renders** now stop at the building's outline (the old dilation into open air is gone). Covered by the fake-provider tests only; no real render was made with a scoped brief.
+6. **Check:** one wording change, same answer format. Measured (`results.md`), and not reworded again.
+7. **The merge into `main` is held:** the check change did not do what was asked, and the user's rule for this round is to stop on a failure. The user chooses: merge as it is, merge with the earlier check wording, or merge with `FINAL_STRUCTURE_CHECK=0`.
+8. **The halo fix has no setting.** It changes every design render, the HD copy (made from the new blend mask) and ideas drawn after the photo read. `FINAL_STRUCTURE_CHECK=0` does not turn it off; reverting `d0dda11` and `ba0aa18` would. The plan puts behaviour changes behind settings; the user asked for this one as a fix, and no flag was added.
+
+### D5.8 The user's choice on the held merge, 2026-12-06
+
+1. **`FINAL_STRUCTURE_CHECK=0` by default** (option c): on the 64 voted pictures the check caught at most 1 of the 5 invented marks and wrongly flagged 4-6, so it costs re-renders without protecting anything. Its code is kept for later (the new wording of D5.6 item 5 included).
+2. The user looked at the halo page and approved it.
+3. Then, in order: fast-forward `main` to `v3/perf-design`; merge the Phase 1 review fixes (`29bbada`) into `main`; merge `origin/main` (the watermark hotfix) into `main`. No push; the user pushes.
+4. Follow-up on `v3/perf-design`, not merged: one sentence in the v3 design prompt, "Keep open terraces and balconies open; do not enclose them with glass or walls.", tried on photo 1.
 
 ## Phase 4
 
