@@ -57,12 +57,13 @@ export const DEFAULTS = {
   FINAL_STRUCTURE_CHECK: '0',      // 1 = designs are also rejected for added floors, balconies or windows
   REEL_CHECK: '0',                 // 1 = ideas are checked for text and added structure; one retry, else the idea fails
   BENCH_MAX_USD: '5',              // a paid script (scripts/compare.mjs) refuses a render that would pass this estimate
-  // Phase 4 (design brain v2). Off until the Phase 4 gate.
-  STRICT_SYSTEMS: '0',             // 1 = only the customer's cladding systems (else the niche's likely ones) in every slot; no new glass if they kept the windows
+  // Phase 4 (design brain v2). The gate was not passed (D4.13), so by the user's rule: STRICT_SYSTEMS and SCOPED_PROMPTS on (render
+  // only what the customer picked), the art director off. STRICT_SYSTEMS=0 also makes the page's "windows kept" claims false (D4.12).
+  STRICT_SYSTEMS: '1',             // 1 = only the customer's cladding systems (else the niche's likely ones) in every slot; no new glass if they kept the windows
   ART_DIRECTOR: '0',               // 1 = one Gemini call chooses among the solver's candidates for the four designs
   ART_DIRECTOR_REEL: '0',          // 1 = the same for the ideas (planning then runs as a job before the first idea)
   ART_DIRECTOR_TIMEOUT_S: '9.3',   // after this the solver's picks are used (logged as art_director_fallback); measured p90 + 2 s (D4.6)
-  SCOPED_PROMPTS: '0',             // 1 = prompts list only the wall parts and glazing in scope, plus what must stay as it is
+  SCOPED_PROMPTS: '1',             // 1 = prompts list only the wall parts and glazing in scope, plus what must stay as it is
   BFL_MAX_CONCURRENT: '22',        // BFL allows 24 active tasks per account; two spare for the admin playground and scripts
   BFL_MIN_CONCURRENT: '8',         // a 429 never lowers the limit under this
   BFL_P0_RESERVE: '0',             // slots only a first idea may take (0 = none)
