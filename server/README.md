@@ -93,7 +93,7 @@ validation, failed jobs end in a visible state instead of a spinner, and design 
 ## Tests
 
 ```bash
-npm test                    # 102 tests (101 run here, 1 needs a real MongoDB), about 130 s
+npm test                    # 272 tests (271 run here, 1 needs a real MongoDB), about 10 minutes
 npm run selftest            # offline pipeline check on a synthetic facade
 npm run apitest             # start the server in-process and walk the whole API + event stream
 BASE=http://127.0.0.1:8000 node test/contract/run.mjs      # the contract test against any running server
@@ -157,13 +157,47 @@ needs no change. It counts the main building's storeys and finds where each one 
 
 The log line `photo read: floors N (gemini A, geometry B, read C; source, confidence c), storeys [...] m` shows both counts.
 
+## v3: the render broker, FLUX 3.1 and the release scripts
+
+The v3 plan (`implementation.md`, notes and numbers in `docs/v3/`) put one fair queue in front of BFL and Gemini, made the render model FLUX 3.1, and added the scripts that measure it. Every behaviour change is a setting in `src/config.js` (`DEFAULTS`; `.env.example` lists the ones you may want to change). Settings that differ from the Python port:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `BROKER` | `1` | The render broker (`src/broker.js`): every BFL and Gemini call waits in one priority queue (first ideas, then designs, then more ideas), a 429 puts the job back in line instead of failing it, and BFL's concurrency limit is respected. `0` = every render calls its provider directly, as the Python server did |
+| `BFL_MAX_CONCURRENT` / `BFL_MIN_CONCURRENT` | `22` / `8` | BFL allows 24 active tasks per account (its docs: "24 concurrent requests for most endpoints"); two are left for the playground and scripts. A 429 lowers the limit for a minute, never under the minimum; **a new process holds the lane at the minimum for its first 10 minutes** (tasks BFL accepted before a restart are not recovered), so renders are slower for ten minutes after every start |
+| `GEMINI_MAX_CONCURRENT`, `BFL_P0_RESERVE` | `16`, `0` | Gemini lane limit; BFL slots only a first idea may take (0 = none) |
+| `BROKER_SESSION_MAX_INFLIGHT`, `BROKER_MAX_WAIT_S` | `4`, `1200` | Slots one session may hold for designs, more ideas and HD; how long a render waits in line before it gives up (`lane_timeout`) |
+| `SESSION_MAX_USD`, `GEMINI_IMAGE_USD` | `3.00`, `0.05` | A runaway guard: estimated render spend per session (list prices; `0` = no cap), and what one Gemini image counts as |
+| `TERUCON_RENDER_WORKERS` | blank | Blank = 512 with the broker on, 64 with it off. Renders only orchestrate; the broker limits provider calls |
+| `TERUCON_INSTANCES` | `1` | Run exactly one API process per BFL account: the limits are per process. A value above 1 only warns |
+| `BFL_FINAL_PATH`, `BFL_REEL_PATH` | `/v1/flux-3.1-image` | The render model: FLUX 3.1 Image. **Rollback to FLUX 3:** both back to `/v1/flux-3-image` |
+| `BFL_IMAGE_MODE` | `quality` | FLUX 3.1 only: `quality`, or `fast` (about 40% of Quality's price; not proven as good). Ignored on the FLUX 3 and Klein paths |
+| `PROMPT_VERSION_FINAL`, `PROMPT_VERSION_REEL` | `v3`, `v2` | The wording of the four designs ("re-clad only the listed parts, keep every window and door where it is") and of the ideas. `PROMPT_VERSION` sets both when a kind's own setting is empty |
+| `ALPHA_INWARD` | `1` | The blend edge lies inside the scope: no generated pixel passes it, and a tight edge where the building meets something that is not building |
+| `FINAL_STRUCTURE_CHECK`, `REEL_CHECK` | `0`, `0` | `1` = designs / ideas are also checked for added floors, balconies or windows (off: on the 64 voted pictures the check caught at most 1 of 5 invented marks and wrongly flagged 4 to 6) |
+| `SWATCH_CACHE_SIZE`, `MAX_SWATCH_REFS` | `64`, `4` | Product reference images: how many 1024 px references stay in memory, and how many go into one render (FLUX takes 10 images in all) |
+| `FINAL_GEMINI_AFTER_CHECK_FAIL`, `REEL_KLEIN_FALLBACK` | `0`, `1` | Gemini only after a provider failure, not after a failed check; Klein for an idea only after a provider error |
+| `BENCH_MAX_USD` | `5` | A paid script (`compare.mjs`) refuses a render that would pass this estimate |
+
+Scripts (`server/scripts/`; the paid ones need `--yes` and stop at a dollar cap):
+
+| Script | What it does |
+|---|---|
+| `loadtest.mjs` | The app in this process against fake providers, N simulated visitors; prints first idea, four ideas, four designs and 429s, writes `docs/v3/load-<date>-<label>.json`. `--bfl-latency-scale 2.5` stretches BFL's render times. No paid calls |
+| `staging.mjs` | **Paid.** The same visitors against the real providers (BFL, Gemini, the Modal reader) with bench photos. The cap is counted on BFL's *reported* cost; it stops on a price surprise. `node scripts/staging.mjs --photos ../bench/photos --yes` |
+| `genlog-report.mjs` | Reads the generation log (read-only; `--env-file` or `--from-json`) and prints times, models, 429s and fallbacks |
+| `compare.mjs` | **Paid.** The blind comparison of today's renders and the new ones (A against B) with a vote page; `--review` is the Phase 4 form. Tests use fakes only |
+| `check-votes.mjs`, `gate-phase1.mjs` | Check a saved vote file; print the Phase 1 gate verdict from the load-test files |
+
+Tests: `npm test` runs 272 tests in about 10 minutes (the live-MongoDB test is skipped). Do not run it, or a load test, while another agent's paid script is running on this machine: they share the CPU and the BFL account.
+
 ## Operations
 
 - **Memory.** Each image worker thread uses about 450-700 MB when busy (OpenCV's WASM heap does not shrink); the default is 2.
   Raise `TERUCON_VISION_THREADS` only on a machine with the memory and cores. Photo reads and renders wait on providers far
   longer than they compute, so two is enough for dozens of sessions.
 - **Disk.** Session media older than `MEDIA_RETENTION_DAYS` is deleted (first sweep a minute after start, then every 6 h).
-- **Logs.** Same line shape as the Python server, so the `README`'s grep patterns work (`BFL /v1/flux-3-image [final …]: accepted in …`).
+- **Logs.** Same line shape as the Python server, so the `README`'s grep patterns work (`BFL /v1/flux-3.1-image [final …]: accepted in …`).
 - **Restarts.** Jobs run in this process. On start-up, sessions a previous process left mid-job are marked failed so the page
   stops waiting (Mongo-backed sessions).
 - **Limits.** 15 MB per photo, 6 MB per mask or swatch, JSON bodies 64 KB (brief), 32 KB (quote), 4 MB (admin catalogue).
