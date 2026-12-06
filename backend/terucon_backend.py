@@ -145,9 +145,10 @@ DEFAULTS = {
     "ENABLE_DA3": "1",
     "ENABLE_MARIGOLD": "1",
     "GPU_TYPE": "L40S",
+    "MODAL_APP_NAME": "terucon-facade",
     "MODAL_SCALEDOWN_WINDOW": "300",
     "MODAL_MIN_CONTAINERS": "0",
-    "MODAL_MEMORY_SNAPSHOT": "0",
+    "MODAL_MEMORY_SNAPSHOT": "1",
     "MODAL_GPU_SNAPSHOT": "0",
     "CRM_WEBHOOK_URL": "",
     "MAX_RETRIES": "2",
@@ -5580,7 +5581,8 @@ def _modal_bool(name: str, default: bool = False) -> bool:
 
 
 if modal is not None:
-    app = modal.App("terucon-facade")
+    _MODAL_APP_NAME = _modal_deploy_env("MODAL_APP_NAME", "terucon-facade")
+    app = modal.App(_MODAL_APP_NAME)
     model_volume = modal.Volume.from_name("terucon-models", create_if_missing=True)
 
     gpu_image = (
@@ -5600,10 +5602,14 @@ if modal is not None:
     _MODAL_SCALEDOWN_WINDOW = _modal_int("MODAL_SCALEDOWN_WINDOW", 300, 2, 3600)
     _MODAL_MIN_CONTAINERS = _modal_int("MODAL_MIN_CONTAINERS", 0, 0)
     _MODAL_GPU_SNAPSHOT = _modal_bool("MODAL_GPU_SNAPSHOT", False)
-    _MODAL_MEMORY_SNAPSHOT = _modal_bool("MODAL_MEMORY_SNAPSHOT", False) or _MODAL_GPU_SNAPSHOT
+    _MODAL_MEMORY_SNAPSHOT = _modal_bool("MODAL_MEMORY_SNAPSHOT", True) or _MODAL_GPU_SNAPSHOT
     _MODAL_CLS_KWARGS = {
         "image": gpu_image,
         "gpu": _modal_deploy_env("GPU_TYPE", "L40S"),
+        "env": {
+            "MODAL_MEMORY_SNAPSHOT": "1" if _MODAL_MEMORY_SNAPSHOT else "0",
+            "MODAL_GPU_SNAPSHOT": "1" if _MODAL_GPU_SNAPSHOT else "0",
+        },
         "secrets": [modal.Secret.from_name(GPU_SECRET)],
         "volumes": {"/models": model_volume},
         "scaledown_window": _MODAL_SCALEDOWN_WINDOW,
@@ -5622,16 +5628,55 @@ if modal is not None:
     class Perception:
         @modal.enter(snap=_MODAL_MEMORY_SNAPSHOT)
         def load(self):
+            t0 = now()
+            self._load_at = t0
             self.engine = PerceptionEngine(load=True)
             try:
                 model_volume.commit()
             except Exception:
                 pass
+            self._load_s = round(now() - t0, 3)
+            log.info("perception lifecycle: load snap=%s device=%s took=%.3fs status=%s",
+                     _MODAL_MEMORY_SNAPSHOT, self.engine.device, self._load_s, json.dumps(self.engine.status))
 
         @modal.enter(snap=False)
         def to_gpu(self):
+            t0 = now()
+            self._boot_id = uuid.uuid4().hex[:8]
+            self._calls = 0
+            self._gpu_lock = threading.Lock()
+            moved = False
             if self.engine is not None and self.engine.device != "cuda":
                 self.engine.to_cuda()
+                moved = True
+            self._to_gpu_s = round(now() - t0, 3)
+            log.info("perception lifecycle: to_gpu boot=%s moved=%s took=%.3fs device=%s",
+                     self._boot_id, moved, self._to_gpu_s, self.engine.device if self.engine else None)
+
+        @modal.method()
+        def analyze(self, image_bytes: bytes, facts: Optional[dict] = None) -> dict:
+            t0 = now()
+            lock = getattr(self, "_gpu_lock", None)
+            if lock is None:
+                lock = self._gpu_lock = threading.Lock()
+            with lock:
+                self._calls = getattr(self, "_calls", 0) + 1
+                call_seq = self._calls
+                res = analyze_bytes(self.engine, image_bytes, facts)
+            read_s = round(now() - t0, 3)
+            boot_id = getattr(self, "_boot_id", None)
+            log.info("perception lifecycle: analyze boot=%s call=%d read=%.3fs", boot_id or "?", call_seq, read_s)
+            res["timings"] = {
+                "boot_id": boot_id,
+                "call_seq": call_seq,
+                "load_s": getattr(self, "_load_s", None),
+                "to_gpu_s": getattr(self, "_to_gpu_s", None),
+                "read_s": read_s,
+                "moved_to_cuda": getattr(self, "_load_at", None) is not None and (now() - getattr(self, "_load_at", t0)) > (getattr(self, "_to_gpu_s", 0) or 0) + read_s + 2.0,
+                "snap_enabled": _MODAL_MEMORY_SNAPSHOT,
+                "device": self.engine.device if self.engine else None,
+            }
+            return res
 
         # requires_proxy_auth: Modal rejects any request without a workspace proxy token (Modal-Key/Modal-Secret)
         # before it reaches this code.
