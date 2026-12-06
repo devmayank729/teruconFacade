@@ -145,6 +145,10 @@ DEFAULTS = {
     "ENABLE_DA3": "1",
     "ENABLE_MARIGOLD": "1",
     "GPU_TYPE": "L40S",
+    "MODAL_SCALEDOWN_WINDOW": "300",
+    "MODAL_MIN_CONTAINERS": "0",
+    "MODAL_MEMORY_SNAPSHOT": "0",
+    "MODAL_GPU_SNAPSHOT": "0",
     "CRM_WEBHOOK_URL": "",
     "MAX_RETRIES": "2",
     "SESSION_TTL_DAYS": "30",
@@ -864,6 +868,42 @@ class PerceptionEngine:
             self._try("da3", self._load_da3)
         if env_on("ENABLE_MARIGOLD"):
             self._try("marigold", self._load_marigold)
+
+    def to_cuda(self):
+        """Move CPU-loaded models onto CUDA after restoring a CPU memory snapshot."""
+        if self.device == "cuda":
+            return
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return
+        except Exception:
+            return
+        for attr in ("_of", "_sam"):
+            pair = getattr(self, attr, None)
+            if pair is not None:
+                try:
+                    proc, model = pair
+                    setattr(self, attr, (proc, model.to("cuda")))
+                except Exception as e:
+                    log.warning("moving %s to cuda failed: %s", attr, e)
+        for attr in ("_moge", "_da3"):
+            model = getattr(self, attr, None)
+            if model is not None:
+                try:
+                    setattr(self, attr, model.to("cuda"))
+                except Exception as e:
+                    log.warning("moving %s to cuda failed: %s", attr, e)
+        if self._mari is not None:
+            try:
+                import torch
+                try:
+                    self._mari = self._mari.to("cuda", torch.float16)
+                except Exception:
+                    self._mari = self._mari.to("cuda")
+            except Exception as e:
+                log.warning("moving marigold to cuda failed: %s", e)
+        self.device = "cuda"
 
     def _try(self, name, fn):
         t = now()
@@ -5477,6 +5517,68 @@ GPU_SECRET_KEYS = ("HF_TOKEN", "ENABLE_SAM", "ENABLE_DA3", "ENABLE_MARIGOLD", "O
                    "MOGE_MODEL", "DA3_MODEL", "MARIGOLD_MODEL")
 Perception = None
 
+
+def _parse_env_file(path: str) -> list[tuple[str, str]]:
+    """Return validated (KEY, value) pairs from a dotenv file without touching os.environ."""
+    if not path or not os.path.isfile(path):
+        return []
+    pairs = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line.startswith("export "):
+                line = line[7:].lstrip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", k) or not v:
+                continue
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                v = v[1:-1]
+            pairs.append((k, v))
+    return pairs
+
+
+def _modal_deploy_env(name: str, default: str = "") -> str:
+    """Read a deploy-time Modal setting: shell environment wins, then .env / terucon.env next to this file."""
+    v = os.environ.get(name)
+    if v is not None and v.strip() != "":
+        return v.strip()
+    here = os.path.dirname(os.path.abspath(__file__))
+    for fname in (".env", "terucon.env"):
+        found = None
+        for k, val in _parse_env_file(os.path.join(here, fname)):
+            if k == name:
+                found = val
+        if found is not None and found.strip() != "":
+            return found.strip()
+    return default
+
+
+def _modal_int(name: str, default: int, lo: int, hi: Optional[int] = None) -> int:
+    raw = _modal_deploy_env(name, "")
+    if not raw:
+        return default
+    try:
+        n = int(raw)
+    except ValueError:
+        log.warning("invalid integer for %s=%r; using %d", name, raw, default)
+        return default
+    if n < lo:
+        return lo
+    if hi is not None and n > hi:
+        return hi
+    return n
+
+
+def _modal_bool(name: str, default: bool = False) -> bool:
+    raw = _modal_deploy_env(name, "")
+    if not raw:
+        return default
+    return raw.lower() in ("1", "true", "yes", "on")
+
+
 if modal is not None:
     app = modal.App("terucon-facade")
     model_volume = modal.Volume.from_name("terucon-models", create_if_missing=True)
@@ -5495,20 +5597,41 @@ if modal is not None:
         .env({"HF_HOME": "/models/hf", "TORCH_HOME": "/models/torch"})
     )
 
-    @app.cls(image=gpu_image, gpu=os.environ.get("GPU_TYPE", "L40S"), secrets=[modal.Secret.from_name(GPU_SECRET)],
-             volumes={"/models": model_volume}, scaledown_window=300, timeout=900)
+    _MODAL_SCALEDOWN_WINDOW = _modal_int("MODAL_SCALEDOWN_WINDOW", 300, 2, 3600)
+    _MODAL_MIN_CONTAINERS = _modal_int("MODAL_MIN_CONTAINERS", 0, 0)
+    _MODAL_GPU_SNAPSHOT = _modal_bool("MODAL_GPU_SNAPSHOT", False)
+    _MODAL_MEMORY_SNAPSHOT = _modal_bool("MODAL_MEMORY_SNAPSHOT", False) or _MODAL_GPU_SNAPSHOT
+    _MODAL_CLS_KWARGS = {
+        "image": gpu_image,
+        "gpu": _modal_deploy_env("GPU_TYPE", "L40S"),
+        "secrets": [modal.Secret.from_name(GPU_SECRET)],
+        "volumes": {"/models": model_volume},
+        "scaledown_window": _MODAL_SCALEDOWN_WINDOW,
+        "min_containers": _MODAL_MIN_CONTAINERS,
+        "enable_memory_snapshot": _MODAL_MEMORY_SNAPSHOT,
+        "timeout": 900,
+    }
+    if _MODAL_GPU_SNAPSHOT:
+        _MODAL_CLS_KWARGS["experimental_options"] = {"enable_gpu_snapshot": True}
+
+    @app.cls(**_MODAL_CLS_KWARGS)
     # Two inputs per container: the server's warm-up ping (GET /status) holds an input while the container boots, so
     # without this the photo's /analyze arriving meanwhile would make Modal boot a second, cold container.
     # target_inputs=1 keeps one read per GPU under load: a third request scales out instead of queueing on the lock.
     @modal.concurrent(max_inputs=2, target_inputs=1)
     class Perception:
-        @modal.enter()
+        @modal.enter(snap=_MODAL_MEMORY_SNAPSHOT)
         def load(self):
             self.engine = PerceptionEngine(load=True)
             try:
                 model_volume.commit()
             except Exception:
                 pass
+
+        @modal.enter(snap=False)
+        def to_gpu(self):
+            if self.engine is not None and self.engine.device != "cuda":
+                self.engine.to_cuda()
 
         # requires_proxy_auth: Modal rejects any request without a workspace proxy token (Modal-Key/Modal-Secret)
         # before it reaches this code.
@@ -5897,25 +6020,11 @@ def apitest(port: int = 8765) -> int:
 
 def load_env_file(path: str) -> int:
     """KEY=value lines into os.environ without overriding what the shell already set. Values are never logged."""
-    if not path or not os.path.isfile(path):
-        return 0
     n = 0
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if line.startswith("export "):
-                line = line[7:].lstrip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            k, v = k.strip(), v.strip()
-            if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", k) or not v:
-                continue
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
-                v = v[1:-1]
-            if k not in os.environ:
-                os.environ[k] = v
-                n += 1
+    for k, v in _parse_env_file(path):
+        if k not in os.environ:
+            os.environ[k] = v
+            n += 1
     return n
 
 
