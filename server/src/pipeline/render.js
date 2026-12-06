@@ -1,5 +1,4 @@
 // Render one design on the user's photo at full resolution, lock the scope, check, retry.
-import { catalogueProducts } from '../catalogue.js';
 import { PRIORITY } from '../broker.js';
 import { envOn } from '../config.js';
 import { StaleJob, isNoProvider } from '../errors.js';
@@ -10,7 +9,7 @@ import { checkReasons, runCheck } from './check.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, now, pyRound } from '../util.js';
 import { NOOP_GEN } from '../genlog.js';
-import { MAX_SWATCHES, photoKeys } from './common.js';
+import { collectSwatches, photoKeys } from './common.js';
 
 export const THRESHOLDS = { ncc_min: 0.35, delta_e_max: 10.0, grid_overlap_min: 0.3 };
 // Only these force a re-render (a whole new image). Colour and glazing-grid findings are warnings in the metrics.
@@ -47,16 +46,8 @@ export async function renderOnPhoto(rt, o) {
   const prep = await rt.vision.run('prepareRender', base);
   log.info('render %s: %dx%d canvas from a %dx%d photo, scope %s, %d%% of the building renders (%ss)', tag, prep.W, prep.H,
     prep.w, prep.h, prep.scope.mode, Math.round(100 * prep.share), ms(tJob));
-  const swatches = [], swatchRows = [];
-  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
-  for (const [slot, where] of [['base', 'main walls'], ['ground', 'ground floor'], ['accent', 'accents']]) {
-    const p = byid.get(spec.slots[slot] || '');
-    if (!p || !p.img_key || swatches.length >= MAX_SWATCHES) continue;
-    const data = await rt.swatch(p.id);
-    if (!data || swatchRows.some((r) => r.desc.startsWith(p.name))) continue;
-    swatches.push(data);
-    swatchRows.push({ id: `swatch_${slot}`, from: `ref_image_${swatches.length}`, src_bbox: [0, 0, 1000, 1000], tgt_bbox: prep.scope.box ?? null, desc: `${p.name} sample, for the ${where}` });
-  }
+  const { refs: swatches, images: swatchImages } = await collectSwatches(rt, spec, cat);
+  const swatchRows = swatches.map((_, i) => ({ id: `swatch_${i + 1}`, from: `ref_image_${i + 1}`, src_bbox: [0, 0, 1000, 1000], tgt_bbox: prep.scope.box ?? null, desc: 'product sample' }));
   const refs = [Buffer.from(prep.canvasJpeg), ...swatches];
   const remove = (Array.isArray(brief.remove) ? brief.remove : []).map((x) => String(x).toLowerCase());
   const result = { preview: true, attempts: 0, metrics: {}, reasons: [], scope: prep.scope };
@@ -68,7 +59,7 @@ export async function renderOnPhoto(rt, o) {
   providers = providers.slice(0, Math.max(1, maxAttempts));
   for (let n = 0; n < providers.length; n++) {
     const [prov, firm] = providers[n];
-    const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief, { version });
+    const prompt = compileFinalPrompt(spec, cat, prep.scope, firm, swatchRows, remove, brief, { version, swatchImages });
     g.setPrompt(prompt, version);
     const tGen = now();
     const model = prov === 'bfl' ? path : rt.gemini.imageModel;

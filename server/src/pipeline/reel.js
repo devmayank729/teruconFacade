@@ -14,7 +14,7 @@ import { allowedChanges, compileReelPhotoPrompt, compileReelPrompt, promptVersio
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, getPath, jsonable, now, pyRound, stableHash } from '../util.js';
 import { lanczosResize, loadRgb, toJpeg } from '../vision/image.js';
-import { REEL_MIN_SIDE, REEL_ROUND, MAX_REEL_ITEMS, loadPhotoInputs, photoCurrent, photoKeys } from './common.js';
+import { REEL_MIN_SIDE, REEL_ROUND, MAX_REEL_ITEMS, collectSwatches, loadPhotoInputs, photoCurrent, photoKeys } from './common.js';
 import { checkReasons, runCheck } from './check.js';
 import { renderOnPhoto } from './render.js';
 import { VARIANTS } from '../config.js';
@@ -177,7 +177,8 @@ const reelQueue = (ctx, g, lane, estUsd, retry) => ({
  *  ok, reason, check })` sees every checked draw. */
 export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, g = NOOP_GEN, ctx = null,
   { version = promptVersion('reel'), check = envOn('REEL_CHECK'), onAttempt = null } = {}) {
-  const prompt = compileReelPhotoPrompt(spec, cat, brief, { version });
+  const { refs: swatches, images: swatchImages } = await collectSwatches(rt, spec, cat);
+  const prompt = compileReelPhotoPrompt(spec, cat, brief, { version, swatchImages });
   g.setPrompt(prompt, version);
   let photo = await loadRgb(origBytes, WORK_SIDE);
   if (Math.max(photo.h, photo.w) < REEL_MIN_SIDE) { // small uploads are enlarged first
@@ -186,6 +187,7 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
     photo = { data: await lanczosResize(photo.data, photo.w, photo.h, 3, nw, nh), w: nw, h: nh, c: 3 };
   }
   const ref = await toJpeg(photo.data, photo.w, photo.h, 92);
+  const refs = [ref, ...swatches];
 
   // One draw on one model. { out, entry } (the JPEG and its line in the log), { error } or STALE_REEL. `fallback`: not the
   // first model tried, so never later than PRIORITY.SOON; `priority` sets it outright (the check's second try).
@@ -194,7 +196,7 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
     const t = now();
     const q = queued('bfl', bflPriceUsd(path, env('REEL_RESOLUTION')), fallback, priority);
     try {
-      const raw = await rt.viaBroker(q, (m) => rt.bfl.generate(path, text, [ref], env('REEL_RESOLUTION'), 'auto', 300, `reel ${tag}`, m));
+      const raw = await rt.viaBroker(q, (m) => rt.bfl.generate(path, text, refs, env('REEL_RESOLUTION'), 'auto', 300, `reel ${tag}`, m));
       const out = await recode(raw);
       const entry = g.call({ provider: 'bfl', model: path, seconds: q.meta.run_s ?? now() - t, wait_s: q.meta.wait_s, usd: q.meta.usd_est });
       log.info('reel %s: rendered on %s in %ss', tag, path, (q.meta.run_s ?? now() - t).toFixed(1));
@@ -211,7 +213,7 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
     const q = queued('gemini', geminiPriceUsd('image'), fallback, priority);
     const took = () => q.meta.run_s ?? now() - t;
     try {
-      const raw = await rt.viaBroker(q, (m) => rt.gemini.editImage(text, [ref], undefined, m));
+      const raw = await rt.viaBroker(q, (m) => rt.gemini.editImage(text, refs, undefined, m));
       if (!raw) {
         g.call({ provider: 'gemini', model: rt.gemini.imageModel, seconds: took(), outcome: 'gemini_empty', wait_s: q.meta.wait_s, usd: q.meta.usd_est });
         return { error: null };
@@ -240,7 +242,7 @@ export async function renderReelFromPhoto(rt, origBytes, spec, cat, tag, brief, 
     let hit = await checked(first);
     if (!hit) return first.out;
     Object.assign(first.entry, { outcome: hit.reason, check: hit.answer });
-    const second = await again(compileReelPhotoPrompt(spec, cat, brief, { version, attempt: 1 }));
+    const second = await again(compileReelPhotoPrompt(spec, cat, brief, { version, attempt: 1, swatchImages }));
     if (second === STALE_REEL) return STALE_REEL;
     if (!second.out) return REEL_REJECTED;
     hit = await checked(second);

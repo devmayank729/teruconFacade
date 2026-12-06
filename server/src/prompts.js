@@ -22,12 +22,12 @@ const RECLAD = "Re-clad only the parts listed below with the products shown. Kee
   + 'door and balcony exactly where they are.';
 const num = (x) => (Number.isInteger(x) ? String(x) : String(x)); // Python prints 12.0 for a float; the port prints 12
 
-export function productDesc(p, cat, layout) {
+export function productDesc(p, cat, layout, image = null) {
   const sysd = catalogueSystem(cat, p.system);
   const [mw, mh, kind] = moduleOf(p, sysd, layout);
   const label = (SYSTEM_INFO[p.system] || ['cladding'])[0];
   const fin = p.finish ?? 'solid';
-  let s = `${p.name} ${label.toLowerCase()} (${String(p.hex).toUpperCase()}, ${fin} finish)`;
+  let s = image ? `${label.toLowerCase()} (as in image ${image}, ${fin} finish)` : `${p.name} ${label.toLowerCase()} (${String(p.hex).toUpperCase()}, ${fin} finish)`;
   if (['solid', 'wood', 'grc'].includes(kind)) s += `, ${Math.trunc(mw * 1000)} x ${Math.trunc(mh * 1000)} mm panels with ${num(layout.joint_mm)} mm dark recessed joints`;
   else if (kind === 'stone') s += `, ${Math.trunc(mw * 1000)} x ${Math.trunc(mh * 1000)} mm slabs in running bond with thin joints`;
   else if (['fins', 'battens', 'baguette'].includes(kind)) {
@@ -59,32 +59,32 @@ export const ZONE_WORDS = {
 };
 export const REMOVE_WORDS = { wires: 'overhead wires and cable poles', vehicles: 'parked vehicles', people: 'people' };
 
-export function reelRows(spec, cat) {
+export function reelRows(spec, cat, swatchImages = {}) {
   const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
   const rows = [];
   for (const [slot, where] of [['base', 'upper floors'], ['ground', 'ground floor'], ['accent', 'parapet, entrance and edges']]) {
     const pid = spec.slots[slot];
     if (pid && (slot !== 'ground' || pid !== spec.slots.base)) {
-      rows.push({ id: `${slot}_cladding`, desc: `${where}: ${productDesc(byid.get(pid), cat, layoutFor(spec, byid.get(pid)))}` });
+      rows.push({ id: `${slot}_cladding`, desc: `${where}: ${productDesc(byid.get(pid), cat, layoutFor(spec, byid.get(pid)), swatchImages[pid])}` });
     }
   }
   const g = spec.glass;
   if (g.pattern !== 'none') {
     const gp = byid.get(g.product) || { name: 'tinted glass' };
-    rows.push({ id: 'glazing', desc: `${g.pattern} glazing in ${gp.name.toLowerCase()}, ${g.system} system` });
+    rows.push({ id: 'glazing', desc: swatchImages[g.product] ? `${g.pattern} glazing as in image ${swatchImages[g.product]}, ${g.system} system` : `${g.pattern} glazing in ${gp.name.toLowerCase()}, ${g.system} system` });
   }
   return rows;
 }
 
 /** The materials the render applies, in words with their exact colours (no ground-floor row when it is not renovated). */
-export function finalRows(spec, cat, groundInScope = true) {
-  const rows = reelRows(spec, cat);
+export function finalRows(spec, cat, groundInScope = true, swatchImages = {}) {
+  const rows = reelRows(spec, cat, swatchImages);
   return groundInScope ? rows : rows.filter((r) => r.id !== 'ground_cladding');
 }
 
 /** One final design as an edit of the user's photo. scope: { mode, floors (selected indices), total (storeys), zones,
  *  box, keep_boxes }. */
-export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = null, remove = null, brief = null, { version = 'v2' } = {}) {
+export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = null, remove = null, brief = null, { version = 'v2', swatchImages = {} } = {}) {
   const style = STYLE_PRESETS[spec.variant];
   const mode = scope.mode || 'all';
   const total = Math.trunc(Number(scope.total) || 0);
@@ -124,7 +124,7 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
     + 'read clearly at a glance: real material texture, crisp panel joints and edges, neat window surrounds '
     + 'and reveals, finished slab edges and soffits, a finished parapet'
     + (groundIn ? ' and a clean, well-detailed ground floor and entrance.' : '.'));
-  lines.push('Facade elements:', dumps(finalRows(spec, cat, groundIn)));
+  lines.push('Facade elements:', dumps(finalRows(spec, cat, groundIn, swatchImages)));
   lines.push(...clientLines(brief || {}));
   const ew = spec.existing_windows || 'keep';
   if (ew === 'replace') lines.push('Replace the existing windows with the new glazing in the same openings, with slim dark frames.');
@@ -172,7 +172,7 @@ export function compileReelPrompt(spec, cat, niche, floors, brief = null) {
 
 /** An inspiration image on the user's own photo: no masks or layout draft, so the prompt carries the structure rules
  *  itself. The design move leads, so the four ideas differ in composition, not only in colour. */
-export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2', attempt = 0 } = {}) {
+export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2', attempt = 0, swatchImages = {} } = {}) {
   const style = STYLE_PRESETS[spec.variant];
   const mt = moveText(spec, cat);
   return [
@@ -187,7 +187,7 @@ export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2'
     `${mt ? 'Mood' : 'Design concept'}: ${style.caption}. Make the ${mt ? 'idea' : 'concept'} read clearly `
     + 'at a glance: real material texture, crisp panel joints and edges, neat window surrounds and reveals, a '
     + 'finished parapet and a clean, well-detailed ground floor and entrance.',
-    'Facade elements:', dumps(reelRows(spec, cat)),
+    'Facade elements:', dumps(reelRows(spec, cat, swatchImages)),
     ...clientLines(brief || {}),
     'Show the building completed and cared for: remove scaffolding, bamboo poles, construction fencing and '
     + 'sheeting, loose cables, debris and stains.',

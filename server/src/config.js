@@ -73,6 +73,7 @@ export const DEFAULTS = {
   RATE_LIMIT: '1',
   // Phase 2.1 / 2.4 / 3
   SWATCH_CACHE_SIZE: '64',
+  MAX_SWATCH_REFS: '4',
 };
 
 export function env(name, dflt) {
