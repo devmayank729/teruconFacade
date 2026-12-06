@@ -1,5 +1,4 @@
 // Render one design on the user's photo at full resolution, lock the scope, check, retry.
-import { catalogueProducts } from '../catalogue.js';
 import { PRIORITY } from '../broker.js';
 import { envOn } from '../config.js';
 import { StaleJob, isNoProvider } from '../errors.js';
@@ -11,7 +10,7 @@ import { checkReasons, runCheck } from './check.js';
 import { RenderError } from '../providers/bfl.js';
 import { errMessage, now, pyRound } from '../util.js';
 import { NOOP_GEN } from '../genlog.js';
-import { MAX_SWATCHES, photoKeys } from './common.js';
+import { collectSwatches, photoKeys } from './common.js';
 
 export const THRESHOLDS = { ncc_min: 0.35, delta_e_max: 10.0, grid_overlap_min: 0.3 };
 // Only these force a re-render (a whole new image). Colour and glazing-grid findings are warnings in the metrics.
@@ -39,7 +38,7 @@ export async function renderOnPhoto(rt, o) {
   // the prompt (a reel idea renders with a lean brief that always covers the whole front).
   const { sess, inputs, brief, spec, path, resolution, hook = null, maxAttempts = 3, strictChecks = true, tag = '', g = NOOP_GEN,
     priority = PRIORITY.FINAL, isStale = null, kind = 'final', item = null, alphaInward = envOn('ALPHA_INWARD'), promptVersion: version = promptVersion(kind),
-    onAttempt = null, scoped = envOn('SCOPED_PROMPTS') } = o;
+    onAttempt = null, scoped = envOn('SCOPED_PROMPTS'), promptGuard = {} } = o;
   const check = o.edit !== undefined ? o.edit : (strictChecks && envOn('FINAL_STRUCTURE_CHECK') ? { limitS: 60, priority: PRIORITY.SOON } : null);
   const tJob = now();
   const cat = await rt.catalogue();
@@ -50,20 +49,12 @@ export async function renderOnPhoto(rt, o) {
     prep.w, prep.h, prep.scope.mode, Math.round(100 * prep.share), ms(tJob));
   // SCOPED_PROMPTS: what the prompt, the swatches and the check name is only what the brief puts in scope.
   const shown = scoped ? scopedFor(spec, sess.brief || brief, sess, cat) : spec;
-  const swatches = [], swatchRows = [];
-  const byid = new Map(catalogueProducts(cat).map((p) => [p.id, p]));
-  for (const [slot, where] of [['base', 'main walls'], ['ground', 'ground floor'], ['accent', 'accents']]) {
-    if (spec.keep_walls || (shown.scoped && !shown.scoped.slots.includes(slot))) continue; // no sample for a wall that stays
-    const p = byid.get(spec.slots[slot] || '');
-    if (!p || !p.img_key || swatches.length >= MAX_SWATCHES) continue;
-    const data = await rt.media.get(p.img_key);
-    if (!data || swatchRows.some((r) => r.desc.startsWith(p.name))) continue;
-    swatches.push(data);
-    swatchRows.push({ id: `swatch_${slot}`, from: `ref_image_${swatches.length}`, src_bbox: [0, 0, 1000, 1000], tgt_bbox: prep.scope.box ?? null, desc: `${p.name} sample, for the ${where}` });
-  }
+  const { refs: swatches, images: swatchImages } = await collectSwatches(rt, shown, cat, prep.scope);
+  const swatchRows = swatches.map((_, i) => ({ id: `swatch_${i + 1}`, from: `ref_image_${i + 1}`, src_bbox: [0, 0, 1000, 1000], tgt_bbox: prep.scope.box ?? null, desc: 'product sample' }));
   const refs = [Buffer.from(prep.canvasJpeg), ...swatches];
   const remove = (Array.isArray(brief.remove) ? brief.remove : []).map((x) => String(x).toLowerCase());
   const result = { preview: true, attempts: 0, metrics: {}, reasons: [], scope: prep.scope };
+  let lastFailure = null;
   let rejected = false; // a reel idea whose first try the check turned down
   let providers = [];
   if (rt.bfl.enabled) providers.push(['bfl', 0], ['bfl', 1]);
@@ -72,7 +63,8 @@ export async function renderOnPhoto(rt, o) {
   providers = providers.slice(0, Math.max(1, maxAttempts));
   for (let n = 0; n < providers.length; n++) {
     const [prov, firm] = providers[n];
-    const prompt = compileFinalPrompt(shown, cat, prep.scope, firm, swatchRows, remove, brief, { version });
+    if (prov === 'gemini' && n > 0 && lastFailure === 'check' && !envOn('FINAL_GEMINI_AFTER_CHECK_FAIL')) continue;
+    const prompt = compileFinalPrompt(shown, cat, prep.scope, firm, swatchRows, remove, brief, { version, swatchImages, promptGuard });
     g.setPrompt(prompt, version);
     const tGen = now();
     const model = prov === 'bfl' ? path : rt.gemini.imageModel;
@@ -97,6 +89,7 @@ export async function renderOnPhoto(rt, o) {
       log.warn('render %s attempt %d (%s) %s after %ss: %s', tag, n, prov, e instanceof RenderError ? 'failed' : 'error', ms(tGen), errMessage(e));
       g.call({ provider: prov, model, seconds: took(), outcome: code, note: errMessage(e), ...callInfo() });
       result.reasons.push(code);
+      lastFailure = 'provider';
       if (isNoProvider(e)) break; // no render budget left, no slot in time, or shutting down: another model would not help, show the draft
       continue;
     }
@@ -113,6 +106,7 @@ export async function renderOnPhoto(rt, o) {
       log.warn('render %s attempt %d (%s): the provider returned an image that cannot be read', tag, n, prov);
       call.outcome = 'bad_image';
       result.reasons.push('bad_image');
+      lastFailure = 'provider';
       continue;
     }
     // Checks. Only drift and new lettering force another attempt; colour and glazing findings are warnings.
@@ -125,7 +119,7 @@ export async function renderOnPhoto(rt, o) {
     if (check && !drifted) {
       const answer = wantSmall && fin.small ? await runCheck(rt, {
         sid: sess._id, item, priority: check.priority, limitS: check.limitS,
-        photo: Buffer.from(fin.small.photo), edited: Buffer.from(fin.small.final), allowed: allowedChanges(shown, cat, prep.scope, remove),
+        photo: Buffer.from(fin.small.photo), edited: Buffer.from(fin.small.final), allowed: allowedChanges(shown, cat, prep.scope, remove, { promptGuard }),
       }) : null;
       if (answer) {
         call.check = metrics.check = answer;
@@ -157,6 +151,7 @@ export async function renderOnPhoto(rt, o) {
       if (unchecked) { g.note({ unchecked: true }); log.warn('render %s: shown without a structure check', tag); }
       return { ...result, ...(unchecked ? { unchecked: true } : {}), preview: false, display: Buffer.from(fin.display), full: Buffer.from(fin.full), alphaPng: Buffer.from(fin.alphaPng), W: fin.W, H: fin.H };
     }
+    lastFailure = 'check';
     if (hit && check.rejectRetry && !rejected) { // exactly one more try, same model, stricter prompt
       rejected = true;
       providers.splice(n + 1, providers.length, [prov, 1]);

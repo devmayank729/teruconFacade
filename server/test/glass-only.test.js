@@ -13,6 +13,7 @@ import { compose, editRegion } from '../src/vision/compose.js';
 import { loadRgb, toJpeg } from '../src/vision/image.js';
 import { WORK_SIDE, buildZones, readPhoto } from '../src/vision/perception.js';
 import { tasks } from '../src/vision/tasks.js';
+import { collectSwatches } from '../src/pipeline/common.js';
 
 await initCv();
 
@@ -83,22 +84,36 @@ test('the design lists no wall product', () => {
 test('no sample of a wall product is sent with a glass-only render', async () => {
   const withSamples = structuredClone(cat);
   for (const s of withSamples.systems) for (const p of s.products) p.img_key = `swatch/${p.id}`;
-  const sent = [];
+  const sent = []; // the product ids whose sample came with each render (after the photo)
+  const walls = new Set(catalogueProducts(cat).filter((p) => p.system !== 'glass').map((p) => p.id));
   const rt = {
     catalogue: async () => withSamples,
     media: { get: async (key) => Buffer.from(String(key)) },
+    swatch: async (id) => Buffer.from(`swatch ${id}`), // the cached reference of a product (Phase 3)
     vision: {
       run: async (task) => (task === 'prepareRender'
         ? { canvasJpeg: Buffer.from('canvas'), W: 100, H: 100, w: 100, h: 100, scope: { mode: 'all' }, share: 1 }
         : { ncc: 1, got: '100x100', W: 100, H: 100, full: Buffer.from('f'), display: Buffer.from('d'), alphaPng: Buffer.from('a') }),
     },
-    bfl: { enabled: true, generate: async (path, prompt, refs) => { sent.push(refs.length); return Buffer.from('render'); } },
+    bfl: { enabled: true, generate: async (path, prompt, refs) => { sent.push(refs.slice(1).map((r) => String(r).replace('swatch ', ''))); return Buffer.from('render'); } },
     gemini: { enabled: false },
     viaBroker: async (q, fn) => fn({}),
   };
   const o = { sess: { _id: 'glass-only', photo: { photo_id: 'ph' } }, inputs: {}, brief: GLASS_ONLY, path: '/v1/x', resolution: '2k', strictChecks: false, scoped: false };
   await renderOnPhoto(rt, { ...o, spec: plan(GLASS_ONLY).modern });
   await renderOnPhoto(rt, { ...o, spec: plan(OFFICE).modern, brief: OFFICE });
-  assert.equal(sent[0], 1, 'the photo alone');
-  assert.ok(sent[1] > 1, 'another brief does send samples');
+  assert.ok(sent[0].length >= 1 && sent[0].every((id) => !walls.has(id)), 'only the glass sample (Phase 3 sends it), never a wall product');
+  assert.ok(sent[1].some((id) => walls.has(id)), 'another brief does send its wall samples');
+});
+
+test('SCOPED_PROMPTS: a sample only for the wall slots and the glazing the brief puts in scope', async () => {
+  const withSamples = structuredClone(cat);
+  for (const sys of withSamples.systems) for (const p of sys.products) p.img_key = `swatch/${p.id}`;
+  const rt = { swatch: async (id) => Buffer.from(`swatch ${id}`) };
+  const spec = plan(OFFICE).modern;
+  const all = Object.keys((await collectSwatches(rt, spec, withSamples)).images);
+  assert.ok(all.includes(spec.slots.base), 'without scoping the main wall sample is sent');
+  const scoped = { ...spec, scoped: { slots: ['accent'], glazing: 'none', keep: [] } };
+  const kept = Object.keys((await collectSwatches(rt, scoped, withSamples)).images);
+  assert.deepEqual(kept, spec.slots.accent && spec.slots.accent !== spec.slots.base ? [spec.slots.accent] : [], 'only the accent in scope, and no glass sample for glazing that stays');
 });

@@ -137,6 +137,7 @@ export function publicCatalogue(cat, base) {
     const prods = (s.products || []).map((p) => ({
       id: p.id, name: p.name, type: p.type || '', hex: p.hex || '#888',
       img: p.img_key ? mediaUrl(base, p.img_key) : '', tier: p.tier ?? 1,
+      ...Object.fromEntries(['img_key', 'img_w', 'img_h', 'installed_img_key', 'module_mm', 'repeat_mm', 'gloss', 'grain'].filter((k) => p[k] !== undefined).map((k) => [k, p[k]])),
     }));
     out.systems.push({ key: s.key, label: s.label, products: prods });
   }

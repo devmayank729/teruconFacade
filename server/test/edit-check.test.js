@@ -119,12 +119,15 @@ test('a structure hit on a design is re-rendered and ships; the check is told wh
 });
 
 test('every try turned down: the labelled layout draft, as today', async () => {
-  const { res, renders } = await render({ edit: EDIT }, { structure: true });
-  assert.equal(res.preview, true);
-  assert.equal(res.rejected, undefined);
-  assert.equal(res.attempts, 3, 'the design retry ladder: BFL, BFL stricter, Gemini');
-  assert.equal(renders, 2);
-  assert.ok(res.display, 'a draft to show');
+  process.env.FINAL_GEMINI_AFTER_CHECK_FAIL = '1'; // exercise the legacy ladder explicitly
+  try {
+    const { res, renders } = await render({ edit: EDIT }, { structure: true });
+    assert.equal(res.preview, true);
+    assert.equal(res.rejected, undefined);
+    assert.equal(res.attempts, 3, 'the legacy design retry ladder: BFL, BFL stricter, Gemini');
+    assert.equal(renders, 2);
+    assert.ok(res.display, 'a draft to show');
+  } finally { delete process.env.FINAL_GEMINI_AFTER_CHECK_FAIL; }
 });
 
 test('the check cannot answer: the image is shown and marked unchecked, in the log record too', async () => {

@@ -203,6 +203,12 @@ async function loadOverview() {
   if (o.server.store !== 'mongo') notes.push(['bad', 'This log is only kept in memory', 'It is wiped every time the server restarts or is redeployed. Set MONGO_URI on the server to keep it permanently.']);
   if (!o.server.trust_proxy) notes.push(['info', 'Tip: set TRUST_PROXY=1 on the server', 'Visitor IP addresses are still recorded (read from the X-Forwarded-For header), but with TRUST_PROXY=1 the website’s rate limits also count each visitor separately.']);
   if (!o.server.image_models.bfl && !o.server.image_models.gemini) notes.push(['', 'No AI image key is set', 'Every picture is a plain layout drawing. Set BFL_API_KEY (and/or Gemini) for real renders.']);
+  const catalogue = await api('/admin/catalogue');
+  const products = (catalogue.systems || []).flatMap((system) => system.products || []);
+  const missing = products.filter((p) => !p.img_key);
+  if (missing.length) notes.push(['info', 'Missing swatches', missing.map((p) => `${p.name} (${p.id})`).join(', ')]);
+  const suspicious = products.filter((p) => /\d/u.test(String(p.name || '')) || (p.id && String(p.name || '').toLowerCase().includes(String(p.id).toLowerCase())));
+  if (suspicious.length) notes.push(['warn', 'Product names need attention', `Names should describe the colour or material without product codes or digits: ${suspicious.map((p) => `${p.name} (${p.id})`).join(', ')}`]);
   if (o.truncated) notes.push(['', 'Very busy period', 'This period holds more than 5,000 pictures; the totals above cover the newest 5,000.']);
   clear($('notices')).append(...notes.map(([cls, title, text]) => h('div', { class: `notice ${cls}`, role: 'status' }, h('strong', {}, title), text)));
 }

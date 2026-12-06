@@ -95,6 +95,22 @@ Before/after page (not in git): `bench-out/halo-2026-12-05T21-42-52/index.html`.
 
 **The v3 idea halo is not fixed:** ideas are not composited. Ideas stay on v2.
 
+### The rim at the foot of the building (2026-12-06, branch `v3/rim-fix`, `dc0bc35`; held for the user's yes)
+
+**Cause.** The halo fix made the edge tight against the sky only. Everywhere else the composite kept its wide inward fade (about 14 canvas pixels), so at the foot of the wall and around objects in front of it a band of the old photo showed through (the pale haze of the old site cabin above the containers on photo 1, the blurred foot of the wall on photo 3).
+
+**Fix (a).** The zone has a tight edge, about one pixel of anti-aliasing, against everything outside it that is not the main building's own wall: ground, objects in front of it, trees, other buildings and the margin kept around them (`tightNeighbours`). The wide fade stays inside the building (floors and painted scopes) and around removal patches. Alpha is still exactly 0 outside the zone; `ALPHA_INWARD=0` is unchanged. No setting (like the halo fix).
+
+**Measured offline, no BFL call:** 15 saved raw renders (photos 1, 3, 4 and 7), each finished again with the live step (`tasks.finishRender`). "Today" reproduces the 9 renders that have a saved live picture byte for byte, so the comparison is against what the pipeline produced. Along the non-sky outline the fading band was **12.7-13.3 px wide, now 1.0-1.6 px**; the part where the old photo visibly differs from the render (ΔE2000 above 10) went from **4.2-9.4 px to 0.1-0.8 px**. No pixel of any sky changed (none has render weight, before or after), and every pixel that changed lies within 30 px of the new tight edge. The composite still takes about 1 s a render.
+
+Before/after page (not in git): `bench-out/rim-2026-12-06T08-20-52/index.html`.
+
+**Objects in front of the building.** What the photo reader calls building is where the render may paint. It calls the site cabin on photo 1 "wall" (95% of its pixels), so the render decides what shows there: the model kept the cabin in 1 of the 7 photo 1 renders (second wording, contemporary) and deleted it in the other 6, painting wall. Where it kept it, the cabin stays present and sharp after the fix, which only removes its greenish haze (inside the cabin's box it changed the lowest 24 pixel rows of the work grid and nothing else). Where it deleted it, compositing cannot bring it back without knowing it is an object. Anything the reader does not call building (the containers below the cabin, ground clutter, poles, signs, trees) is the photo's own pixels and as sharp as the photo.
+
+**Tried and not shipped.** A detector on the photo's own metric maps (wall pixels clearly closer to the camera than the wall behind them, at the foot of the building), run once with one fixed set of constants, found the front of the cabin on photo 1 but also marked glass strips (photo 7), a doorway and rubble (photo 5) and wall strips (photo 3), and missed the cabin's side face. I stopped there (time box) rather than refine it. Ways forward: a prompt sentence that keeps site cabins and containers as they are, or the photo reader labelling such objects as not-building.
+
+**What the tight edge makes more visible.** Where the reader's outline stops short of the real wall, a thin strip of the old wall now stays as a clean line instead of being faded (the old plinth at the foot of the wall on photo 3, the old column edge beside the new cladding on photo 4); where it splits one building in two (the podium of photo 7) the new cladding ends at a clean vertical line. The outline is the same as before.
+
 ### The check with the user's new rule (2026-12-06)
 
 `a392b17`: closing an open terrace, loggia or open floor of the design counts as invented; filling missing walls between columns stays allowed. All 64 voted pictures, asked twice (`node scripts/check-votes.mjs <run folder> --yes --passes 2`; estimate $0.89 of $1). "Invented" = the check answers added floors, balconies or openings.
@@ -118,6 +134,38 @@ Before/after page (not in git): `bench-out/halo-2026-12-05T21-42-52/index.html`.
 - On the 16 v3 designs the run had also checked (2 ticked): the earlier wording caught 0 and flagged 0 others; the new one caught 0 and flagged 2.
 - The v3 design prompt asks to "show the renovated part completed and cared for" and does not say to keep open terraces or floors open. With the check on, this may cause rejections and layout drafts on buildings that have them.
 
+### The open-terrace sentence with its railings (2026-12-06, `809dc6a`)
+
+Page: `bench-out/terrace2-2026-12-06T07-14-18/index.html` (not committed). Five renders, BFL only, one at a time, $0.50 of the $1 cap: no busy answers, one try each, 49-74 s each, no findings. Same photo analysis, the voted design and the halo-fix compositing as before; Gemini and the check off. The prompts differ only by the sentence: on photo 1 the new prompt without the sentence is byte for byte the earlier no-sentence prompt, and with the first wording it is the earlier first-wording prompt; photo 7's "without" is the same prompt with exactly one copy of the sentence taken out. **One render per picture: samples, not proof.**
+
+| Picture | Open floor / terraces | Balconies and railings |
+|---|---|---|
+| p01 modern, no sentence (earlier render) | walled in, beams gone | |
+| p01 modern, first wording (earlier render) | stays open | **small upper balconies lost their railings** |
+| p01 modern, new wording, render 1 and render 2 | stays open (beams, columns, railings) | railings on the small upper balconies in both |
+| p01 contemporary, new wording | stays open | railings on the small upper balconies |
+| p07 contemporary, no sentence | | no railings along the tower's balconies (the few at the right edge are the photo's own pixels) |
+| p07 contemporary, new wording | | railings along the balconies from top to bottom, slabs open |
+
+- On photo 1 contemporary the first wording had kept the railings too, so the loss was seen on one modern render only.
+- **Photo 7 tested railings, not enclosure.** The v3 picture the user ticked had its balconies glazed in; this render without the sentence dropped the railings but did not glaze the balconies. It does not show that the sentence stops glazing.
+- **Not covered by the sentence, and the user's call:** on photo 1 the ground floor on columns got panels or glass between some of the columns in every render, with and without the sentence. The sentence names terraces and balconies only. Whether that ground floor counts as an open floor to keep open, or as missing walls between columns (which may be filled), was the user's call: it counts as an open floor (D5.10).
+
+### The third wording: the ground floor on columns mostly stays open (2026-12-06, `ee9cd62`)
+
+Page: `bench-out/terrace3-2026-12-06T08-11-25/index.html` (not committed). Two renders (photo 1 modern and contemporary), BFL only, one at a time, **$0.20 of the $0.50 cap**: one try each, 57 s and 49 s; the contemporary one met a busy answer (429) from BFL, which the broker handled (put back in line, retried after 1.4 s) and which the spend count correctly did not bill. Same photo analysis, the voted design and today's compositing; Gemini and the check off. The prompts differ only by the sentence (byte for byte against the second-wording prompts of the last run). **One render per picture: samples, not proof.**
+
+| Picture | Open floor under the top block | Small upper balconies | Ground floor on columns |
+|---|---|---|---|
+| modern, second wording, render 1 (earlier) | stays open | railings | grey panel wall in the middle bays |
+| modern, second wording, render 2 (earlier) | stays open | railings | panels, a door and glass between some columns |
+| modern, **third wording** | stays open (columns, beams, railings) | railings | bays open (the background shows through on the left, railings on the right), one bay with a glazed entrance door |
+| contemporary, second wording (earlier) | stays open | railings | open on columns |
+| contemporary, **third wording** | stays open | railings | bays open (the background shows through on the left, railings and planters on the right), one bay with a glazed entrance door |
+
+- **In both new renders one ground-floor bay is glazed as an entrance.** The wording says "do not enclose any of them with glass or walls"; whether one glazed entrance bay among open bays counts as enclosing is the user's call. Single samples.
+- The site cabin in front of the ground floor is gone in both new renders. It is a compositing matter, not the sentence: the photo reader calls the cabin "wall", so the composite takes the render's version of that spot (item 3 of D5.10).
+
 ### To run the gate
 
 1. Put 10 or more photos (jpg, png or webp) in `bench/photos/` (gitignored): finished and under-construction buildings, straight-on and corner views, narrow shopfronts and full fronts, some with trees, poles or scaffolding in front. A spare or two helps: the photo read may reject one.
@@ -127,6 +175,19 @@ Before/after page (not in git): `bench-out/halo-2026-12-05T21-42-52/index.html`.
 **Pass rule** (the user's, 2026-12-04): v3 wins or ties on at least 80% of voted pairs, judged separately for designs (16 or more voted) and for ideas (16 or more voted); **14 each from 2026-12-05** (the user's). The plan's other line still applies: no B image ticked for invented floors or openings. `npm test` green.
 
 **If it passes:** `PROMPT_VERSION=v3`, `ALPHA_INWARD=1`, `FINAL_STRUCTURE_CHECK=1` and `REEL_CHECK=1` become the defaults in one commit, the result is recorded here, and `v3/perf-design` is merged into `main` (not pushed). **If it fails:** stop and show which pairs lost and why.
+
+### The in-front sentence (2026-12-06, branch `v3/in-front` `78cbba6`; tried, not merged)
+
+"Leave everything in front of the building exactly as it is: site cabins, containers, vehicles, poles, signs and trees." right after the open-floor sentence, v3 designs only. Four renders on FLUX 3 Image, one each, one at a time (`decisions.md` D5.11 fixed the rule before the first one, D5.12 has the result). Page: `bench-out/front-2026-12-06T05-54-46/index.html`. Match to the photo in a box (NCC / mean |diff|, higher / lower is closer to the photo), baseline then new:
+
+| Picture | Object box | Baseline | With the sentence | Small balconies' railings (photo 1) |
+|---|---|---|---|---|
+| p01 modern | cabin | -0.30 / 127 | 0.97 / 4 | much thinner, none on the top-right one (baseline: all five clear) |
+| p01 contemporary | cabin | -0.31 / 130 | 0.91 / 15 | all five gone (baseline: all five clear) |
+| p03 modern | crane | 0.92 / 14 | 0.99 / 4 | |
+| p05 modern | pallets right / left / trees | 0.02 / 53, 0.10 / 54, 0.63 / 26 | 0.89 / 18, 0.82 / 18, 0.63 / 24 | |
+
+The baselines are the third-wording renders re-composited with the rim fix (p01) and the voted v3 pictures (p03, p05). The cabin, the crane and the pallets stay, but the small balconies of photo 1 lose their railings, which was the user's condition, so the sentence is out. Single samples. Cost $0.40 (BFL reported 10 credits per render), 48 to 59 s per render.
 
 ## Phase 4: design brain v2. Code on `v3/phase4` 2026-12-04, **gate not run**
 
