@@ -34,7 +34,7 @@ function rng(seed) {
 
 export const DEFAULT_LATENCY = {
   // [mean, plus/minus] seconds from an accepted submit to Ready, at TIME_SCALE=1
-  bfl: { full1k: [12, 4], full2k: [25, 8], klein1k: [4, 1] },
+  bfl: { full1k: [12, 4], full2k: [25, 8], klein1k: [4, 1], flux31fast: [7.7, 0.5], flux31quality: [9.8, 1.0] }, // flux31*: accepted to ready, measured on 4 MP edits on 2026-12-06 (fast 7.6-7.9 s, quality 9.2-10.6 s; FLUX 3's 25 s and 12 s remain placeholders)
   gemini: { facts: [3, 1], check: [2, 0.5], image: [20, 5], other: [1, 0.3] },
   // Modal: a container boot (models loading) and one photo read. Placeholders until measured on the real endpoint.
   gpu: { cold: 25, warm: 4 },
@@ -103,9 +103,34 @@ export async function startFakeProviders(opts = {}) {
   const active = (t = clock()) => { let n = 0; for (const k of tasks.values()) if (k.readyAt > t) n++; return n; };
   const sweep = (t) => { if (tasks.size > 2000) for (const [id, k] of tasks) if (k.readyAt < t - 120 && tasks.size > 1000) tasks.delete(id); };
 
-  function bflLatency(path, resolution) {
+  function bflLatency(path, resolution, mode) {
     if (path.includes('klein')) return lat.bfl.klein1k;
+    if (isFlux31(path)) return mode === 'fast' ? lat.bfl.flux31fast : lat.bfl.flux31quality;
     return resolution === '1k' || resolution === undefined ? lat.bfl.full1k : lat.bfl.full2k;
+  }
+
+  // FLUX 3.1 (/v1/flux-3.1-image) as BFL documents it (https://docs.bfl.ai/api-reference/utility/generate-an-image-with-flux-3-1,
+  // read 2026-12-06): additionalProperties is false, `grounding` is the string auto|force|off (a boolean is a type error, which
+  // dropping a field cannot repair), `mode` is fast|quality, sizes may be `match_first_image` (which needs an input image).
+  const isFlux31 = (p) => /flux-3\.1-image/.test(p);
+  const FLUX31_FIELDS = new Set(['prompt', 'images', 'mask', 'aspect_ratio', 'resolution', 'width', 'height', 'safety_tolerance', 'grounding',
+    'bounding_boxes', 'version', 'mode', 'output_format', 'webhook_url', 'webhook_secret', 'user']);
+  const FLUX31_ASPECTS = new Set(['21:9', '2:1', '16:9', '3:2', '7:5', '4:3', '5:4', '1:1', '4:5', '3:4', '5:7', '2:3', '9:16', '1:2', '9:21', 'match_first_image', 'auto']);
+  const FLUX31_SIZES = new Set(['1MP', '2MP', '4MP', '8MP', '12MP', '16MP', '1k', '2k', '4k', 'hd', 'fhd', 'qhd', 'uhd', 'match_first_image', 'auto']);
+  function flux31Problems(b) {
+    const out = [], bad = (type, field, msg) => out.push({ type, loc: ['body', field], msg });
+    for (const k of Object.keys(b)) if (!FLUX31_FIELDS.has(k)) bad('extra_forbidden', k, 'Extra inputs are not permitted');
+    if (typeof b.prompt !== 'string') bad('missing', 'prompt', 'Field required');
+    if ('mode' in b && !['fast', 'quality'].includes(b.mode)) bad('enum', 'mode', "Input should be 'fast' or 'quality'");
+    if ('grounding' in b && !['auto', 'force', 'off'].includes(b.grounding)) bad('enum', 'grounding', "Input should be 'auto', 'force' or 'off'");
+    if ('output_format' in b && !['jpeg', 'png'].includes(b.output_format)) bad('enum', 'output_format', "Input should be 'jpeg' or 'png'");
+    if ('aspect_ratio' in b && !FLUX31_ASPECTS.has(b.aspect_ratio)) bad('enum', 'aspect_ratio', 'Input should be one of the listed aspect ratios');
+    if ('resolution' in b && !FLUX31_SIZES.has(b.resolution)) bad('enum', 'resolution', 'Input should be one of the listed resolutions');
+    if ('safety_tolerance' in b && !(Number.isInteger(b.safety_tolerance) && b.safety_tolerance >= 0 && b.safety_tolerance <= 7)) bad('int_range', 'safety_tolerance', 'Input should be 0 to 7');
+    const imgs = Array.isArray(b.images) ? b.images : (typeof b.images === 'string' ? [b.images] : []);
+    if ('images' in b && (imgs.length > 10 || imgs.some((x) => typeof x !== 'string'))) bad('too_long', 'images', 'At most 10 images, each a string');
+    if ((b.aspect_ratio === 'match_first_image' || b.resolution === 'match_first_image') && !imgs.length) bad('value_error', 'aspect_ratio', 'match_first_image needs an input image');
+    return out;
   }
 
   async function bflSubmit(path, req, res, body) {
@@ -114,31 +139,39 @@ export async function startFakeProviders(opts = {}) {
     let b;
     try { b = JSON.parse(body.toString()); } catch { return send(res, 400, { detail: 'bad json' }); }
     // The two endpoints' schemas forbid these optional fields (additionalProperties is false); BFL answers 422.
-    const forbidden = path.includes('klein') ? ['grounding'] : ['output_format'];
+    const forbidden = isFlux31(path) ? [] : (path.includes('klein') ? ['grounding'] : ['output_format']);
     const extra = forbidden.filter((k) => k in b);
     if (extra.length) {
       stats.bfl.http422++;
       return send(res, 422, { detail: extra.map((k) => ({ type: 'extra_forbidden', loc: ['body', k], msg: 'Extra inputs are not permitted' })) });
     }
+    const problems = isFlux31(path) ? flux31Problems(b) : [];
+    if (problems.length) {
+      stats.bfl.http422++;
+      return send(res, 422, { detail: problems });
+    }
+    if (opts.bflCredits === false) { stats.bfl.http402 = (stats.bfl.http402 || 0) + 1; return send(res, 402, { detail: 'Insufficient credits' }); } // startFakeProviders({ bflCredits: false })
     const t = clock();
     if (active(t) >= (opts.bflLimit ?? 24)) {
       stats.bfl.http429++;
       return send(res, 429, { detail: 'too many active tasks' }, { 'retry-after': '1' });
     }
     const id = crypto.randomUUID();
-    const total = draw(bflLatency(path, b.resolution));
+    const total = draw(bflLatency(path, b.resolution, b.mode));
     const pend = Math.min(total * 0.5, (0.5 + rand() * 0.5) * timeScale);
     const kind = classifyPrompt(b.prompt);
     const refused = !!state.bflRefuse?.(String(b.prompt));
     tasks.set(id, { path, acceptedAt: t, pendingUntil: t + pend, readyAt: t + total, ref: (b.images || [])[0] || null, kind, refused });
     stats.bfl.accepted++;
     bflPrompts.push(b.prompt);
-    bflRequests.push({ path, prompt: b.prompt, nRefs: (b.images || []).length });
+    bflRequests.push({ path, prompt: b.prompt, nRefs: (b.images || []).length, body: { ...b, images: undefined, prompt: undefined } });
     bump(stats.bfl.byKind, kind);
     stats.bfl.peakActive = Math.max(stats.bfl.peakActive, active(t));
     sweep(t);
     const base = `http://${req.headers.host}`;
-    return send(res, 200, { id, polling_url: `${base}/poll/${id}` });
+    // FLUX 3.1 reports what the request costs in credits (1 credit = $0.01); for a 4 MP edit BFL reported 5.5 (fast) and 14 (quality) on 2026-12-06.
+    const reported = isFlux31(path) ? { cost: b.mode === 'fast' ? 5.5 : 14, input_mp: 4, output_mp: 3.98 } : {};
+    return send(res, 200, { id, polling_url: `${base}/poll/${id}`, ...reported });
   }
 
   function bflPoll(id, res, base) {
