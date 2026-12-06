@@ -21,7 +21,8 @@ export function promptVersion(kind) {
 const RECLAD = "Re-clad only the parts listed below with the products shown. Keep the building's shape, its floors, and every window, "
   + 'door and balcony exactly where they are.';
 // v3 designs only (the user's sentence, 2026-12-06): the model tended to wall in open floors of unfinished buildings.
-const KEEP_OPEN = 'Keep open terraces and balconies open; do not enclose them with glass or walls.';
+// "with their railings" is the user's second wording: with the first the small balconies lost their railings.
+const KEEP_OPEN = 'Keep open terraces and balconies open, with their railings; do not enclose them with glass or walls.';
 const num = (x) => (Number.isInteger(x) ? String(x) : String(x)); // Python prints 12.0 for a float; the port prints 12
 
 export function productDesc(p, cat, layout) {
