@@ -111,8 +111,10 @@ function openEvents(base, sid, tok) {
   return { events, waitFor, waitCount, reconnects: () => reconnects, close: () => ac.abort() };
 }
 
-/** One visitor, start to finish. Returns its record (times in seconds from the run start, durations in seconds). */
-async function runSession(i, ctx) {
+/** One visitor, start to finish. Returns its record (times in seconds from the run start, durations in seconds).
+ *  ctx: { base, T0, startAt, photo (bytes), args: { thinkS, more }, deadline }, and optionally `mime` / `fileName` of the photo and
+ *  `briefExtra`, fields that replace the load test's brief (scripts/staging.mjs sends the whole facade, not floors 1 to 3). */
+export async function runSession(i, ctx) {
   const { base, T0, startAt, photo, args, deadline } = ctx;
   const rel = () => clock() - T0;
   const rec = { i, complete: false, marks: {}, d: {}, counts: {}, notes: [] };
@@ -128,7 +130,7 @@ async function runSession(i, ctx) {
     const purpose = { type: 'commercial', subtype: 'Business centre' }, budget = { tier: 1, magnitude: 45, unsure: false };
     await json('PATCH', `/sessions/${sid}/brief`, { schema: 'brief.v1', client_rev: 1, door: 'D2', purpose, budget }, tok);
     const form = new FormData();
-    form.append('file', new Blob([photo], { type: 'image/jpeg' }), 'p.jpg');
+    form.append('file', new Blob([photo], { type: ctx.mime || 'image/jpeg' }), ctx.fileName || 'p.jpg');
     const up = await fetch(`${base}/sessions/${sid}/photo`, { method: 'POST', headers: { authorization: 'Bearer ' + tok }, body: form });
     if (up.status !== 202) throw new Error(`upload answered ${up.status}`);
     const pid = (await up.json()).photo_id;
@@ -144,6 +146,7 @@ async function runSession(i, ctx) {
       schema: 'brief.v1', client_rev: 2, door: 'D2', stage: 'review', start_finals: true, photo_id: pid, purpose, budget,
       floors: { value: 4, confirmed: true }, scope: { mode: 'floors', floors: [1, 2, 3], zones: [], mask_id: null }, remove: ['vehicles'],
       systems: [{ key: 'acp', sub: null }, { key: 'glass', sub: 'semi' }], notes: 'keep the ground floor simple', avoid: ['mirror'],
+      ...(ctx.briefExtra || {}),
     };
     const tFinals = clock();
     const r = await json('PATCH', `/sessions/${sid}/brief`, brief, tok);

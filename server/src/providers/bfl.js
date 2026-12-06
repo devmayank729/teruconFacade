@@ -150,7 +150,7 @@ export class BFL {
    *  `bfl_unavailable` (not `bfl_busy`: the account was not the problem). */
   async generate(path, prompt, refs, resolution, aspect = 'auto', timeout = 300, tag = '', opts = {}) {
     try {
-      const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag, opts.busyMode === 'throw', opts.mode);
+      const buf = await this.#generate(path, prompt, refs, resolution, aspect, timeout, tag, opts.busyMode === 'throw', opts.mode, opts.onAccepted);
       this.stats.ok++;
       this.stats.path(bflModelId(path, opts.mode)).ok++;
       return buf;
@@ -163,7 +163,7 @@ export class BFL {
     }
   }
 
-  async #generate(path, prompt, refs, resolution, aspect, timeout, tag, throwOnBusy, modeArg = null) {
+  async #generate(path, prompt, refs, resolution, aspect, timeout, tag, throwOnBusy, modeArg = null, onAccepted = null) {
     const family = bflFamily(path), mode = family === 'flux31' ? bflMode(modeArg) : null;
     const bs = this.stats, ps = bs.path(bflModelId(path, mode));
     const t0 = now();
@@ -236,8 +236,13 @@ export class BFL {
       throw new RenderError('bfl_busy', 'BFL did not accept the request');
     }
     const tAcc = now();
-    const reported = Number(job.cost);
+    const reported = job.cost === null || job.cost === undefined ? NaN : Number(job.cost); // credits; null / missing = BFL did not say
     if (Number.isFinite(reported)) { bs.reported_n++; bs.reported_cost += reported; }
+    // A caller may ask to be told, the moment BFL has accepted the task, what BFL says it costs (credits; null if it did not say), so a
+    // paid script can keep its own books per call. A hook must never fail a render.
+    if (typeof onAccepted === 'function') {
+      try { onAccepted({ cost: Number.isFinite(reported) ? reported : null, input_mp: job.input_mp ?? null, output_mp: job.output_mp ?? null, path, mode }); } catch { /* ignored */ }
+    }
     bs.accepted++;
     bs.t.accepted.add(tAcc - t0);
     const byId = job.id ? `${this.base}/v1/get_result?id=${encodeURIComponent(job.id)}` : null;

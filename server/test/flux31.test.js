@@ -161,3 +161,18 @@ test('credit exhaustion is unchanged: a 402 on the 3.1 path ends as bfl_rejected
     assert.equal(bfl.snapshot().failed.bfl_rejected, 2);
   } finally { restore(); await broke.close(); }
 });
+
+test('a caller can ask to be told what BFL says a task costs the moment it is accepted; a failing hook never fails the render', async () => {
+  setEnv();
+  try {
+    const bfl = new BFL();
+    const told = [];
+    await bfl.generate(P31, 'Image 1 is a photograph', [photo], 'match_input', 'auto', 60, 'hook', { mode: 'fast', onAccepted: (i) => told.push(i) });
+    assert.deepEqual(told, [{ cost: 5.5, input_mp: 4, output_mp: 3.98, path: P31, mode: 'fast' }]);
+    await bfl.generate(P3, 'Image 1 is a photograph', [photo], 'match_input', 'auto', 60, 'hook flux 3', { onAccepted: (i) => told.push(i) });
+    assert.deepEqual(told[1], { cost: null, input_mp: null, output_mp: null, path: P3, mode: null }, 'FLUX 3 here reports nothing: null, not 0');
+    const out = await bfl.generate(P31, 'Image 1 is a photograph', [photo], 'match_input', 'auto', 60, 'hook throws', { onAccepted: () => { throw new Error('boom'); } });
+    assert.ok(out.length > 1000, 'the render still arrives');
+    assert.equal(bfl.snapshot().reported_cost.n, 2, 'a missing cost is not counted as a reported zero');
+  } finally { restore(); }
+});
