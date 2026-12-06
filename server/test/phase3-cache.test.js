@@ -15,9 +15,9 @@ test('catalogue and swatch lookups use warmed data', async () => {
   const rt = new Runtime({ store, media, vision: { close: async () => {} }, broker: null });
   try {
     await rt.init();
-    for (let i = 0; i < 10; i++) { assert.equal(await rt.catalogue(), cat); assert.ok(rt.swatch(p.id)); }
+    for (let i = 0; i < 10; i++) { assert.equal(await rt.catalogue(), cat); assert.ok(await rt.swatch(p.id)); }
     assert.equal(reads, 1); assert.equal(mediaReads, 1);
-    const meta = await sharp(rt.swatch(p.id)).metadata();
+    const meta = await sharp(await rt.swatch(p.id)).metadata();
     assert.equal(meta.width, 1024); assert.equal(meta.height, 512); assert.equal(meta.format, 'jpeg');
     await rt.catalogue(true); assert.equal(reads, 2); assert.equal(mediaReads, 2);
   } finally { await rt.close(); }

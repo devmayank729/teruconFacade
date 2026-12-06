@@ -52,7 +52,7 @@ export async function renderOnPhoto(rt, o) {
   for (const [slot, where] of [['base', 'main walls'], ['ground', 'ground floor'], ['accent', 'accents']]) {
     const p = byid.get(spec.slots[slot] || '');
     if (!p || !p.img_key || swatches.length >= MAX_SWATCHES) continue;
-    const data = rt.swatch(p.id);
+    const data = await rt.swatch(p.id);
     if (!data || swatchRows.some((r) => r.desc.startsWith(p.name))) continue;
     swatches.push(data);
     swatchRows.push({ id: `swatch_${slot}`, from: `ref_image_${swatches.length}`, src_bbox: [0, 0, 1000, 1000], tgt_bbox: prep.scope.box ?? null, desc: `${p.name} sample, for the ${where}` });
