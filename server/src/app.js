@@ -505,7 +505,7 @@ export function createApp(rt) {
   // ---- admin
   const admin = [rl.adminFails, (req, res, next) => (adminOk(req) ? next() : next(new ApiError(401, 'unauthorized', 'Admin token required.')))];
 
-  app.get('/admin/catalogue', ...admin, async (req, res) => { res.json(jsonable(await rt.catalogue(true))); });
+  app.get('/admin/catalogue', ...admin, async (req, res) => { res.json(jsonable(await rt.catalogue())); });
 
   app.put('/admin/catalogue', ...admin, ...jsonBody(4 * 1024 * 1024), async (req, res) => {
     const cat = validateCatalogue(req.body);
