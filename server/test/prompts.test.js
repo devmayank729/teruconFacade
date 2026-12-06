@@ -27,6 +27,12 @@ test('v3: the new opening in ideas and designs; the scope, materials, cleanup an
   }
 });
 
+test('v3 designs, and only they, ask to keep open terraces and balconies open', () => {
+  const keep = 'Keep open terraces and balconies open, with their railings; do not enclose them with glass or walls.';
+  for (const [name, text] of Object.entries(promptCases({ version: 'v3' }))) assert.equal(text.includes(keep), name.startsWith('final_'), name);
+  for (const [name, text] of Object.entries(promptCases({ version: 'v2' }))) assert.equal(text.includes(keep), false, name);
+});
+
 test('v3 designs say once how the box rows\' ref_image names map to image numbers', () => {
   const v3 = promptCases({ version: 'v3' });
   const mapping = (t) => t.split('\n').filter((l) => l.startsWith('In the element rows below'));

@@ -213,5 +213,12 @@ The gate failed for both kinds (`results.md`: designs 75% with 2 v3 designs tick
 1. **`FINAL_STRUCTURE_CHECK=0` by default** (option c): on the 64 voted pictures the check caught at most 1 of the 5 invented marks and wrongly flagged 4-6, so it costs re-renders without protecting anything. Its code is kept for later (the new wording of D5.6 item 5 included).
 2. The user looked at the halo page and approved it.
 3. Then, in order: fast-forward `main` to `v3/perf-design`; merge the Phase 1 review fixes (`29bbada`) into `main`; merge `origin/main` (the watermark hotfix) into `main`. No push; the user pushes.
-4. Follow-up on `v3/perf-design`, not merged: one sentence in the v3 design prompt, "Keep open terraces and balconies open; do not enclose them with glass or walls.", tried on photo 1.
+4. Follow-up on `v3/perf-design`, not merged: one sentence in the v3 design prompt, "Keep open terraces and balconies open; do not enclose them with glass or walls.", tried on photo 1 (reworded in D5.9).
+
+### D5.9 The open-terrace sentence, reworded by the user, 2026-12-06
+
+1. The user looked at the first try (`bench-out/terrace-2026-12-06T00-46-39`). On modern it works: without the sentence the open floor was walled in and the beams disappeared; with it the floor stays open. But with it the small balconies on the upper block lost their railings.
+2. **The user's second wording** (`809dc6a` on `v3/perf-design`): "Keep open terraces and balconies open, with their railings; do not enclose them with glass or walls." v3 designs only; ideas and v2 are unchanged.
+3. The user asked for test renders under a $1 cap, one at a time (another agent's paid review shares the BFL account): photo 1 modern twice and contemporary once with the new wording, and one more bench photo with open balconies, with and without the sentence (photo 7 contemporary, the v3 picture the user ticked as invented). Results in `results.md`.
+4. **Held:** not merged into `main`. The user says yes first. Nothing else is merged into `main` unless the user asks; the other agents' branches (`v3/phase3`, `v3/phase2-ops`, `v3/phase4`) are merged later, one at a time, on the user's word.
 
