@@ -1,6 +1,6 @@
 # Phase 1 production deploy checklist
 
-**Release status:** the independent review in `docs/v3/review-phase1.md` found unresolved high-severity concurrency and budget limitations. The worktree's pre-existing cost-reservation fix is uncommitted and is not part of the review commits. Resolve the release risks, include and review the desired budget fix, and run the complete `npm test` in an environment where local test APIs are authorized before releasing. No deploy or production data access was performed as part of this review.
+**Release status (updated 2026-12-06):** the three high-severity findings of the independent review (`docs/v3/review-phase1.md`) are fixed in `ce6894b` and `29bbada`; the budget reservation is committed. One fault in the new slot retention was found when the fixes were merged, and is fixed in `5c32b5f`: a BFL refusal held its slot for 15 minutes. Findings 4–8 remain open product decisions; 9–12 are fixed. `npm test` on `main` with all of it (Phase 5 included): 232 passed, 0 failed, 1 skipped (needs a real MongoDB), of 233. No deploy or production data access was performed.
 
 ## Configuration
 
@@ -8,13 +8,14 @@
 - [ ] Explicitly set `BROKER=1` for a broker-on release. It already defaults to 1; remove any existing `BROKER=0` override when enabling it. Environment variables supplied by the service manager override `.env`.
 - [ ] Start with `BFL_MAX_CONCURRENT=22`, `BFL_MIN_CONCURRENT=8`, `BFL_P0_RESERVE=0`, `GEMINI_MAX_CONCURRENT=16`, `BROKER_SESSION_MAX_INFLIGHT=4`, `BROKER_MAX_WAIT_S=1200`, `SESSION_MAX_USD=3.00`, `GEMINI_IMAGE_USD=0.05`, and `TERUCON_INSTANCES=1`, unless the operator has chosen different values based on the account and desired trade-offs. These are the code defaults; adding them explicitly makes the deployment auditable. `SESSION_MAX_USD=0` disables the guard and `BROKER_MAX_WAIT_S=0` disables that waiting timeout.
 - [ ] Remove a stale `TERUCON_RENDER_WORKERS` override so the broker-on default is 512 and broker-off default is 64. A deliberately chosen lower override places a FIFO in front of the priority broker. Leave `BFL_BUSY_WAIT_S` at the established value if present: it still applies to direct calls, including the broker-off rollback and scripts.
-- [ ] Confirm BFL account limits and the billing assumptions with the provider independently. The cap is an estimate held in one process, resets at restart or eviction, and excludes Gemini text; it is not a billing guarantee. `BFL_MIN_CONCURRENT` must not exceed capacity available to this process if the account is shared.
+- [ ] Confirm BFL account limits and the billing assumptions with the provider independently. The session cap is kept on the session record (`spent_usd`; MongoDB keeps it across restarts). It counts estimates and excludes Gemini text; it is not a billing guarantee. `BFL_MIN_CONCURRENT` must not exceed capacity available to this process if the account is shared.
 
 ## Process and restart
 
 - [ ] Run exactly **one** API process using the BFL account: one replica, one worker, no Node cluster or process-manager multi-instance mode. Set `TERUCON_INSTANCES=1`, but verify the actual replica and worker counts: the setting only emits a warning when above one and does not enforce it. Coordinate any other scripts, playgrounds or services sharing the account.
-- [ ] Avoid overlapping old and new processes during rollout. Even after the old process exits, BFL may still be running accepted tasks; the new broker starts with empty counters and does not recover those tasks. If outstanding tasks cannot be confirmed complete, postpone traffic or start conservatively and monitor 429s; no fixed wait proves completion.
-- [ ] Confirm persistent Mongo and media are reachable in the deployment's normal operational procedure. Startup marks interrupted generation records and unfinished session work as interrupted/failed rather than replaying it; visitors may need to retry. In-memory store contents and spend counters are lost on restart.
+- [ ] Avoid overlapping old and new processes during rollout. Even after the old process exits, BFL may still be running accepted tasks; the new broker does not recover those tasks. If outstanding tasks cannot be confirmed complete, postpone traffic or monitor 429s; no fixed wait proves completion.
+- [ ] Expect slower renders for ten minutes after every start: the BFL lane runs at `BFL_MIN_CONCURRENT` (8 by default) and then returns to its normal limit.
+- [ ] Confirm persistent Mongo and media are reachable in the deployment's normal operational procedure. Startup marks interrupted generation records and unfinished session work as interrupted/failed rather than replaying it; visitors may need to retry. In-memory store contents, spend included, are lost on restart.
 
 ## First hour
 
@@ -26,4 +27,4 @@
 ## Rollback
 
 - [ ] For the fastest configuration rollback, set `BROKER=0` in the actual service environment, restart the **single** process without overlap, and verify the broker is off. This restores direct provider calls and the default 64 render workers, but is not exactly the prior code on all error paths; it removes the broker's concurrency control and session cost guard and restores the old BFL busy/fallback behavior. Existing accepted BFL tasks may still be active across the restart.
-- [ ] For a code rollback, use the normal release process to revert the appropriate Phase 1 commits in reverse dependency order, review the resulting diff, test it, and deploy it as a new revision. The five review fix commits are `a29df97`, `7727255`, `f231453`, `a1d6a07`, and `0180593` in reverse order. Reverting only those fixes does **not** remove Phase 1. Preserve the separate prompt hotfix if it is still wanted, and account for any later commits and the uncommitted budget change when preparing the rollback.
+- [ ] For a code rollback, use the normal release process to revert the appropriate Phase 1 commits in reverse dependency order, review the resulting diff, test it, and deploy it as a new revision. The review fix commits, newest first: `5c32b5f` (refusals), `29bbada`, `ce6894b`, `a29df97`, `7727255`, `f231453`, `a1d6a07` and `0180593`. Reverting only those fixes does **not** remove Phase 1. Preserve the separate prompt hotfix if it is still wanted, and account for any later commits (Phase 5 is on `main` too) when preparing the rollback.
