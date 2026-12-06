@@ -270,7 +270,8 @@ test('SCOPED_PROMPTS: the renders get the keep line and only the parts in scope'
     const prompts = fake.bflPrompts.slice(at).filter((p) => p.includes('ref_image_0'));
     assert.ok(prompts.length >= 4);
     for (const p of prompts) {
-      assert.match(p, /Keep exactly as in ref_image_0: the existing wall finish and colour/);
+      // The designs are on the v3 prompt by default, which names the photo "image 1"; v2 names it "ref_image_0".
+      assert.match(p, /Keep exactly as in (image 1|ref_image_0): the existing wall finish and colour/);
       assert.ok(!/base_cladding|ground_cladding/.test(p), 'accent only');
     }
   } finally { delete process.env.SCOPED_PROMPTS; }
