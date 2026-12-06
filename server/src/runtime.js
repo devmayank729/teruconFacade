@@ -6,7 +6,8 @@ import { brokerFromEnv } from './broker.js';
 import { env, envNum, envOn } from './config.js';
 import { StaleJob } from './errors.js';
 import { GenLog } from './genlog.js';
-import { defaultCatalogue } from './catalogue.js';
+import sharp from 'sharp';
+import { catalogueProducts, defaultCatalogue } from './catalogue.js';
 import { log } from './log.js';
 import { Media } from './media.js';
 import { createStore } from './store/index.js';
@@ -50,7 +51,9 @@ export class Runtime {
     this.locks = new KeyedMutex();
     this.genlog = new GenLog(this); // one record per render job, for the admin panel
     this._cat = null;
-    this._catT = 0;
+    this._swatches = new Map();
+    this._catRefresh = Promise.resolve();
+    this._catTimer = null;
     this.lastModels = {};
     this.stopping = false;
     this.handlers = {};
@@ -60,20 +63,45 @@ export class Runtime {
 
   async init() {
     await this.store.init();
+    await this.catalogue(true);
+    this._catTimer = setInterval(() => this.catalogue(true).catch((e) => log.warn('catalogue refresh failed: %s', errMessage(e))), 300000);
+    this._catTimer.unref?.();
     return this;
   }
 
   /** Serialise work on one session (a PATCH racing a photo read, two finals queued at once...). Not re-entrant. */
   lock(sid, fn) { return this.locks.run(sid, fn); }
 
+  /** Refresh in the background or after an admin write; renders read only the warmed snapshot. */
   async catalogue(fresh = false) {
-    if (fresh || !this._cat || now() - this._catT > 30) {
-      let cat = null;
-      try { cat = await this.store.getCatalogue(); } catch (e) { log.warn('catalogue read failed: %s', errMessage(e)); }
-      this._cat = cat || defaultCatalogue();
-      this._catT = now();
+    if (fresh || !this._cat) {
+      this._catRefresh = this._catRefresh.catch(() => {}).then(async () => {
+        let cat;
+        try { cat = (await this.store.getCatalogue()) || defaultCatalogue(); }
+        catch (e) { log.warn('catalogue read failed: %s', errMessage(e)); return this._cat || defaultCatalogue(); }
+        const swatches = new Map();
+        const limit = Math.max(0, Math.trunc(envNum('SWATCH_CACHE_SIZE', 64)));
+        for (const p of catalogueProducts(cat)) {
+          if (!p.img_key || swatches.size >= limit) continue;
+          try {
+            const data = await this.media.get(p.img_key);
+            if (data) swatches.set(p.id, await sharp(data).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).toColourspace('srgb').jpeg({ quality: 90 }).toBuffer());
+          } catch (e) { log.warn('swatch %s could not be warmed: %s', p.id, errMessage(e)); }
+        }
+        this._swatches = swatches;
+        this._cat = cat;
+        return cat;
+      });
+      return this._catRefresh;
     }
     return this._cat;
+  }
+
+  /** Return a warmed reference without touching media storage. */
+  swatch(pid) {
+    const data = this._swatches.get(pid);
+    if (data) { this._swatches.delete(pid); this._swatches.set(pid, data); }
+    return data || null;
   }
 
   async emit(sid, name, data) {
@@ -167,6 +195,7 @@ export class Runtime {
 
   async close() {
     this.stopping = true;
+    if (this._catTimer) clearInterval(this._catTimer);
     for (const st of this.queueWatch.values()) if (st.timer) clearTimeout(st.timer);
     this.queueWatch.clear();
     await Promise.race([Promise.all([this.jobs.onIdle(), this.renders.onIdle()]), new Promise((r) => setTimeout(r, 8000))]);

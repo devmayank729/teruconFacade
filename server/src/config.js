@@ -71,6 +71,8 @@ export const DEFAULTS = {
   TERUCON_VISION_THREADS: '',
   TRUST_PROXY: '',
   RATE_LIMIT: '1',
+  // Phase 2.1 / 2.4 / 3
+  SWATCH_CACHE_SIZE: '64',
 };
 
 export function env(name, dflt) {
