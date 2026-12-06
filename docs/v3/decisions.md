@@ -330,3 +330,23 @@ Found, **not changed**:
 
 - **With Phase 4 off (the default), answering "keep them as they are" does not stop new glazing.** All four designs got it and their render prompts listed it, next to "keep every window and door opening where it is". So the review note "stay exactly as they are" (`index.html:1755`) and "existing windows and doors untouched" are not fully true. `STRICT_SYSTEMS=1` blocks the new glazing. Agreed 2026-12-06: leave the "keep" wording until the Phase 4 review. If Phase 4 does not pass, soften it then, together with the general statements that windows are kept or locked (`index.html` lines 66, 125, 764, 1495 and 1810).
 - **"Maximum glazing, as you chose" is false when the customer also ticks "Overly commercial look".** The server lowers maximum to balanced for that dislike (`design.js` `pickGlass`). The old wording ("the amount you chose") had the same gap. A fix is one more condition in `glazeNow()` (maximum becomes balanced when `avoid` has `commercial`). Not made: not asked for.
+
+### D4.8 The paid Phase 4 review, 2026-12-06: stopped by BFL credits, cannot pass (nothing changed)
+
+Run folder `bench-out/review-2026-12-06T01-59-36` (UTC in the name; not committed). Started 07:29 IST on `b72fbb0` + `efc38e2` (main `27a45b0` merged), 10 photos, cap $10. Both sides drew designs on v3 with the inward edge; `FINAL_STRUCTURE_CHECK`, `REEL_CHECK` and `ART_DIRECTOR_REEL` were off; B was `STRICT_SYSTEMS` + director + scoped prompts.
+
+**BFL answered "HTTP 402 Insufficient credits" from 08:34 (photo 7, `contemporary B`) to the end.** Every later render tried BFL twice, then fell back to Gemini (attempt 3, 843x1264 against BFL's 1632x2432), or ended as a layout draft when that draft failed its check. The run did not stop for it: the script has no stop on a 402.
+
+| Photo | Drawn by | Usable for the vote |
+|---|---|---|
+| p01 to p06 | BFL, 48 renders, no retries, $0.10 each | yes |
+| p07 | 3 by BFL, 2 by Gemini, **3 are layout drafts** (`contemporary B`, `premium A`, `premium B`) | no |
+| p08 | all 8 by Gemini | no (not the production model) |
+| p09 | 6 by Gemini, then the $10 cap stopped it | not in the vote set |
+| p10 | not reached | not in the vote set |
+
+- The vote tool is offered 8 photos (p01 to p08). **6 are clean.** The pass mark needs 10 voted, so **the review cannot pass; this is not a failure of Phase 4 either.** No gate was changed.
+- Estimate shown by the run: $9.95 of $10. BFL's own cost for the 51 BFL renders was $5.10; from `p07 contemporary B` on, each render counted $0.25 in the estimate (two BFL attempts that cost nothing, plus a Gemini image). The Gemini images and the BFL balance are in the user's billing.
+- Art director, real Gemini, 18 calls (photos 1 to 9): **4 fell back to the solver (22%)**, all four by timeout at 9.3 s. Designs call median 4.27 s, max 9.31 s. First-idea call (what `ART_DIRECTOR_REEL` would add before the first idea) **median 4.26 s, max 9.3 s**. The smoke test earlier today had 0 of 10 over 9.3 s.
+- Found, **not changed:** `review.mjs` / `compare.mjs` keep drawing, and spending, after BFL answers 402. A stop on the first 402 ("BFL credits are empty") would have ended the run after photo 7 at about $5.20.
+- Options for the vote and the rest are in the report to the user; none was started.
