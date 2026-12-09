@@ -16,9 +16,10 @@ let fake, tmp, photos;
 
 // The amounts and model names below are FLUX 3's ($0.10 a design, $0.048 an idea, /v1/flux-3-image): these tests run the rollback
 // configuration (decisions.md D9). The default model, FLUX 3.1, has its own prices and request tests in flux31.test.js.
-const savedPaths = { BFL_FINAL_PATH: process.env.BFL_FINAL_PATH, BFL_REEL_PATH: process.env.BFL_REEL_PATH };
+const savedPaths = { BFL_FINAL_PATH: process.env.BFL_FINAL_PATH, BFL_REEL_PATH: process.env.BFL_REEL_PATH, FINAL_RESOLUTION: process.env.FINAL_RESOLUTION };
 before(async () => {
-  Object.assign(process.env, { BFL_FINAL_PATH: '/v1/flux-3-image', BFL_REEL_PATH: '/v1/flux-3-image' });
+  // and the 4 MP designs that price belongs to (the default is 1.5 MP since D11).
+  Object.assign(process.env, { BFL_FINAL_PATH: '/v1/flux-3-image', BFL_REEL_PATH: '/v1/flux-3-image', FINAL_RESOLUTION: '2k' });
   fake = await startFakeProviders({ timeScale: 0.05, seed: 7 });
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-compare-'));
   photos = path.join(tmp, 'photos');

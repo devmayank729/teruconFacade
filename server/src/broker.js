@@ -127,6 +127,8 @@ export class RenderBroker extends EventEmitter {
    * @param {() => Promise<boolean|void>|boolean|void} [opts.onStart]   once per job, just before the first provider call; false = drop the job
    * @param {number} [opts.estUsd]          estimated cost of one call
    * @param {object} [opts.meta]            filled with { wait_s, run_s, requeues, usd_est } for the generation log
+   * @param {number} [opts.busyPatienceS]   after this long since the provider's first "too many requests" answer to this job, reject it
+   *   with `lane_busy` so the caller can hand it to another provider (`opts.takeover`, a name for the log). 0 = stay in line.
    * @param {() => Promise<any>} fn
    */
   run(opts, fn) {
@@ -138,6 +140,8 @@ export class RenderBroker extends EventEmitter {
         id: ++this.seq, lane: opts.lane, sid: String(opts.sid ?? ''), priority: Number.isFinite(opts.priority) ? opts.priority : PRIORITY.FINAL,
         kind: opts.kind || 'job', item: opts.item ?? null, stale: opts.stale || null, onStart: opts.onStart || null,
         estUsd: Math.max(0, Number(opts.estUsd) || 0), meta: opts.meta || {}, fn, resolve, reject,
+        trace: opts.trace || null, who: String(opts.who || lane.name), // the flow trace of the render and the provider's name (read-only: it only reports)
+        busyPatienceS: Math.max(0, Number(opts.busyPatienceS) || 0), takeover: opts.takeover || '', busySince: null, // see _busy
         queuedAt: t, waitFrom: t, waitS: 0, requeues: 0, started: false, charged: 0, notBefore: 0, timer: null, pickSeq: 0, state: 'waiting',
       };
       if (this.closed) {
@@ -156,9 +160,14 @@ export class RenderBroker extends EventEmitter {
     job.state = 'waiting';
     job.waitFrom = this.now();
     lane.waiting.push(job);
-    if (this.maxWaitS > 0) {
-      const left = Math.max(0, this.maxWaitS - job.waitS);
-      job.timer = this._setTimeout(() => this._timeout(lane, job), left * 1000);
+    let left = this.maxWaitS > 0 ? Math.max(0, this.maxWaitS - job.waitS) : Infinity;
+    let code = 'lane_timeout';
+    if (job.busySince !== null) { // the provider already refused it once and someone else can take it: do not outlast that patience in line
+      const patience = Math.max(0, job.busySince + job.busyPatienceS - this.now());
+      if (patience < left) { left = patience; code = 'lane_busy'; }
+    }
+    if (Number.isFinite(left)) {
+      job.timer = this._setTimeout(() => this._timeout(lane, job, code), left * 1000);
       job.timer?.unref?.();
     }
   }
@@ -169,17 +178,25 @@ export class RenderBroker extends EventEmitter {
     if (job.timer) { this._clearTimeout(job.timer); job.timer = null; }
   }
 
-  _timeout(lane, job) {
+  _timeout(lane, job, code = 'lane_timeout') {
     job.timer = null;
     if (!lane.waiting.includes(job)) return;
     this._leave(lane, job);
     job.waitS += this.now() - job.waitFrom;
+    this._giveUp(lane, job, code);
+  }
+
+  /** Reject a job that is neither waiting nor running any more: it waited too long, or the provider stayed busy too long. */
+  _giveUp(lane, job, code) {
     lane.c.rejected++;
     this._sess(job.sid).rejected++;
     this._finishMeta(job, 0);
-    this._emit('rejected', job, { code: 'lane_timeout' });
-    log.warn('broker %s: job %s (sid %s, prio %d) waited %ss for a slot: giving up (lane_timeout)', lane.name, job.kind, job.sid.slice(0, 8), job.priority, r1(job.waitS));
-    job.reject(new BrokerReject('lane_timeout', `waited ${Math.round(job.waitS)}s for a free ${lane.name} slot`));
+    this._emit('rejected', job, { code });
+    const why = code === 'lane_busy'
+      ? `${lane.name} is still answering "too many requests" and waiting on would pass the ${job.busyPatienceS}s limit: handing over to ${job.takeover || 'another provider'}`
+      : `waited ${Math.round(job.waitS)}s for a free ${lane.name} slot`;
+    log.warn('broker %s: job %s (sid %s, prio %d) gave up (%s): %s', lane.name, job.kind, job.sid.slice(0, 8), job.priority, code, why);
+    job.reject(new BrokerReject(code, why));
     this._pump(lane); // the job that left may have been holding others back
   }
 
@@ -251,6 +268,7 @@ export class RenderBroker extends EventEmitter {
     const p0 = lane.waiting.filter((j) => j.priority === 0).length;
     log.info('broker %s start prio=%d sid=%s kind=%s item=%s waited=%ss p0_waiting=%d in_flight=%d/%d queued=%d', lane.name, job.priority,
       job.sid.slice(0, 8), job.kind, job.item ?? '-', r1(job.waitS), p0, lane.inFlight.size, lane.eff, lane.waiting.length);
+    if (job.trace && job.waitS >= 2) job.trace.wait(job.who, `a ${lane.name} slot is free after ${r1(job.waitS)} s in line (${lane.inFlight.size}/${lane.eff} in flight, ${lane.waiting.length} still waiting): the call goes out now`);
     this._emit('pick', job, { p0_waiting: p0, waited_s: r2(job.waitS) });
     this._execute(lane, job).catch((e) => log.error('broker %s: internal error: %s', lane.name, errMessage(e)));
   }
@@ -369,8 +387,17 @@ export class RenderBroker extends EventEmitter {
     job.requeues++;
     const delay = Math.max(1, e.retryAfterS || 0, Math.min(10, 1.5 * 2 ** (job.requeues - 1)) * (0.85 + this.random() * 0.4));
     job.notBefore = t + delay;
+    if (job.busyPatienceS > 0) {
+      job.busySince ??= t;
+      if (t + delay - job.busySince > job.busyPatienceS) { // the next try would be past the patience: do not make the visitor wait for it
+        this._giveUp(lane, job, 'lane_busy');
+        return;
+      }
+    }
     this._emit('busy', job, { retry_in_s: r2(delay) });
     log.info('broker %s: busy answer for %s sid=%s; back in line, retry in %ss (requeue %d)', lane.name, job.kind, job.sid.slice(0, 8), r1(delay), job.requeues);
+    job.trace?.wait(job.who, `${lane.name} answered "too many requests" (HTTP 429): back in line, trying again in ${r1(delay)} s (busy answer ${job.requeues}; `
+      + (job.busyPatienceS > 0 ? `${job.takeover} takes over after ${job.busyPatienceS} s of this)` : 'no other provider is tried while the job is in this line)'));
     this._enter(lane, job);
     this._later(lane, delay);
     this._pump(lane);
@@ -531,6 +558,7 @@ export function brokerFromEnv(extra = {}) {
     lanes: {
       bfl: { limit: envNum('BFL_MAX_CONCURRENT', 22), min: envNum('BFL_MIN_CONCURRENT', 8), reserve: envNum('BFL_P0_RESERVE', 0), defaultRunS: 30 },
       gemini: { limit: envNum('GEMINI_MAX_CONCURRENT', 16), min: 4, defaultRunS: 8 },
+      wavespeed: { limit: envNum('WAVESPEED_MAX_CONCURRENT', 10), min: 2, defaultRunS: 30 },
     },
     perSessionMax: envNum('BROKER_SESSION_MAX_INFLIGHT', 4), sessionMaxUsd: envNum('SESSION_MAX_USD', 3), maxWaitS: envNum('BROKER_MAX_WAIT_S', 1200),
     ...extra,

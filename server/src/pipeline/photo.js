@@ -110,6 +110,7 @@ export const photoJob = {
       ...dims, issues, outline_url_mediakey: k.outline,
     });
     sess = await rt.store.getSession(sid);
+    rt.dispatch('sign_spots', sid, pid); // signs already on the building, for the name sign (never waited for)
     await maybeRenderReel(rt, sid, sess);
     if (getPath(sess, 'flags.finals_started')) await queueFinals(rt, sid);
   },

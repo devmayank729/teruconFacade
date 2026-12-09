@@ -5,11 +5,13 @@ import * as np from './np.js';
 import { loadNpz } from '../npz.js';
 import { loadRgb, lanczosResize } from './image.js';
 import {
-  WORK_SIDE, SKY, WALL, buildingLevels, buildingWidth, buildZones, componentList, floorBands, floorMasks, levelHeights,
+  WORK_SIDE, SKY, WALL, OTHER, WINDOW, DOOR, RAILING, COLUMN, TREE, SIGN, GROUND,
+  buildingLevels, buildingWidth, buildZones, componentList, floorBands, floorMasks, levelHeights,
   mainBuildingMask,
 } from './perception.js';
 import { editRegion, floorIndices, maskBbox1000 } from './compose.js';
 import { levelsToBands, refitLevels } from './floors.js';
+import { floorsZone } from './floorzone.js';
 import { clamp, pyRound } from '../util.js';
 
 const f32 = Math.fround;
@@ -122,9 +124,11 @@ export function regionFor(ctx, brief) {
 export const CANVAS_PIXELS = { '768sq': 589_000, '1k': 1_000_000, '1.5k': 2_000_000, '2k': 4_000_000, '4k': 4_150_000 };
 
 /** Output size for a photo of w x h at a resolution tier: the photo's own aspect, about the tier's pixel count, sides a
- *  multiple of 16. Small uploads are enlarged to it, large ones reduced. */
+ *  multiple of 16. Small uploads are enlarged to it, large ones reduced. A size may also be given in megapixels ("1.5MP"): the
+ *  providers' size names do not mean the same pixel counts as the tiers here ("1.5k" here is 2 MP, BFL's FLUX 3.1 "1.5K" is 1.5 MP). */
 export function canvasSize(w, h, resolution) {
-  const budget = CANVAS_PIXELS[String(resolution)] ?? CANVAS_PIXELS['2k'];
+  const mp = /^(\d+(?:\.\d+)?)mp$/i.exec(String(resolution));
+  const budget = mp && Number(mp[1]) > 0 ? Number(mp[1]) * 1e6 : (CANVAS_PIXELS[String(resolution)] ?? CANVAS_PIXELS['2k']);
   const s = Math.sqrt(budget / Math.max(1, w * h));
   return [Math.max(256, Math.trunc(Math.trunc(w * s) / 16) * 16), Math.max(256, Math.trunc(Math.trunc(h * s) / 16) * 16)];
 }
@@ -149,11 +153,85 @@ const notMask = (m) => np.not(m);
 const andMask = np.and;
 const orMask = np.or;
 
+// FLOOR_ZONE=bands brings back the old cut (each pixel's own height); the default reads the floor as a strip between slab lines
+// (floorzone.js), poles and props standing in front of the wall included.
 function floorsMask(main, V, bands, floors, h, w) {
-  const fm = floorMasks(main, V, bands);
-  const out = new Uint8Array(main.length);
-  for (const i of floorIndices(floors, fm.length)) for (let p = 0; p < out.length; p++) if (fm[i][p]) out[p] = 1;
-  return out;
+  if (process.env.FLOOR_ZONE === 'bands') {
+    const fm = floorMasks(main, V, bands);
+    const out = new Uint8Array(main.length);
+    for (const i of floorIndices(floors, fm.length)) for (let p = 0; p < out.length; p++) if (fm[i][p]) out[p] = 1;
+    return out;
+  }
+  return floorsZone(main, V, bands, floorIndices(floors, bands.length), h, w);
+}
+
+// A floor edit changes the facade between its slab lines and nothing else. The perception's "building" also takes in the tree beside
+// it, and the strip runs over the tree and over a neighbour across a gap: the model then draws on them, which is new picture the
+// photo never had. So for a floor scope the strip keeps to wall, window, door, railing, column and sign pixels (not the sky, the
+// ground, people, cars or trees the mask took in), stays a rim clear of foliage (its mask edge is soft), and drops pieces cut off
+// from the main strip (the neighbour). A plain silhouette against the sky is the building's own edge and is not touched.
+// FLOOR_EDGE=off turns it off; a strip that would shrink to under 40% of itself is left alone (an odd photo, not a rule to force).
+const FACADE_LABELS = new Set([OTHER, WALL, WINDOW, DOOR, RAILING, COLUMN, SIGN]);
+const EDGE_RIM = 0.012; // of the work width, around foliage
+export function facadeOnly(sel, A, h, w) {
+  if (process.env.FLOOR_EDGE === 'off') return sel;
+  const n = h * w, facade = new Uint8Array(n), tree = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { facade[i] = A.building[i] && FACADE_LABELS.has(A.labels[i]) ? 1 : 0; tree[i] = A.labels[i] === TREE ? 1 : 0; }
+  const foliage = cv.dilateDisk(tree, h, w, Math.max(2, Math.round(EDGE_RIM * w)));
+  const cut = andMask(andMask(sel, facade), notMask(foliage));
+  const was = np.count(sel), now = np.count(cut);
+  if (!was || now < 0.4 * was) return sel;
+  // pieces joined to the strip only by something thin (a pole across the gap) are separate: open first, judge the pieces, then give
+  // back what the opening took off the pieces that stay
+  const r = Math.max(2, Math.round(0.01 * w));
+  const opened = morph(cut, h, w, 'open', r);
+  const { cc, items } = componentList(opened, h, w, 1);
+  if (!items.length) return sel;
+  const biggest = items.reduce((a, b) => (b.area > a.area ? b : a));
+  const keep = new Uint8Array(Math.max(...items.map((it) => it.id)) + 1);
+  for (const it of items) if (it.area >= 0.25 * biggest.area) keep[it.id] = 1;
+  const kept = new Uint8Array(n);
+  for (let i = 0; i < n; i++) kept[i] = opened[i] && cc[i] > 0 && keep[cc[i]] ? 1 : 0;
+  const strip = andMask(cut, morph(kept, h, w, 'dilate', r + 1));
+  return trimTails(strip, A, h, w);
+}
+
+/** Where the strip thins out at its ends AND something that is not the facade takes a good part of those columns (sky, foliage,
+ *  ground, or no depth on the facade plane: scaffold frames over open sky), the strip is not the facade any more (a tree in front,
+ *  a gap, a neighbour behind). Those columns, from the first one that stays that way for a stretch, are given back to the photo.
+ *  A strip that merely gets thinner (a facade seen at an angle) keeps its far end: only the photo's own labels can cut it. */
+function trimTails(strip, A, h, w) {
+  let y0 = h, y1 = -1;
+  const cols = new Float32Array(w);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (strip[y * w + x]) { cols[x]++; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (y1 < y0) return strip;
+  const rows = y1 - y0 + 1, k = Math.max(3, Math.round(0.02 * w) | 1), sm = new Float32Array(w), away = new Float32Array(w);
+  for (let x = 0; x < w; x++) {
+    let a = 0, c = 0; for (let d = -(k >> 1); d <= k >> 1; d++) { const xx = x + d; if (xx >= 0 && xx < w) { a += cols[xx]; c++; } } sm[x] = a / c;
+    let o = 0;
+    for (let y = y0; y <= y1; y++) {
+      const i = y * w + x, l = A.labels[i];
+      if (l === SKY || l === TREE || l === GROUND || !A.building[i] || !Number.isFinite(A.v[i])) o++; // no depth = not on the facade plane
+    }
+    away[x] = o / rows;
+  }
+  const pos = Array.from(sm).filter((v) => v > 0).sort((a, b) => a - b);
+  if (pos.length < 10) return strip;
+  const typical = pos[pos.length >> 1];
+  let c = 0; for (let x = 1; x < w; x++) if (sm[x] > sm[c]) c = x;
+  const bad = (x) => sm[x] < 0.8 * typical && away[x] >= 0.25;
+  const run = Math.max(2, Math.round(0.01 * w));
+  const edgeOf = (dir) => { // first column outward from the centre that stays bad for `run` columns; the strip ends just before it
+    for (let x = c; x >= 0 && x < w; x += dir) {
+      let ok = true; for (let t = 0; t < run; t++) { const xx = x + dir * t; if (xx < 0 || xx >= w || !bad(xx)) { ok = false; break; } }
+      if (ok) return x - dir;
+    }
+    return dir > 0 ? w - 1 : 0;
+  };
+  const lo = edgeOf(-1), hi = edgeOf(1);
+  const out = new Uint8Array(strip.length);
+  for (let y = 0; y < h; y++) for (let x = lo; x <= hi; x++) out[y * w + x] = strip[y * w + x];
+  return np.count(out) >= 0.6 * np.count(strip) ? out : strip; // a trim that takes most of the strip is not a tail
 }
 
 /** Where the render replaces the photo, on the work-size grid, plus what the prompt needs to describe it. */
@@ -171,13 +249,14 @@ export function renderZone(ctx, brief) {
   const bands = ctx.summary.bands || [];
   const total = Math.trunc(Number(ctx.summary.floors) || bands.length || 0);
   const info = { mode, total };
-  let sel = null;
+  let sel = null, floorEdit = false;
   if (ctx.userMask) {
     info.mode = 'mask';
     sel = andMask(ctx.userMask, main);
     if (mode === 'floors' && scope.floors && scope.floors.length) sel = andMask(sel, floorsMask(main, A.v, bands, scope.floors, h, w));
   } else if (mode === 'floors' && Array.isArray(scope.floors) && scope.floors.length) {
-    sel = floorsMask(main, A.v, bands, scope.floors, h, w);
+    sel = facadeOnly(floorsMask(main, A.v, bands, scope.floors, h, w), A, h, w);
+    floorEdit = process.env.FLOOR_EDGE !== 'off';
     info.floors = floorIndices(scope.floors, bands.length);
   } else if (mode === 'zones' && Array.isArray(scope.zones) && scope.zones.length) {
     sel = new Uint8Array(n);
@@ -193,7 +272,8 @@ export function renderZone(ctx, brief) {
     box = maskBbox1000(main, h, w);
   } else {
     const openAir = notMask(full);
-    zone = orMask(sel, andMask(morph(sel, h, w, 'dilate', Math.trunc(0.012 * diag)), openAir));
+    // a floor edit has no margin of open air: nothing is drawn where the photo shows sky or a neighbour
+    zone = floorEdit ? sel : orMask(sel, andMask(morph(sel, h, w, 'dilate', Math.trunc(0.012 * diag)), openAir));
     zone = orMask(zone, morph(region.cleanup, h, w, 'dilate', Math.trunc(0.004 * diag)));
     align = notMask(morph(zone, h, w, 'dilate', Math.trunc(0.01 * diag)));
     // Judge camera drift on the surroundings: floors that were not chosen are the photo's own pixels anyway

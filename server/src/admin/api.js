@@ -53,7 +53,7 @@ export function mountAdminApi(app, rt, { ApiError, guard }) {
       now: at, hours, since,
       server: {
         store: rt.storeKind, uptime_s: Math.round(at - startedAt), retention_days: genRetentionDays(), session_ttl_days: Number(env('SESSION_TTL_DAYS')) || 30,
-        image_models: { bfl: rt.bfl.enabled, gemini: !!rt.gemini.enabled }, trust_proxy: !!app.get('trust proxy'), queues,
+        image_models: { bfl: rt.bfl.enabled, wavespeed: !!rt.wavespeed?.enabled, gemini: !!rt.gemini.enabled }, trust_proxy: !!app.get('trust proxy'), queues,
         broker: rt.broker ? rt.broker.stats() : false,
       },
       totals: summarize(rows, at),

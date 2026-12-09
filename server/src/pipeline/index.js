@@ -9,6 +9,7 @@ import { designQuestion, direct } from './director.js';
 import { crmJob, estimateJob, finalJob, hdJob, queueFinals } from './finals.js';
 import { photoJob, referenceJob } from './photo.js';
 import { addReelRound, reelJob } from './reel.js';
+import { signJob, signSpotsJob } from './sign.js';
 
 /** Ask the art director outside any request and any session lock, then plan: the designs ('finals') or the first ideas. */
 export const directJob = {
@@ -37,7 +38,7 @@ export const directJob = {
 };
 
 export function registerJobs(rt) {
-  rt.handlers = { photo: photoJob, reference: referenceJob, reel: reelJob, final: finalJob, estimate: estimateJob, hd: hdJob, crm: crmJob, direct: directJob };
+  rt.handlers = { photo: photoJob, reference: referenceJob, reel: reelJob, final: finalJob, estimate: estimateJob, hd: hdJob, crm: crmJob, direct: directJob, sign: signJob, sign_spots: signSpotsJob };
   return rt;
 }
 

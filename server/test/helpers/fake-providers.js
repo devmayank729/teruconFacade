@@ -341,6 +341,7 @@ export async function startFakeProviders(opts = {}) {
     env: () => ({
       BFL_API_KEY: 'bfl-fake-key', BFL_BASE: base, GEMINI_API_KEY: 'gem-fake-key', GEMINI_BASE: base,
       PERCEPTION_URL: `${base}/gpu`, MODAL_PROXY_TOKEN_ID: 'wk-fake', MODAL_PROXY_TOKEN_SECRET: 'ws-fake', CRM_WEBHOOK_URL: `${base}/crm`,
+      WAVESPEED_API_KEY: '', // blank = that step is skipped: a real key in the shell must never be reached by a test (test/helpers/fake-wavespeed.js)
     }),
     /** Change what the fakes answer while running ({ lettering, facts }). */
     set: (o) => Object.assign(state, o),

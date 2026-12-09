@@ -135,6 +135,7 @@ export async function review(args, out) {
           const res = await renderOnPhoto(rt, {
             sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'),
             maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag: `${id} ${v} ${name}`, scoped: name === 'B',
+            chain: ['bfl', 'gemini'], // the providers a design had before the fallback chain: no new one (WaveSpeed, Klein) enters a blind review
           });
           if (spend.hit || (res.preview && !res.attempts)) { broken = true; break; }
           images[name][v] = res.display;

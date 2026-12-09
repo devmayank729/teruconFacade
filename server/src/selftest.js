@@ -202,7 +202,7 @@ export async function selftestRender(cat, specs, outDir = '') {
   await media.put(`s/${sid}/photo/${pid}/orig.jpg`, origJpeg);
   const bfl = new FakeBFL();
   const vision = new VisionPool(0);
-  const rt = new Runtime({ store, media, bfl, vision, gemini: { enabled: false, mode: false } });
+  const rt = new Runtime({ store, media, bfl, vision, gemini: { enabled: false, mode: false }, wavespeed: { enabled: false } }); // offline whatever the shell exports
   rt.catalogue = async () => cat;
   const sess = { _id: sid, photo: { photo_id: pid } };
   const inputs = { ...base, cacheKey: 'st2' };
@@ -240,7 +240,7 @@ export async function apitest(port = 8765) {
   const { start } = await import('./server.js');
   const { runContract } = await import('../test/contract/run.mjs');
   const keep = { ...process.env };
-  for (const k of ['BFL_API_KEY', 'GEMINI_API_KEY', 'MONGO_URI', 'PERCEPTION_URL', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON']) delete process.env[k];
+  for (const k of ['BFL_API_KEY', 'WAVESPEED_API_KEY', 'GEMINI_API_KEY', 'MONGO_URI', 'PERCEPTION_URL', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON']) delete process.env[k];
   process.env.SIGNING_KEY ||= 'apitest-key-0123456789abcdef';
   process.env.ADMIN_TOKEN ||= 'admin-test-token-0123456789';
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-apitest-'));

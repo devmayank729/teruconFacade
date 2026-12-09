@@ -11,7 +11,7 @@ export const REEL_ROUND = 4;        // ideas per round
 export const MAX_REEL_ITEMS = 16;   // four rounds per session at most (each idea is one paid render)
 export const REEL_BUSY_S = 240;     // "More ideas" waits while the last round is still rendering, but never longer than this
 export const REEL_MIN_SIDE = 1024;  // small uploads are upscaled to this long side before the reel render
-export const HD_MIN_SIDE = 1800;    // a final at least this long on its long side is its own HD download
+export const HD_MIN_SIDE = 1200;    // a final at least this long on its long side is its own HD download (the designs are 1.5 MP or more: 1216 px square at least)
 export const DISPLAY_SIDE = 1600;   // long side of the copy the results page shows (the full render is the HD file)
 export const BUSY_FINAL = ['queued', 'rendering', 'retrying', 'checking'];
 

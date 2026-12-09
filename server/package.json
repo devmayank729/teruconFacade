@@ -14,13 +14,15 @@
     "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
     "test:mongo": "node --test test/store.test.js",
     "selftest": "node src/cli.js selftest",
-    "apitest": "node src/cli.js apitest"
+    "apitest": "node src/cli.js apitest",
+    "demo:flow": "node scripts/flow-demo.mjs"
   },
   "dependencies": {
     "@techstark/opencv-js": "^5.0.0-release.1",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
+    "harfbuzzjs": "^1.6.4",
     "helmet": "^8.3.0",
     "mongodb": "^7.9.1",
     "multer": "^2.5.0",

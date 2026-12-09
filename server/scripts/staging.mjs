@@ -123,6 +123,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   Object.assign(process.env, { SIGNING_KEY: 'staging-signing-key-0123456789abcdef', ADMIN_TOKEN: 'staging-admin-token-0123456789', RATE_LIMIT: '0', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'terucon-staging-')) });
   delete process.env.MONGO_URI; // a MemoryStore: nothing touches a database
+  process.env.RENDER_CHAIN = 'bfl,klein,gemini'; // this run's money cap counts BFL's reported cost: WaveSpeed spend would be outside it
   const { start } = await import('../src/server.js');
   const app = await start({ port: 0, settings: false, background: false });
   const base = `http://127.0.0.1:${app.port}`, rt = app.rt;

@@ -18,6 +18,7 @@ import { contentTypeFor } from './media.js';
 import { warmPerception, perceptionHeaders, remoteStatus } from './pipeline/analyze.js';
 import { MAX_PHOTO, MAX_REEL_ITEMS, MAX_SMALL, MIN_PHOTO_SIDE, REEL_BUSY_S, photoKeys } from './pipeline/common.js';
 import { queueFinalsLocked } from './pipeline/finals.js';
+import { queueSigns } from './pipeline/sign.js';
 import { addReelRound, ensureReel, reelPublic, trimReelToFirstRound } from './pipeline/reel.js';
 import { siteRouter } from './site.js';
 import {
@@ -47,6 +48,7 @@ export function snapshot(sess) {
     finals[v] = !f ? { status: 'idle' } : {
       status: f.status, attempt: f.attempt || 0, url_mediakey: f.url_mediakey || '', preview: f.preview || false,
       products: f.products || [], hd_mediakey: f.hd_mediakey || '', ...(f.spec?.title ? { title: f.spec.title, why: f.spec.why } : {}),
+      sign: f.sign ?? null,
     };
   }
   return { session_id: sess._id, door: sess.door ?? null, brief: sess.brief ?? null, photo, reel, finals, estimate: sess.estimate ?? null, last_event_id: sess.seq || 0 };
@@ -156,6 +158,7 @@ export function createApp(rt) {
     sessions: limiter('SESSIONS', 10 * 60_000, 120),
     uploads: limiter('UPLOADS', 10 * 60_000, 60),
     quotes: limiter('QUOTES', 10 * 60_000, 20),
+    warm: limiter('WARM', 10 * 60_000, 120),
     adminFails: limiter('ADMIN_FAILS', 15 * 60_000, 20, { skipSuccessfulRequests: true }),
   };
 
@@ -223,17 +226,26 @@ export function createApp(rt) {
     if (!adminOk(req)) return res.json(out); // the detail (project, service-account email, GPU wake-up) is for the admin only
     const remote = !!env('PERCEPTION_URL');
     Object.assign(out, {
-      bfl: rt.bfl.enabled, gemini: rt.gemini.mode, signing_key: !!env('SIGNING_KEY'),
+      bfl: rt.bfl.enabled, wavespeed: !!rt.wavespeed?.enabled, gemini: rt.gemini.mode, render_chain: env('RENDER_CHAIN'), signing_key: !!env('SIGNING_KEY'),
       perception_mode: remote ? 'modal gpu api' + (Object.keys(perceptionHeaders()).length ? '' : ' (no proxy token set)') : 'local heuristics',
       perception: Object.keys(rt.lastModels).length ? rt.lastModels : 'not used yet',
       vision: rt.vision.stats, queues: { jobs: { running: rt.jobs.running, waiting: rt.jobs.pending }, renders: { running: rt.renders.running, waiting: rt.renders.pending } },
     });
     if (req.query.deep === '1' && typeof rt.bfl.snapshot === 'function') out.bfl_stats = rt.bfl.snapshot();
+    if (req.query.deep === '1' && typeof rt.wavespeed?.snapshot === 'function' && rt.wavespeed.enabled) out.wavespeed_stats = rt.wavespeed.snapshot();
     out.broker = rt.broker ? rt.broker.stats() : false; // the render broker's lanes: in flight, queued per priority, effective limit, 429s
     if (req.query.deep === '1' && remote) {
       try { out.perception = await remoteStatus(); } catch (e) { out.perception = `unavailable: ${e.name}`; }
     }
     res.json(jsonable(out));
+  });
+
+  // The page calls this as soon as it opens, so the GPU boots while the visitor is still on the front page. The browser never talks to
+  // Modal itself (the proxy token stays here). POST, so that crawlers, link previews and caches do not wake or swallow it. No session
+  // and no auth: warmPerception() pings at most once a minute for everybody, and nothing is sent without PERCEPTION_URL.
+  app.post('/warm', rl.warm, (req, res) => {
+    warmPerception();
+    res.status(204).end();
   });
 
   app.get('/catalogue', async (req, res) => {
@@ -278,6 +290,7 @@ export function createApp(rt) {
       if (getPath(s, 'flags.finals_started')) { // the page sends start_finals on entering the review step
         const changed = await queueFinalsLocked(rt, sid);
         await ensureReel(rt, sid); // normally planned at upload already; this covers a session without one
+        queueSigns(rt, sid, await rt.store.getSession(sid)); // a new name or look: redrawn on the finished designs
         return changed;
       }
       return [];

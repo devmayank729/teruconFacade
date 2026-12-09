@@ -46,6 +46,19 @@ const KEEP_OPEN = 'Keep open terraces and balconies open, with their railings, a
   + 'do not enclose any of them with glass or walls.';
 const num = (x) => (Number.isInteger(x) ? String(x) : String(x)); // Python prints 12.0 for a float; the port prints 12
 
+// A glass-only pick (spec.keep_walls) changes the glazing and nothing else. The styles' own captions name materials (fins or battens,
+// natural stone, a double-height glazed entrance), and a model draws what a caption names. So for such a spec the v3 prompts name
+// glass only and say that nothing else changes. v2 stays byte for byte what it was (the prompts-v2 fixture is the baseline of the
+// review runs): the ideas, which run on v2 by default, keep the style caption until they move to v3.
+const GLASS_MOOD = {
+  modern: 'a crisp modern look, with long horizontal glazing lines and strong light-dark contrast',
+  contemporary: 'a light, warm contemporary look, with generous glazed bays',
+  minimalist: 'a calm minimalist look, with a single clean glazed panel',
+  premium: 'a refined premium look, with deep-framed glazing',
+};
+const glassMood = (spec) => GLASS_MOOD[spec.variant] || 'a clean, well-proportioned look';
+const GLASS_ONLY_RULE = 'nothing else changes: add no fins, battens, louvres, screens, timber or stone';
+
 export function productDesc(p, cat, layout, image = null) {
   const sysd = catalogueSystem(cat, p.system);
   const [mw, mh, kind] = moduleOf(p, sysd, layout);
@@ -115,6 +128,7 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
   const total = Math.trunc(Number(scope.total) || 0);
   const sel = [...new Set((scope.floors || []).map((i) => Math.trunc(Number(i))))].sort((a, b) => a - b);
   const groundIn = mode !== 'floors' || sel.includes(0);
+  const glassOnly = !!spec.keep_walls && version === 'v3';
   const lines = [version === 'v3'
     ? `Image 1 is a photograph of a real building. ${RECLAD} ${KEEP_OPEN} Show the same photograph of the main building `
       + '<renovate> after this work, as an architect\'s finished project photograph taken from exactly the same spot.'
@@ -146,7 +160,9 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
   else lines.push('Replace the existing wall finish with the new cladding.');
   const mt = moveText(spec, cat);
   if (mt) lines.push(mt + ' This idea must be obvious at first glance; it is what makes this design different.');
-  lines.push(`${mt ? 'Mood' : 'Design concept'}: ${style.caption}. Make the ${mt ? 'idea' : 'concept'} `
+  lines.push(glassOnly
+    ? `Design concept: ${glassMood(spec)}. Make the glazing read clearly at a glance: clean glazing lines, slim dark frames and neat reveals.`
+    : `${mt ? 'Mood' : 'Design concept'}: ${style.caption}. Make the ${mt ? 'idea' : 'concept'} `
     + 'read clearly at a glance: real material texture, crisp panel joints and edges, neat window surrounds '
     + 'and reveals, finished slab edges and soffits, a finished parapet'
     + (groundIn ? ' and a clean, well-detailed ground floor and entrance.' : '.'));
@@ -165,7 +181,7 @@ export function compileFinalPrompt(spec, cat, scope, attempt = 0, swatchRows = n
     + 'neighbouring buildings, boundary walls, sky, trees and street'
     + ((remove || []).includes('people') || (remove || []).includes('vehicles') ? '.' : ', vehicles and people.'));
   lines.push('Rules: use only the listed materials and colours; no extra floors and no new openings except the '
-    + 'listed glass; no text, letters, numbers, logos or signage. A sharp, high-resolution '
+    + `listed glass; ${glassOnly ? `${GLASS_ONLY_RULE}; ` : ''}no text, letters, numbers, logos or signage. A sharp, high-resolution `
     + 'architectural photograph in natural daylight, with real material texture, crisp joints, natural '
     + 'shadows and reflections consistent with the photo.');
   lines.push(...keepLines(spec, version === 'v3' ? 'image 1' : 'ref_image_0'));
@@ -204,6 +220,7 @@ export function compileReelPrompt(spec, cat, niche, floors, brief = null, { prom
  *  itself. The design move leads, so the four ideas differ in composition, not only in colour. */
 export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2', attempt = 0, swatchImages = {}, promptGuard = {} } = {}) {
   const style = STYLE_PRESETS[spec.variant];
+  const glassOnly = !!spec.keep_walls && version === 'v3';
   const mt = moveText(spec, cat);
   return guardedPrompt([
     version === 'v3'
@@ -214,14 +231,17 @@ export function compileReelPhotoPrompt(spec, cat, brief = null, { version = 'v2'
     + 'of floors; the position and size of every window, door and balcony; the neighbouring buildings, sky, trees '
     + 'and street.',
     ...(mt ? [mt + ' This idea must be obvious at first glance; it is what makes this design different.'] : []),
-    `${mt ? 'Mood' : 'Design concept'}: ${style.caption}. Make the ${mt ? 'idea' : 'concept'} read clearly `
-    + 'at a glance: real material texture, crisp panel joints and edges, neat window surrounds and reveals, a '
-    + 'finished parapet and a clean, well-detailed ground floor and entrance.',
+    glassOnly
+      ? `Design concept: ${glassMood(spec)}. Make the glazing read clearly at a glance: clean glazing lines, slim dark frames and neat reveals.`
+      : `${mt ? 'Mood' : 'Design concept'}: ${style.caption}. Make the ${mt ? 'idea' : 'concept'} read clearly `
+      + 'at a glance: real material texture, crisp panel joints and edges, neat window surrounds and reveals, a '
+      + 'finished parapet and a clean, well-detailed ground floor and entrance.',
     'Facade elements:', dumps(reelRows(spec, cat, swatchImages)),
     ...visitorLines(brief),
     'Show the building completed and cared for: remove scaffolding, bamboo poles, construction fencing and '
     + 'sheeting, loose cables, debris and stains.',
-    'Rules: use only the listed materials and colours; do not add floors or new openings; no text, letters, '
+    'Rules: use only the listed materials and colours; do not add floors or new openings; '
+    + `${glassOnly ? `${GLASS_ONLY_RULE}; ` : ''}no text, letters, `
     + 'numbers, logos or signage on the building. Photorealistic architectural photograph in soft daylight, sharp '
     + 'detail, natural shadows and reflections.',
     ...keepLines(spec, 'image 1'),

@@ -299,6 +299,42 @@ export class Gemini {
     return Gemini.cleanSceneFacts(out || {});
   }
 
+  static SIGN_PLACES = ['front', 'top', 'entrance', 'replace'];
+
+  /** Signs already on the main building, for the sign renderer (vision/sign.js): a new sign covers the largest one, so
+   *  two never show. Only this is asked: on an unfinished photo the plain bands, the main face and even the entrance a
+   *  sign would sit on do not exist yet (they appear in the designs), and boxes for them made the placement worse.
+   *  `recommended` is kept as information only. Boxes are box_2d [ymin, xmin, ymax, xmax] on 0..1000. */
+  async signSpots(img, opts = {}) {
+    const box = { type: 'ARRAY', items: { type: 'INTEGER' } };
+    const schema = {
+      type: 'OBJECT', properties: {
+        existing: { type: 'ARRAY', items: box },
+        recommended: { type: 'STRING', enum: Gemini.SIGN_PLACES },
+      },
+      required: ['existing', 'recommended'],
+      propertyOrdering: ['existing', 'recommended'],
+    };
+    const prompt = 'This photo is of a building that will get a name sign. '
+      + 'existing: a box_2d [ymin, xmin, ymax, xmax] on a 0-1000 grid of the image for every sign, name board or '
+      + 'lettering already fixed on the main building (the one the photo is about), not on neighbours, vehicles or '
+      + 'banners on scaffolding; an empty list when there is none. '
+      + 'recommended: where a designer would put this building\'s name: "replace" if a sign is already there, "top" '
+      + 'for a tall building seen from afar, "entrance" for a small residence, else "front".';
+    const out = await this.askJson(prompt, [img], schema, 30, { thinkingLevel: 'LOW', ...opts });
+    return out ? Gemini.cleanSignSpots(out) : null;
+  }
+
+  /** Boxes checked (four numbers on 0..1000, non-empty), at most six, the place from the list. */
+  static cleanSignSpots(out) {
+    const ok = (b) => (Array.isArray(b) && b.length === 4 && b.every((x) => Number.isFinite(x) && x >= 0 && x <= 1000) && b[2] > b[0] && b[3] > b[1] ? b.map(Math.round) : null);
+    const o = out && typeof out === 'object' && !Array.isArray(out) ? out : {};
+    return {
+      existing: Array.isArray(o.existing) ? o.existing.map(ok).filter(Boolean).slice(0, 6) : [],
+      recommended: Gemini.SIGN_PLACES.includes(o.recommended) ? o.recommended : null,
+    };
+  }
+
   /** Bound and normalise a scene-facts answer: storey kinds and boxes checked, `counted` set by the counting rule, and
    *  `floors` taken from the counted storeys when the list and the number disagree. */
   static cleanSceneFacts(out) {
@@ -350,10 +386,10 @@ export class Gemini {
   }
 
   /** true when the edited picture shows readable lettering the original did not have; null when the check failed. */
-  async newLettering(photo, finalImg, opts = {}) {
+  async newLettering(photo, finalImg, { timeout = 60, ...opts } = {}) {
     const schema = { type: 'OBJECT', properties: { new_text: { type: 'BOOLEAN' } }, required: ['new_text'] };
     const out = await this.askJson('Image 1 is the original photo and image 2 is an edited version. Does image 2 contain '
-      + 'readable letters, words, numbers, logos or signage that are not present in image 1?', [photo, finalImg], schema, 60, opts);
+      + 'readable letters, words, numbers, logos or signage that are not present in image 1?', [photo, finalImg], schema, timeout, opts);
     return out ? !!out.new_text : null;
   }
 

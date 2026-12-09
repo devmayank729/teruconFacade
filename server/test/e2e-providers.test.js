@@ -169,7 +169,7 @@ test('photo -> Gemini facts -> GPU endpoint (503 then ok, proxy-token headers) -
   ev.close();
 });
 
-test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked, lettering check, estimate, HD is the full render', async () => {
+test('finals: FLUX on the original at ~1.5 MP (match_input), aligned, scope-locked, lettering check, estimate, HD is the full render', async () => {
   const ev = await sse(sid, tok);
   const sess = await (await api('GET', `/sessions/${sid}`)).json();
   const brief = {
@@ -201,7 +201,7 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   assert.ok(seen.gemini.slice(asksBefore).some((g) => g.schema === asked), 'the check of the designs ran');
   const est = (await ev.waitFor((e) => e.name === 'estimate_ready'))[0].data;
   assert.ok(est.low_inr > 0 && est.high_inr > est.low_inr && est.lines.length);
-  // the shown copy is <= 1600 px; HD is the full ~4 MP canvas, with no second render
+  // the shown copy is <= 1600 px; HD is the full canvas (1.5 MP on BFL since D11), with no second render
   const modern = finals.find((f) => f.data.variant === 'modern').data;
   const shown = await sharp(Buffer.from(await (await fetch(modern.url)).arrayBuffer())).metadata();
   assert.ok(Math.max(shown.width, shown.height) <= 1600);
@@ -209,7 +209,7 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   assert.equal((await api('POST', `/sessions/${sid}/hd`, { json: { variant: 'modern' } })).status, 202);
   const hd = (await ev.waitFor((e) => e.name === 'hd_ready'))[0].data;
   const full = await sharp(Buffer.from(await (await fetch(hd.url)).arrayBuffer())).metadata();
-  assert.ok(full.width * full.height >= 3_500_000 && full.width * full.height <= 4_300_000, `${full.width}x${full.height}`);
+  assert.ok(full.width * full.height >= 1_400_000 && full.width * full.height <= 1_500_000, `${full.width}x${full.height}`);
   assert.equal(seen.bfl.length, bflBeforeHd, 'HD reused the final render: no second FLUX call');
   ev.close();
 });
@@ -233,6 +233,60 @@ test('a lettering hit forces another attempt, then the design ships; a quote rea
   for (let i = 0; i < 50 && !seen.crm.length; i++) await new Promise((r2) => setTimeout(r2, 100));
   assert.equal(seen.crm[0].quote_id, q.quote_id);
   assert.equal(seen.crm[0].session_id, sid);
+  ev.close();
+});
+
+test('the building-name sign: drawn on each finished design with no new render; a new name redraws it; HD carries it', async () => {
+  const keyOf = (url) => new URL(url).pathname.replace(/^\/media\//, '');
+  const ev = await sse(sid, tok);
+  let snap;
+  for (let i = 0; i < 600; i++) { // the last test's designs finish first
+    snap = await (await api('GET', `/sessions/${sid}`)).json();
+    if (Object.values(snap.finals).every((f) => f.status === 'ready')) break;
+    await new Promise((r2) => setTimeout(r2, 100));
+  }
+  assert.ok(Object.values(snap.finals).every((f) => f.status === 'ready'), JSON.stringify(Object.values(snap.finals).map((f) => f.status)));
+  const plates = Object.fromEntries(Object.entries(snap.finals).map(([v, f]) => [v, keyOf(f.url)]));
+  const bflBefore = seen.bfl.length, gemBefore = seen.gemini.length;
+  const brief = { ...snap.brief, client_rev: 10, signage: { on: true, text: 'Arvin Residency', place: 'front' } };
+  const r = await (await api('PATCH', `/sessions/${sid}/brief`, { json: brief })).json();
+  assert.deepEqual(r.rerender, [], 'a sign is not a new design');
+  const signedReady = () => ev.events.filter((x) => x.name === 'final_ready' && x.data.sign);
+  await ev.waitFor(() => signedReady().length >= 4, 60000);
+  const first = Object.fromEntries(signedReady().map((x) => [x.data.variant, x.data]));
+  assert.equal(Object.keys(first).length, 4);
+  for (const [v, d] of Object.entries(first)) {
+    assert.equal(d.sign.applied, true, `${v}: ${JSON.stringify(d.sign)}`);
+    assert.equal(d.sign.place, 'front');
+    assert.ok(d.sign.ms < 3000, `${v}: the sign took ${d.sign.ms} ms`);
+    console.log(`sign on ${v}: ${d.sign.ms} ms (${d.sign.type}, ${d.sign.finish})`);
+    assert.notEqual(keyOf(d.url), plates[v], 'the page is shown the signed copy');
+  }
+  assert.equal(seen.bfl.length, bflBefore, 'no render was paid for');
+  // a new name and colour: drawn again on the stored designs
+  const n0 = ev.events.filter((x) => x.name === 'final_ready').length;
+  await api('PATCH', `/sessions/${sid}/brief`, { json: { ...brief, client_rev: 11, signage: { on: true, text: 'Kaveri Heights', finish: 'gold' } } });
+  await ev.waitFor(() => ev.events.filter((x) => x.name === 'final_ready').length >= n0 + 4, 60000);
+  const again = ev.events.filter((x) => x.name === 'final_ready').slice(n0);
+  assert.ok(again.every((e) => e.data.sign && e.data.sign.hash !== first[e.data.variant].sign.hash));
+  assert.ok(again.every((e) => !e.data.sign.applied || e.data.sign.finish === 'gold'));
+  assert.equal(seen.bfl.length, bflBefore);
+  // the session says the same; the HD download is the signed full-size design
+  const s2 = await (await api('GET', `/sessions/${sid}`)).json();
+  assert.equal(s2.finals.modern.sign.hash, again.find((e) => e.data.variant === 'modern').data.sign.hash);
+  const hdBefore = ev.events.filter((x) => x.name === 'hd_ready').length; // the stream replays the earlier download
+  assert.equal((await api('POST', `/sessions/${sid}/hd`, { json: { variant: 'modern' } })).status, 202);
+  await ev.waitFor(() => ev.events.filter((x) => x.name === 'hd_ready').length > hdBefore);
+  const hd = ev.events.filter((x) => x.name === 'hd_ready').at(-1).data;
+  assert.match(keyOf(hd.url), /-s[0-9a-f]{10}\.jpg$/);
+  // switched off: back to the clean designs
+  const n1 = ev.events.filter((x) => x.name === 'final_ready').length;
+  await api('PATCH', `/sessions/${sid}/brief`, { json: { ...brief, client_rev: 12, signage: { on: false, text: 'Kaveri Heights' } } });
+  await ev.waitFor(() => ev.events.filter((x) => x.name === 'final_ready').length >= n1 + 4, 60000);
+  const off = ev.events.filter((x) => x.name === 'final_ready').slice(n1);
+  assert.ok(off.every((e) => e.data.sign === null && keyOf(e.data.url) === plates[e.data.variant]));
+  assert.equal(seen.bfl.length, bflBefore);
+  assert.equal(seen.gemini.length, gemBefore, 'no model was asked anything for a sign change');
   ev.close();
 });
 

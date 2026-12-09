@@ -445,7 +445,7 @@ const openGeneration = (id) => openDrawer('Picture details', async (body, cur) =
       g.calls && g.calls.length ? h('table', { class: 'mini' }, h('thead', {}, h('tr', {}, h('th', {}, 'Try'), h('th', {}, 'Service'), h('th', {}, 'Model'), h('th', { class: 'num' }, 'Took'), h('th', {}, 'Result'))),
         h('tbody', {}, g.calls.map((c, i) => {
           const rs = CALL_RESULT[c.outcome] || [String(c.outcome).replace(/_/g, ' '), 'bad'];
-          return h('tr', {}, h('td', {}, String(i + 1)), h('td', {}, c.provider === 'bfl' ? 'Black Forest Labs (FLUX)' : c.provider === 'gemini' ? 'Google Gemini' : c.provider), h('td', { class: 'mono' }, c.model || ''), h('td', { class: 'num' }, dur(c.seconds)),
+          return h('tr', {}, h('td', {}, String(i + 1)), h('td', {}, c.provider === 'bfl' ? 'Black Forest Labs (FLUX)' : c.provider === 'wavespeed' ? 'WaveSpeed (FLUX)' : c.provider === 'gemini' ? 'Google Gemini' : c.provider), h('td', { class: 'mono' }, c.model || ''), h('td', { class: 'num' }, dur(c.seconds)),
             h('td', {}, badge(rs[0], rs[1]), c.note ? h('div', { class: 'muted small' }, c.note) : null));
         }))) : h('p', { class: 'muted' }, g.status === 'running' ? 'In progress.' : 'No AI service was used: the layout drawing is made by the server itself.')),
     ...section('Quality checks and notes',
