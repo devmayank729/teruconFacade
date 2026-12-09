@@ -1,0 +1,31 @@
+{
+  "name": "terucon-facade-server",
+  "version": "2.0.0",
+  "description": "Terucon Facade Studio API server (Node.js / Express). The GPU photo reader stays on Modal (Python).",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node src/cli.js serve",
+    "dev": "node --watch src/cli.js serve",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
+    "test:mongo": "node --test test/store.test.js",
+    "selftest": "node src/cli.js selftest",
+    "apitest": "node src/cli.js apitest",
+    "demo:flow": "node scripts/flow-demo.mjs"
+  },
+  "dependencies": {
+    "@techstark/opencv-js": "^5.0.0-release.1",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "harfbuzzjs": "^1.6.4",
+    "helmet": "^8.3.0",
+    "mongodb": "^7.9.1",
+    "multer": "^2.5.0",
+    "sharp": "^0.35.6"
+  }
+}

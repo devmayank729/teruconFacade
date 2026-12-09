@@ -30,6 +30,7 @@ export class LaneBusy extends Error {
 /** The broker did not run the job and the provider was not called. `code`:
  *    session_budget  this session already used up SESSION_MAX_USD
  *    lane_timeout    the job waited longer than BROKER_MAX_WAIT_S for a slot
+ *    lane_busy       the provider kept answering "too many requests" past the job's patience and another provider can take it
  *    broker_closed   the server is shutting down
  *  A RenderError, so every `catch` that records `e.code` as the outcome of a call handles it without changes. */
 export class BrokerReject extends RenderError {}

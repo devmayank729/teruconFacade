@@ -11,7 +11,9 @@ import { compose, editRegion } from './compose.js';
 import {
   buildCtx, canvasSize, compositeRender, eccAlign, fitCanvas, regionFor, renderZone, smallCopy,
 } from './render.js';
+import { cleanPoles, detectPoles } from './poles.js';
 import { heuristicReference } from './reference.js';
+import { defaultPlace, drawSignAuto, signSites } from './sign.js';
 import { syntheticContext } from './synthetic.js';
 import { combineEstimate, variantCost } from '../estimate.js';
 import { dumpNpz, loadNpz } from '../npz.js';
@@ -37,12 +39,25 @@ function getCtx(p) {
   return promise;
 }
 
-async function canvasPhoto(p, ctx) {
+// The scaffold poles of a photo, found once per photo context (the four designs of a session share it).
+const polesOf = (ctx) => (ctx.poles ??= detectPoles(ctx));
+
+/** The photo the render is drawn on and composited with: the upload at canvas size. When only part of the building is edited
+ *  (floors, zones, a painted area) the poles in front of the rest are taken out of it with the photo's own pixels (poles.js), so the
+ *  floors that stay are unchanged but clean, and the model is shown the same clean picture it must match. The model input and
+ *  the pixels kept outside the zone both come from here, so they agree. `rz` is the render zone; with the whole building in
+ *  scope the photo is left exactly as it was. */
+async function canvasPhoto(p, ctx, rz = null) {
   let src = null;
   if (p.origJpeg) { try { src = await loadRgb(buf(p.origJpeg), 4096); } catch { src = null; } }
   if (!src) src = ctx.img;
   const [W, H] = canvasSize(ctx.w, ctx.h, p.resolution);
-  return fitCanvas(src, W, H);
+  const photo = await fitCanvas(src, W, H);
+  if (!rz || !rz.scope || rz.scope.mode === 'all') return photo;
+  const det = polesOf(ctx);
+  if (det.skipped) return photo;
+  const { data, stats } = cleanPoles(photo.data, H, W, det.mask, ctx.h, ctx.w);
+  return Object.assign({}, photo, { data, poles: { ...det.stats, ...stats } });
 }
 
 const alphaPngFrom = async (alphaF32, h, w) => {
@@ -81,11 +96,13 @@ export const tasks = {
   async prepareRender(p) {
     const ctx = await getCtx(p);
     const rz = renderZone(ctx, p.zoneBrief || p.brief);
-    const photo = await canvasPhoto(p, ctx);
+    const photo = await canvasPhoto(p, ctx, rz);
     const share = np.count(np.and(rz.zone, ctx.A.building)) / Math.max(1, np.count(ctx.A.building));
     return {
       canvasJpeg: await toJpeg(photo.data, photo.w, photo.h, 93), W: photo.w, H: photo.h, w: ctx.w, h: ctx.h,
       scope: rz.scope, share, floors: ctx.summary.floors, bands: (ctx.summary.bands || []).length,
+      poles: photo.poles ? { cleaned: true, share: photo.poles.share, filled: photo.poles.filled }
+        : { cleaned: false, skipped: rz.scope.mode === 'all' ? 'whole building in scope' : polesOf(ctx).skipped },
     };
   },
 
@@ -94,7 +111,7 @@ export const tasks = {
   async finishRender(p) {
     const ctx = await getCtx(p);
     const rz = renderZone(ctx, p.zoneBrief || p.brief);
-    const photo = await canvasPhoto(p, ctx);
+    const photo = await canvasPhoto(p, ctx, rz);
     const { w: W, h: H } = photo;
     let gen;
     try { gen = await loadRgb(buf(p.gen), 8192); } catch { return { badImage: true }; }
@@ -276,9 +293,43 @@ export const tasks = {
     return { display: await toJpeg(comp.draft, sc.w, sc.h, 88) };
   },
 
+  /** The building-name sign on one design (vision/sign.js): { fullJpeg, npz, summary, gem, sign, variant, niche,
+   *  removeCars, cacheKey } -> { result, full?, display? }. `full` and `display` (the page's copy) only when it was drawn. */
+  async signCompose(p) {
+    const A = await signArrays(p);
+    const site = getSites(p, A);
+    const img = await loadRgb(buf(p.fullJpeg), 8192);
+    const place = p.sign.place === 'auto' ? site.recommended || defaultPlace(site.sites, p.niche, p.summary.floors) : p.sign.place;
+    if (!place) return { result: { applied: false, reason: 'no_site' } };
+    const result = await drawSignAuto(img, site.sites, { ...p.sign, place }, p.variant, {
+      workW: A.w, workH: A.h, labels: A.labels, building: A.building, removeCars: !!p.removeCars,
+    });
+    if (!result.applied) return { result };
+    const disp = smallCopy(img, DISPLAY_SIDE);
+    return { result, full: await toJpeg(img.data, img.w, img.h, 93), display: await toJpeg(disp.data, disp.w, disp.h, 88) };
+  },
+
   /** Decode and re-encode a photo (used by tests to prove a worker round trip). */
   async ping({ n }) { await cv.initCv(); return { n: n + 1, cv: typeof cv.CV().Mat }; },
 };
 
 const synthCache = new Map();
+
+// The sign's sites are measured once per photo (and per Gemini answer), not once per design.
+const signCache = new Map();
+async function signArrays(p) {
+  const z = loadNpz(buf(p.npz));
+  const [h, w] = z.labels.shape;
+  return { labels: z.labels.data, building: z.building.data, U: z.u.data, V: z.v.data, shading: z.shading.data, w, h };
+}
+function getSites(p, A) {
+  const key = p.cacheKey;
+  if (key && signCache.has(key)) return signCache.get(key);
+  const site = signSites(A, p.summary || {}, p.gem || null);
+  if (key) {
+    signCache.set(key, site);
+    while (signCache.size > CTX_KEEP) signCache.delete(signCache.keys().next().value);
+  }
+  return site;
+}
 export { decodeRaw };

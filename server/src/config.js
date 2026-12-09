@@ -10,23 +10,51 @@ export const DEFAULTS = {
   CORS_ORIGINS: '*',
   BFL_API_KEY: '',
   BFL_BASE: 'https://api.bfl.ai',
-  // FLUX 3 Image. FLUX 3.1 Image is supported and OFF: set both paths to /v1/flux-3.1-image to use it (BFL_IMAGE_MODE then picks quality
-  // or fast). On 2026-12-06 it failed the user's check on the prompt we ship, 2 of 5 inputs for Quality and 0 of 5 for Fast, because it
-  // closes balconies, floors and ground floors that FLUX 3 keeps open (docs/v3/decisions.md D9.4 and D9.5).
-  BFL_FINAL_PATH: '/v1/flux-3-image',
-  // The inspiration reel renders on the full model (it redesigns, not just recolours); klein is the fallback.
-  BFL_REEL_PATH: '/v1/flux-3-image',
+  // FLUX 3.1 Image, Quality mode, for every render: the four designs, the ideas and the HD copy (the user's decision of 2026-12-07,
+  // docs/v3/decisions.md D10.1). On 2026-12-06 FLUX 3.1 had failed the user's check on the prompt we ship (2 of 5 inputs for Quality, 0 of 5
+  // for Fast: it closes balconies, floors and ground floors that FLUX 3 keeps open, D9.4 and D9.5) and was left off; it is on again by
+  // the user's choice, and FLUX 3 stays one setting away: BFL_FINAL_PATH=/v1/flux-3-image BFL_REEL_PATH=/v1/flux-3-image.
+  // At list price a 4 MP design costs $0.28 on Quality (FLUX 3: $0.10), so SESSION_MAX_USD binds sooner (D10.1).
+  BFL_FINAL_PATH: '/v1/flux-3.1-image',
+  BFL_REEL_PATH: '/v1/flux-3.1-image',
+  // Klein is the third step of the fallback chain (after fal.ai), on the same BFL account.
   BFL_REEL_FALLBACK_PATH: '/v1/flux-3-image-klein',
   // FLUX 3.1 Image (BFL_*_PATH=/v1/flux-3.1-image): "quality" (BFL's own default and ours; fine detail, consistency across
   // references) or "fast" (volume and latency; 40 to 67% of quality's list price, 67% at our 2k finals). Ignored on the FLUX 3
   // and Klein paths.
   BFL_IMAGE_MODE: 'quality',
-  // Finals render at this tier (about 4 MP for "2k") in the photo's own aspect; "2k" finals are their own HD file.
-  FINAL_RESOLUTION: '2k',
+  // Sizes (the user's decision of 2026-12-09, docs/v3/decisions.md D11): the ideas, drawn on their own while the visitor answers,
+  // are 1K on every provider; the designs made from their answers are BFL's "1.5K" (1.5 MP) on BFL and WaveSpeed's "2K" tier
+  // (2 MP, which is also how it is priced) on WaveSpeed, in the photo's own aspect. A design is its own HD download.
+  // FINAL_RESOLUTION: every provider of the designs except WaveSpeed. A tier name ("1k", "1.5k" = 2 MP, "2k" = 4 MP) or "<n>MP".
+  FINAL_RESOLUTION: '1.5MP',
+  WAVESPEED_FINAL_RESOLUTION: '2MP', // the designs when WaveSpeed draws them (set it to FINAL_RESOLUTION's value for one size on every provider)
   REEL_RESOLUTION: '1k',
   HD_RESOLUTION: '2k',
   BFL_SAFETY_TOLERANCE: '2',
   BFL_BUSY_WAIT_S: '90',
+  // The fallback chain (docs/v3/decisions.md D10.2, order changed in D11): every render tries WaveSpeed (FLUX 3.1 Quality) first, then
+  // BFL (the same model), then BFL Klein, then Gemini. A provider whose key is not set is skipped, and so is a step switched off here.
+  // RENDER_CHAIN is the order ("bfl" alone pins one provider; the paid comparison scripts pin their own steps, without WaveSpeed).
+  // WaveSpeed first was the user's choice of 2026-12-09 while the BFL balance was nearly empty. With BFL topped up,
+  // "bfl,wavespeed,klein,gemini" is the earlier order (BFL drew a design in about 16 s; the one real WaveSpeed design took 31 s).
+  // Every visitor photo now goes to WaveSpeed, which keeps uploaded files for 7 days.
+  RENDER_CHAIN: 'wavespeed,bfl,klein,gemini',
+  KLEIN_FALLBACK: '1',             // 0 = no Klein step in any chain (REEL_KLEIN_FALLBACK=0 also removes it from the ideas)
+  // Only when WaveSpeed comes AFTER BFL in RENDER_CHAIN: BFL may answer "too many requests" for this long (waiting in line included)
+  // before WaveSpeed takes the render over. 0 = always stay in BFL's line (up to BROKER_MAX_WAIT_S). Otherwise this does nothing:
+  // with WaveSpeed first, a busy WaveSpeed is waited for.
+  BFL_BUSY_FALLBACK_S: '30',
+  // WaveSpeed AI (https://wavespeed.ai/docs/rest-api). Blank key = the step is skipped. Runs FLUX 3.1 Image in BFL_IMAGE_MODE (quality).
+  // Written from the documentation and the user's sample; one real design had gone through it by 2026-12-09. Account limits
+  // (https://wavespeed.ai/docs/account-levels): a new account may start 5 renders a minute and run 2 at once; any top-up raises that
+  // to 500 and 300. Check the account's level before relying on it as the first provider.
+  WAVESPEED_API_KEY: '',
+  WAVESPEED_BASE: 'https://api.wavespeed.ai',
+  WAVESPEED_MODEL: '',             // blank = black-forest-labs/flux-3.1-image
+  WAVESPEED_MAX_CONCURRENT: '22',  // WaveSpeed renders in flight (as many as BFL had when it was first); a lower account limit lowers it by its 429s
+  // The flow trace: one terminal line per step of every job (photo read on Modal, each provider try, each fallback). 0 = off.
+  FLOW_LOG: '1',
   GEMINI_API_KEY: '',
   GEMINI_BASE: 'https://generativelanguage.googleapis.com/v1beta',
   // Comma-separated candidates, tried in order; the first one the key or project can use is kept.
@@ -62,6 +90,9 @@ export const DEFAULTS = {
   PROMPT_VERSION_REEL: 'v2',       // ideas
   PROMPT_VERSION: '',              // v2 or v3 for both kinds, when a kind's own setting is not set
   FINAL_STRUCTURE_CHECK: '0',      // 1 = designs are also rejected for added floors, balconies or windows
+  // A finished design is held back until the lettering check answers. After this many seconds it is shown unchecked (marked in the
+  // generation log), the user's choice of 2026-12-09 for speed. 0 = wait for the answer however long it takes (up to 60 s a try).
+  LETTERING_CHECK_LIMIT_S: '8',
   REEL_CHECK: '0',                 // 1 = ideas are checked for text and added structure; one retry, else the idea fails
   BENCH_MAX_USD: '5',              // a paid script (scripts/compare.mjs) refuses a render that would pass this estimate
   // Phase 4 (design brain v2). The gate was not passed (D4.13), so by the user's rule: STRICT_SYSTEMS and SCOPED_PROMPTS on (render

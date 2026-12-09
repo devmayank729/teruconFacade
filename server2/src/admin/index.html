@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Facade Studio · Admin</title>
+<link rel="icon" href="data:,">
+<!--STYLE-->
+</head>
+<body>
+<noscript><p class="noscript">This page needs JavaScript switched on.</p></noscript>
+
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="login-card" autocomplete="off">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><strong>Terucon Facade Studio</strong></div>
+    <h1>Admin control room</h1>
+    <p>This private page shows <strong>who used your Facade Studio website</strong>, <strong>what pictures it drew for them</strong>, <strong>how long each one took</strong>, and <strong>whether the visitor actually saw the result</strong>.</p>
+    <label for="token">Admin password</label>
+    <input id="token" type="password" spellcheck="false" autocapitalize="off" autocomplete="off" required placeholder="Paste your ADMIN_TOKEN here">
+    <details class="hint"><summary>Where do I find the password?</summary>
+      <p>It is the value of <code>ADMIN_TOKEN</code> in your server's settings: the <code>server/.env</code> file on your computer, or the environment variables of your service on Google Cloud.</p>
+    </details>
+    <p id="loginError" class="error" role="alert" hidden></p>
+    <button class="btn primary wide" type="submit">Sign in</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="bar">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><strong>Facade Studio</strong><span class="muted">Admin</span></div>
+    <div class="bar-right">
+      <span id="storeBadge" class="badge"></span>
+      <label class="switch" title="Update this page by itself every 15 seconds"><input id="auto" type="checkbox" checked><span>Auto-refresh</span></label>
+      <button id="reload" class="btn" type="button">Refresh now</button>
+      <button id="helpBtn" class="btn" type="button" aria-expanded="false" aria-controls="help">Help</button>
+      <button id="theme" class="btn" type="button" title="Switch between light and dark">Theme</button>
+      <button id="logout" class="btn" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <div id="notices" class="notices"></div>
+
+  <main class="page">
+    <section id="help" class="help" hidden aria-label="How to read this page">
+      <div class="row between"><h2>How to read this page</h2><button id="helpClose" class="btn" type="button">Hide this help</button></div>
+      <div class="help-grid">
+        <div>
+          <h3>What is a “picture”?</h3>
+          <p>Every time the studio draws something for a visitor. There are three kinds:</p>
+          <ul>
+            <li><strong>First idea</strong>: the inspiration pictures shown right after the visitor uploads a photo of their building.</li>
+            <li><strong>Final design</strong>: the four finished designs (Modern, Contemporary, Minimalist, Premium) drawn on their building.</li>
+            <li><strong>HD download</strong>: the visitor pressed “Download HD”.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Who is a “visitor”?</h3>
+          <p>Anyone who opens the studio. There are no accounts, so one browser visit is one visitor. We show the visitor's <strong>IP address</strong> and device, and their <strong>name and phone</strong> if they asked for a quotation. The coloured dot next to a name is just a tag so you can spot the same person across rows.</p>
+          <p>The three <strong>starting options</strong> are: Inspiration photo, Guided, Expert.</p>
+        </div>
+        <div>
+          <h3>“Time to draw”</h3>
+          <p>How many seconds the picture took once the studio started on it. If it also <em>waited</em> in a queue before starting, that wait is shown underneath.</p>
+          <h3>“Layout drawing only”</h3>
+          <p>The AI image service did not return a usable picture, so the visitor was shown a plain labelled drawing of the design instead.</p>
+        </div>
+        <div>
+          <h3>“Did the visitor see it?”</h3>
+          <ul class="legend-list">
+            <li><span class="badge ok">✓ Saw it</span> Their page was open when the picture finished and it loaded the picture.</li>
+            <li><span class="badge info">↩ Saw it later</span> They had left, then came back and opened it.</li>
+            <li><span class="badge warn">… Not opened yet</span> Their page received it, but they have not reached the step that shows it.</li>
+            <li><span class="badge bad">✕ Left, never saw it</span> They were gone when it finished and have not come back.</li>
+          </ul>
+          <p class="muted small">“Saw it” means the picture was loaded in their browser. No website can tell if someone really looked at the screen.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="glance" aria-labelledby="glanceH">
+      <div class="row between wrap">
+        <div><h2 id="glanceH">At a glance</h2><p id="sentence" class="lead" aria-live="polite"></p></div>
+        <div class="seg" role="group" aria-label="Time period" id="windowSeg">
+          <button type="button" data-h="1">Last hour</button>
+          <button type="button" data-h="24" class="on">Last 24 hours</button>
+          <button type="button" data-h="168">Last 7 days</button>
+          <button type="button" data-h="720">Last 30 days</button>
+        </div>
+      </div>
+      <div id="cards" class="cards" aria-live="polite"></div>
+    </section>
+
+    <section>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-users" aria-controls="pane-users" aria-selected="true">Visitors <span class="sub">who used the studio</span></button>
+        <button role="tab" id="tab-gen" aria-controls="pane-gen" aria-selected="false">All pictures <span class="sub">full log, newest first</span></button>
+      </div>
+
+      <div id="pane-users" role="tabpanel" aria-labelledby="tab-users">
+        <p class="section-note">Each box is one visitor, newest first. Under their name you can see every picture the studio drew for them, how long each took, and whether they saw it. Click a picture, or “See everything”, for the full details.</p>
+        <div id="userList" class="visitors"></div>
+        <div id="userState" class="state" aria-live="polite"></div>
+        <div class="center"><button id="userMore" class="btn" type="button" hidden>Show older visitors</button></div>
+      </div>
+
+      <div id="pane-gen" role="tabpanel" aria-labelledby="tab-gen" hidden>
+        <p class="section-note">One line for every picture the studio drew in the chosen period. Use the filters to narrow it down. Click a line for the full details.</p>
+        <form id="filters" class="filters">
+          <label>What kind
+            <select id="fKind"><option value="">Everything</option><option value="reel">First ideas</option><option value="final">Final designs</option><option value="hd">HD downloads</option></select>
+          </label>
+          <label>What happened
+            <select id="fStatus"><option value="">Anything</option><option value="ready">Picture ready</option><option value="preview">Layout drawing only</option><option value="failed">Failed</option><option value="running">Drawing now</option><option value="dropped">Cancelled</option><option value="interrupted">Cut off by a restart</option></select>
+          </label>
+          <label>Did they see it?
+            <select id="fView"><option value="">Doesn't matter</option><option value="seen">Yes, they saw it</option><option value="seen_live">Yes, straight away</option><option value="seen_later">Yes, after coming back</option><option value="unseen">No, not seen</option><option value="left">No, they left</option><option value="delivered">Page received it, not opened</option></select>
+          </label>
+          <label>Find a visitor
+            <input id="fSid" type="search" placeholder="Name, phone, IP or id" spellcheck="false">
+          </label>
+          <button id="csv" class="btn" type="button">Download as spreadsheet (CSV)</button>
+        </form>
+        <div class="table-wrap">
+          <table id="genTable">
+            <thead><tr>
+              <th scope="col">When</th><th scope="col">Visitor</th><th scope="col">What was drawn</th><th scope="col">Made with</th>
+              <th scope="col" class="num">Time to draw</th><th scope="col">What happened</th><th scope="col">Did the visitor see it?</th>
+            </tr></thead>
+            <tbody id="genBody"></tbody>
+          </table>
+        </div>
+        <div id="genState" class="state" aria-live="polite"></div>
+        <div class="center"><button id="genMore" class="btn" type="button" hidden>Show older pictures</button></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="scrim" class="scrim" hidden></div>
+<aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1" hidden>
+  <header class="drawer-head">
+    <button id="drawerBack" class="btn" type="button" hidden>← Back</button>
+    <h2 id="drawerTitle"></h2>
+    <button id="drawerClose" class="btn" type="button" aria-label="Close">Close ✕</button>
+  </header>
+  <div id="drawerBody" class="drawer-body"></div>
+</aside>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<!--SCRIPT-->
+</body>
+</html>

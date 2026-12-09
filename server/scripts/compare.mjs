@@ -301,6 +301,7 @@ async function render(args, out) {
           sess, inputs, brief, spec, path: env('BFL_FINAL_PATH'), resolution: env('FINAL_RESOLUTION'),
           maxAttempts: (Number.parseInt(env('MAX_RETRIES'), 10) || 0) + 1, tag: `${id} ${name}`, item: `${id}-${name}`,
           alphaInward: cfg.alphaInward, promptVersion: cfg.promptVersion, edit: cfg.edit, onAttempt: (a) => attempts.push(a), g: log_.record,
+          chain: ['bfl', 'gemini'], // the providers a design had before the fallback chain: no new one (WaveSpeed, Klein) enters a comparison
         });
         const model = res.preview ? null : log_.model(); // a layout draft is not a model's picture
         return {
@@ -317,7 +318,7 @@ async function render(args, out) {
         const cfg = CONFIGS[name];
         const tries = [], log_ = callLog();
         const got = await renderReelFromPhoto(rt, orig, spec, cat, `${id} ${name}`, early, log_.record, { sid, rid: `${id}-${name}`, priority: PRIORITY.SOON, isStale: null },
-          { version: cfg.promptVersion, check: cfg.reelCheck, onAttempt: (a) => tries.push(a) });
+          { version: cfg.promptVersion, check: cfg.reelCheck, onAttempt: (a) => tries.push(a), chain: ['bfl', 'klein', 'gemini'] });
         const nothing = got === REEL_REJECTED;
         const image = got && !nothing ? Buffer.from(got) : null;
         return {

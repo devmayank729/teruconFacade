@@ -13,6 +13,7 @@ import { Media } from './media.js';
 import { createStore } from './store/index.js';
 import { Gemini } from './providers/gemini.js';
 import { BFL } from './providers/bfl.js';
+import { WaveSpeed } from './providers/wavespeed.js';
 import { VisionPool } from './vision/pool.js';
 import { JobQueue, KeyedMutex, errMessage, jsonable, now } from './util.js';
 
@@ -34,11 +35,12 @@ const QUEUE_EVENT_EVERY_S = 3;
 const QUEUE_KINDS = new Set(['reel', 'final', 'hd']);
 
 export class Runtime {
-  constructor({ store = null, media = null, gemini = null, bfl = null, vision = null, broker = undefined } = {}) {
+  constructor({ store = null, media = null, gemini = null, bfl = null, wavespeed = null, vision = null, broker = undefined } = {}) {
     this.store = store || createStore();
     this.media = media || new Media(dataDir());
     this.gemini = gemini || new Gemini();
     this.bfl = bfl || new BFL();
+    this.wavespeed = wavespeed || new WaveSpeed(); // the second image provider (the fallback chain, src/chain.js); a blank WAVESPEED_API_KEY leaves it off
     this.vision = vision || new VisionPool();
     this.jobs = new JobQueue(envNum('TERUCON_WORKERS', 16), 'jobs');
     // Image renders have their own queue. Each holds a slot for its whole provider call (30-100 s), so on a shared queue a
@@ -157,7 +159,7 @@ export class Runtime {
    *  the broker and `undefined` without it: pass it as the last argument of the adapter call.
    *  Other opts: sid, kind ('reel' | 'final' | 'hd' | ...), item, stale (read-only: the plan or photo changed), estUsd, meta
    *  (filled with wait_s, run_s, requeues, usd_est), g (the generation record: it learns when the job got its slot).
-   *  Rejects with StaleJob (drop the job) or BrokerReject (code session_budget / lane_timeout: treat as "no provider"). */
+   *  Rejects with StaleJob (drop the job) or BrokerReject (code session_budget / lane_timeout / lane_busy; see chain.stops). */
   async viaBroker(opts, fn) {
     const { g, ...rest } = opts;
     if (!this.broker) {

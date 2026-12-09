@@ -99,6 +99,17 @@ export function bflPriceUsd(path, resolution, megapixels = null, mode = null) {
   return table[tier];
 }
 
+// WaveSpeed (https://wavespeed.ai/models/black-forest-labs/flux-3.1-image/edit, read 2026-12-07), FLUX 3.1 Image, list prices per image:
+// 1k $0.03 quality / $0.015 fast, 2k $0.06 / $0.04, 4k $0.28 / $0.11. These are BFL's own FLUX 3.1 figures for 1, 2 and 4 MP. Their page
+// says the documented prices are for reference and the task's final charge prevails: not yet checked against a real bill.
+const WAVESPEED_PRICE = { fast: { '1k': 0.015, '2k': 0.04, '4k': 0.11 }, quality: { '1k': 0.03, '2k': 0.06, '4k': 0.28 } };
+
+/** US dollars for one WaveSpeed image. `tier` is WaveSpeed's own ("1k", "2k", "4k": providers/wavespeed.js wavespeedResolution). */
+export function wavespeedPriceUsd(tier, mode = null) {
+  const table = WAVESPEED_PRICE[bflMode(mode)];
+  return table[String(tier).toLowerCase()] ?? table['4k'];
+}
+
 /** US dollars for one Gemini call. Only image generation is priced; scene facts and checks are a fraction of a cent. */
 export function geminiPriceUsd(kind) {
   return kind === 'image' ? envNum('GEMINI_IMAGE_USD', 0.05) : 0;

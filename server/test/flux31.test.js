@@ -24,8 +24,8 @@ const restore = () => { for (const k of Object.keys(process.env)) if (!(k in sav
 test('the paths: which schema and price table, which mode, how the model is named in logs and stats', () => {
   assert.deepEqual([P31, P3, KLEIN, '/v1/other'].map(bflFamily), ['flux31', 'flux3', 'klein', 'other']);
   assert.equal(DEFAULTS.BFL_IMAGE_MODE, 'quality', 'Quality is the default; Fast is the configurable alternative');
-  assert.deepEqual([DEFAULTS.BFL_FINAL_PATH, DEFAULTS.BFL_REEL_PATH], [P3, P3],
-    'the default model is FLUX 3: FLUX 3.1 is supported but off, it failed the check on the shipped prompt (decisions.md D9.4, D9.5)');
+  assert.deepEqual([DEFAULTS.BFL_FINAL_PATH, DEFAULTS.BFL_REEL_PATH], [P31, P31],
+    'the default model is FLUX 3.1 for designs and ideas, by the user\'s decision of 2026-12-07 (decisions.md D10.1; it had failed the check of D9.5)');
   assert.equal(bflMode(), 'quality');
   assert.equal(bflMode('fast'), 'fast');
   assert.equal(bflMode(' FAST '), 'fast');

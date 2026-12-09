@@ -418,7 +418,7 @@
       ]
     },
     {
-      "name": "Signage (Door 2)",
+      "name": "Signage (all three doors)",
       "images": [
         {
           "id": "sign-board",
@@ -437,6 +437,42 @@
           "file": "img/studio/sign-letters.jpg",
           "size": "1536 × 1024 (landscape 3:2)",
           "prompt": "Close view of raised 3D brushed stainless-steel letters reading \"ARVIN\" mounted directly on a sandstone wall, with a soft halo glow behind them at dusk. Photorealistic architectural photograph, true-to-life materials, crisp detail, no people, no watermark."
+        },
+        {
+          "id": "sign-letters-day",
+          "file": "img/studio/sign-letters-day.jpg",
+          "size": "1536 × 1024 (landscape 3:2)",
+          "prompt": "Close three-quarter view of raised 3D brushed stainless-steel letters spelling exactly ARVIN (five capital letters: A, R, V, I, N) in a clean modern sans-serif, mounted directly on a smooth warm sandstone wall. The letters stand a few centimetres off the wall on hidden pins and cast crisp, soft daylight shadows onto the stone. Bright natural daylight, no lighting effects, no glow, no backlight. Photorealistic architectural photograph, true-to-life materials, crisp detail, natural 50 mm lens, no other text, no logos, no people, no watermark."
+        },
+        {
+          "id": "place-front",
+          "file": "img/studio/place-front.jpg",
+          "size": "1536 × 1024 (landscape 3:2)",
+          "prompt": "Attach img/studio/sample-building.jpg. Edit this exact photo: add ONE building-name sign and change nothing else. The sign is raised 3D brushed-steel letters spelling exactly ARVIN (five capital letters: A, R, V, I, N) in a clean modern sans-serif, fixed to the plain cream wall band between the ground-floor shopfront glazing and the first-floor windows, centred on the building and running wide along the frontage, about one third of the building width. The letters cast soft, realistic daylight shadows on the wall. Keep the building, every window, the glazing, the doors, the camera angle, the sky, the trees and the street exactly as they are. Photorealistic architectural photograph, no other text, no logos, no people, no watermark."
+        },
+        {
+          "id": "place-top",
+          "file": "img/studio/place-top.jpg",
+          "size": "1536 × 1024 (landscape 3:2)",
+          "prompt": "Attach img/studio/sample-building.jpg. Edit this exact photo: add ONE building-name sign and change nothing else. The sign is large raised 3D brushed-steel letters spelling exactly ARVIN (five capital letters: A, R, V, I, N) in a clean modern sans-serif, fixed to the plain cream parapet band at the very top of the building, above the top-floor windows, centred, about one third of the building width and filling most of the band's height. The letters cast soft, realistic daylight shadows on the wall. Keep the building, every window, the glazing, the doors, the camera angle, the sky, the trees and the street exactly as they are. Photorealistic architectural photograph, no other text, no logos, no people, no watermark."
+        },
+        {
+          "id": "place-entrance",
+          "file": "img/studio/place-entrance.jpg",
+          "size": "1536 × 1024 (landscape 3:2)",
+          "prompt": "Attach img/studio/sample-building.jpg. Edit this exact photo: add ONE small building-name sign and change nothing else. The sign is a compact slim dark-grey panel carrying white letters spelling exactly ARVIN (five capital letters: A, R, V, I, N) in a clean modern sans-serif, mounted directly above the central glass double entrance doors, exactly as wide as the doors, at eye level from the street. Keep the building, every window, the glazing, the doors, the camera angle, the sky, the trees and the street exactly as they are. Photorealistic architectural photograph, no other text, no logos, no people, no watermark."
+        },
+        {
+          "id": "sign-auto",
+          "file": "img/studio/sign-auto.jpg",
+          "size": "1536 × 1024 (landscape 3:2)",
+          "prompt": "Not generated: made locally as a diagonal split, sign-letters-day.jpg on the left and sign-board.jpg on the right, with a thin cream line between them. It stands for \"letters or a board, whichever suits the design\"."
+        },
+        {
+          "id": "place-auto",
+          "file": "img/studio/place-auto.jpg",
+          "size": "1536 × 1024 (landscape 3:2)",
+          "prompt": "Not generated: made locally from sample-building.jpg with the three spots the server can choose outlined (parapet, wall band above the shopfront, above the entrance) and the chosen one marked with a check."
         }
       ]
     },

@@ -24,7 +24,8 @@ before(async () => {
   photos = path.join(tmp, 'photos');
   fs.mkdirSync(photos);
   fs.copyFileSync(fixture, path.join(photos, 'office.jpg'));
-  Object.assign(process.env, fake.env(), { SIGNING_KEY: 'review-signing-key-0123456789abcdef', TERUCON_VISION_THREADS: '1' });
+  // The amounts below are for 4 MP designs ($0.28 each on FLUX 3.1 Quality); the default is 1.5 MP since D11.
+  Object.assign(process.env, fake.env(), { SIGNING_KEY: 'review-signing-key-0123456789abcdef', TERUCON_VISION_THREADS: '1', FINAL_RESOLUTION: '2k' });
   for (const k of ['GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON']) delete process.env[k];
 });
 after(async () => { await fake.close(); });
@@ -58,7 +59,7 @@ test('without --yes nothing is called', async () => {
   const at = fake.stats.bfl.accepted + fake.stats.gemini.facts;
   const r = await run(['--max-usd', '10']);
   assert.equal(r.code, 0);
-  assert.match(r.lines.join('\n'), /office\.jpg\n4 designs .* 8 renders, about \$0\.80 .* Cap \$10\.00\.\n/);
+  assert.match(r.lines.join('\n'), /office\.jpg\n4 designs .* 8 renders, about \$2\.24 .* Cap \$10\.00\.\n/);
   assert.equal(fake.stats.bfl.accepted + fake.stats.gemini.facts, at);
 });
 
@@ -73,7 +74,7 @@ test('a review run: four designs each way, the director asked and timed, and a p
   const results = JSON.parse(fs.readFileSync(path.join(r.at, 'results.json'), 'utf8'));
   assert.deepEqual(results.director_calls.map((c) => [c.stage, c.source]), [['designs', 'director'], ['first_idea', 'director']]);
   assert.equal(results.director.fallback_rate, 0);
-  assert.equal(results.spent_usd_est, 0.8);
+  assert.equal(results.spent_usd_est, 2.24); // 8 designs at the list price of FLUX 3.1 Quality, the default model (D10.1)
 
   const docs = path.join(tmp, 'docs');
   const { server, file } = reviewServer(parseArgs(['--vote', r.at, '--docs', docs]));
@@ -133,7 +134,7 @@ test('--from and --keep: one vote set from the finished buildings of an earlier 
 
   const dry = await run(['--from', '2', '--keep', first.at, '--photos', two]);
   assert.equal(dry.code, 0);
-  assert.match(dry.lines.join('\n'), /Keeping 1 finished building\(s\), p01 to p01, from review-.*\nPhase 4 review, 1 photo\(s\) \(photos 2 to 2\): b\.jpg\n4 designs .* 8 renders, about \$0\.80/);
+  assert.match(dry.lines.join('\n'), /Keeping 1 finished building\(s\), p01 to p01, from review-.*\nPhase 4 review, 1 photo\(s\) \(photos 2 to 2\): b\.jpg\n4 designs .* 8 renders, about \$2\.24/);
   assert.equal(dry.at, null, 'nothing is created without --yes');
   const none = await run(['--from', '3', '--keep', first.at, '--photos', two]);
   assert.equal(none.code, 1);
@@ -148,7 +149,7 @@ test('--from and --keep: one vote set from the finished buildings of an earlier 
   assert.deepEqual(key.p01, readJson(first.at, 'key.json').p01);
   assert.deepEqual(results.photos.map((p) => [p.id, p.photo]), [['p01', 1], ['p02', 2]]);
   assert.deepEqual(results.director_calls.map((c) => c.photo), [1, 1, 2, 2]);
-  assert.equal(results.spent_usd_est, 0.8, 'this run only');
+  assert.equal(results.spent_usd_est, 2.24, 'this run only');
   assert.equal(results.carried.run, readJson(first.at, 'results.json').run);
   for (const f of fs.readdirSync(path.join(first.at, 'view'))) assert.ok(fs.readFileSync(path.join(second.at, 'view', f)).equals(fs.readFileSync(path.join(first.at, 'view', f))), `${f} is carried over unchanged`);
   assert.equal(fs.readdirSync(path.join(second.at, 'view')).length, 2 * 9);
