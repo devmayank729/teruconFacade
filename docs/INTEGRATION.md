@@ -116,6 +116,7 @@ This is the boundary between the frontend and the backend; both sides build to i
 | POST | `/sessions` | `{ "door": "D1" \| "D2" \| "D3" }` | `{ session_id, token }` |
 | GET | `/sessions/{id}` | — | Snapshot for resume: `{ brief, photo, reel, finals, estimate }` |
 | GET | `/catalogue` | — | Catalogue (Phase 7), cacheable with ETag |
+| POST | `/warm` | none, no session | 204. Sent when the page opens: the server boots the GPU photo reader |
 | PATCH | `/sessions/{id}/brief` | `BriefV1` (below) | `{ brief_version, rerender: ["modern", …] }` |
 | POST | `/sessions/{id}/photo` | multipart `file`: JPEG, long edge at most 2400 px | 202 `{ photo_id }` |
 | POST | `/sessions/{id}/mask` | multipart `file`: PNG, white = redesign, black = keep | `{ mask_id }` |
@@ -788,6 +789,7 @@ Delete the timer loop. `genStages()` becomes one line per variant: its name and 
 - `anyReady` is true when some `finals[k].url` exists. ~~Show the generating section while `isRes && !anyReady`~~ **Updated Nov 30, 2026:** the results section shows at once. A progress strip counts the designs still drawing, the large view and each thumbnail show the user's blurred photo with a scan line until their design lands, and the large view follows the first ready design until the user picks one (`variantPicked`).
 - **Updated Nov 30, 2026, layout:** the live-preview pane is hidden on the results screen (`L.asideDisp`), so the results use the full width. From 1000 px up, the design sits on the left, as tall as the screen allows in the photo's own shape and pinned while the side scrolls; the four designs, estimate and actions sit beside it (4 thumbnails across when the side column is 600 px or wider, otherwise 2). Below 1000 px everything stacks. Screens 2200 px and wider use a 1880 px page instead of 1520 px (`maxW`).
 - On the results screen, `blocks` is `[this.reelB('results')]` unless the quote form is open. The reel stays visible while the finals arrive, and each image offers "Use this design".
+- **Updated Dec 9, 2026, "Our choice":** until a design has a picture, its card and the large view show the first idea of that style (`ourChoice()`: has a `url`, not `preview`, not failed, `reaction` not `'not'`), marked "Our choice"; the design replaces it in place. Ideas standing in above are left out of the reel block below. This needs `style` on every reel item (`reel_planned` and the session snapshot send it). Download HD and the quotation use the design on screen (`this.requestHd(variant)`). The blurred photo remains only for a card with no idea. See `docs/v3/decisions.md` D11.
 - Main image and thumbnails come from `finalView(k)` instead of `this.im('result-' + k)`:
 
 ```js

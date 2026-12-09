@@ -1,0 +1,15 @@
+Image 1 is a photograph of a real building. Re-clad only the parts listed below with the products shown. Keep the building's shape, its floors, and every window, door and balcony exactly where they are. Keep open terraces and balconies open, with their railings, and keep an open ground floor on columns open; do not enclose any of them with glass or walls. Show the same photograph of the main building <renovate> after this work, as an architect's finished project photograph taken from exactly the same spot.
+Renovate only the 2nd floor of the main building (this building has 4 storeys including the ground floor; floors are counted up from the ground floor). Leave the ground to 1st floors and the 3rd floor exactly as in the photo, unchanged.
+Keep the existing wall finish and colour as they are; change only the glazing.
+Design concept: a light, warm contemporary look, with generous glazed bays. Make the glazing read clearly at a glance: clean glazing lines, slim dark frames and neat reveals.
+Facade elements:
+[{"id": "glazing", "desc": "bays glazing in bronze tinted glass, curtain system"}]
+The client's own request, follow it wherever it fits the rules below: "car showroom on the second floor"
+Replace the existing windows with the new glazing in the same openings, with slim dark frames.
+Show the renovated part completed and cared for: remove scaffolding, bamboo poles, construction nets and sheeting, loose cables, debris and stains from it.
+Also remove people from the photo and continue the background naturally.
+Keep from the photo: the camera position, perspective, framing and light; the building's outline, height and number of floors; the position and size of every window, door and balcony; the neighbouring buildings, boundary walls, sky, trees and street.
+Rules: use only the listed materials and colours; no extra floors and no new openings except the listed glass; nothing else changes: add no fins, battens, louvres, screens, timber or stone; no text, letters, numbers, logos or signage. A sharp, high-resolution architectural photograph in natural daylight, with real material texture, crisp joints, natural shadows and reflections consistent with the photo.
+Keep exactly as in image 1: the ground to 1st floors and the 3rd floor; the existing walls and their finish; the position and size of every window and door opening; the neighbouring buildings, sky, trees and street.
+In the element rows below, ref_image_0 is image 1.
+Elements, boxes as [top, left, bottom, right] on a 0-1000 grid of the photo: [{"id": "renovate", "from": "ref_image_0", "src_bbox": [233, 240, 435, 821], "tgt_bbox": [233, 240, 435, 821], "desc": "this part of the building, renovated as described"}, {"id": "keep_1", "from": "ref_image_0", "src_bbox": [536, 0, 945, 200], "tgt_bbox": [536, 0, 945, 200], "desc": "neighbouring building, unchanged"}]

@@ -1,0 +1,187 @@
+// The building-name sign. The image model never draws it (its letters come out garbled, and every render would cost a
+// retry): each finished design gets it afterwards as a 3D object placed and lit from the Modal photo read
+// (vision/sign.js). The sign is not part of a design's plan hash, so changing the name, colour or place redraws the sign
+// on the stored design in well under a second and never re-renders the design.
+import { PRIORITY } from '../broker.js';
+import { BrokerReject } from '../errors.js';
+import { VARIANTS } from '../config.js';
+import { nicheFor } from '../design.js';
+import { log } from '../log.js';
+import { errMessage, getPath, jsonable, now, stableHash } from '../util.js';
+import { photoKeys } from './common.js';
+
+export const SIGN_TEXT_MAX = 40;
+// Bump when the drawing changes enough that stored signs should be redrawn.
+export const SIGN_VERSION = 1;
+const CHOICES = {
+  type: ['auto', 'letters', 'board'],
+  place: ['auto', 'front', 'top', 'entrance', 'replace'],
+  finish: ['auto', 'white', 'black', 'steel', 'gold', 'bronze', 'brand'],
+  size: ['auto', 'subtle', 'medium', 'bold'],
+  lettering: ['auto', 'sans', 'light', 'serif', 'display', 'condensed'],
+};
+const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x : {});
+const pick = (v, list) => (list.includes(v) ? v : list[0]);
+// Printable text only: no control characters or markup, single spaces, at most SIGN_TEXT_MAX characters.
+const cleanText = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SIGN_TEXT_MAX).trim();
+
+/** The sign the brief asks for, with every choice checked, or null when there is no sign (off, or no name). */
+export function cleanSign(brief) {
+  const s = obj(obj(brief).signage);
+  if (s.on === false) return null;
+  const text = cleanText(s.text);
+  if (!text) return null;
+  const out = { on: true, text, line2: cleanText(s.line2) };
+  for (const [k, list] of Object.entries(CHOICES)) out[k] = pick(s[k], list);
+  const hex = /^#?([0-9a-f]{6})$/i.exec(String(s.brand_hex || ''));
+  out.brand_hex = hex ? `#${hex[1].toLowerCase()}` : null;
+  if (out.finish === 'brand' && !out.brand_hex) out.finish = 'auto';
+  return out;
+}
+
+/** What the drawn sign depends on besides the design: the sign itself, the photo, the existing signs Gemini found and the
+ *  building type (the default place). null when there is no sign. */
+export function signHashFor(sign, sess, brief) {
+  if (!sign) return null;
+  const ph = obj(sess.photo);
+  // no answer yet and "no old sign" place the sign the same way: both hash as null, so Gemini's empty answer redraws nothing
+  const existing = obj(ph.sign_gem).existing;
+  return stableHash({
+    v: SIGN_VERSION, sign, photo: ph.photo_id ?? null, existing: Array.isArray(existing) && existing.length ? existing : null,
+    niche: nicheFor(brief || sess.brief || {})[0], remove: removeCars(brief || sess.brief || {}),
+  });
+}
+
+const removeCars = (brief) => (Array.isArray(brief.remove) ? brief.remove : []).some((x) => /car|vehicle/i.test(String(x)));
+
+/** Draw the sign on one design. `fullJpeg` is the clean design at full size. Returns
+ *  { hash, result, full?, display? }: `full` and `display` only when the sign was drawn; `result` says why not otherwise
+ *  ({ applied: false, reason }). Never throws: a failure here leaves the design without a sign. */
+export async function composeSign(rt, sess, variant, fullJpeg) {
+  const brief = sess.brief || {};
+  const sign = cleanSign(brief);
+  const hash = signHashFor(sign, sess, brief);
+  if (!sign) return { hash, result: null };
+  const ph = obj(sess.photo);
+  const t0 = now();
+  try {
+    const npz = await rt.media.get(photoKeys(sess._id, ph.photo_id).npz);
+    if (!npz) return { hash, result: { applied: false, reason: 'no_photo_read' } };
+    const out = await rt.vision.run('signCompose', {
+      fullJpeg, npz, summary: ph.summary || {}, gem: ph.sign_gem || null, sign, variant,
+      niche: nicheFor(brief)[0], removeCars: removeCars(brief), cacheKey: `${sess._id}:${ph.photo_id}:${stableHash(ph.sign_gem ?? null)}`,
+    });
+    const result = { ...out.result, ms: Math.round((now() - t0) * 1000) };
+    return out.full ? { hash, result, full: out.full, display: out.display } : { hash, result };
+  } catch (e) {
+    log.warn('sign %s %s: could not be drawn: %s', String(sess._id).slice(0, 8), variant, errMessage(e));
+    return { hash, result: { applied: false, reason: 'error' } };
+  }
+}
+
+/** What the page and the session keep about a drawn sign (no geometry, no timings beyond the total). */
+export function signPublic(hash, result) {
+  if (!hash || !result) return null;
+  const c = obj(result.chosen);
+  return {
+    hash, applied: !!result.applied, reason: result.applied ? null : result.reason || 'not_placed',
+    ...(result.applied ? { place: c.place ?? null, type: c.type ?? null, finish: c.finish ?? null, lettering: c.lettering ?? null } : {}),
+    ms: result.ms ?? null,
+  };
+}
+
+/** Store the drawn sign for a design and return the store updates for it: the shown and full-size files point at the
+ *  signed copies, or back at the clean plate when there is no sign. */
+export async function signUpdates(rt, sid, variant, planHash, f, drawn) {
+  const pub = signPublic(drawn.hash, drawn.result);
+  const u = { [`finals.${variant}.sign`]: pub };
+  const hasFull = !!f.full_mediakey || !!f.has_full;
+  if (drawn.full) {
+    const tag = String(drawn.hash).slice(0, 10);
+    const key = `s/${sid}/final/${variant}-${planHash}-s${tag}.jpg`;
+    await rt.media.put(key, drawn.display);
+    u[`finals.${variant}.url_mediakey`] = key;
+    if (hasFull) {
+      const fullKey = `s/${sid}/hd/${variant}-${planHash}-s${tag}.jpg`;
+      await rt.media.put(fullKey, drawn.full);
+      u[`finals.${variant}.full_mediakey`] = fullKey;
+    }
+  } else {
+    u[`finals.${variant}.url_mediakey`] = f.plate_key;
+    if (hasFull) u[`finals.${variant}.full_mediakey`] = f.plate_full_key;
+  }
+  return u;
+}
+
+/** The design's ready event, as renderFinal sends it; sent again when only its sign changed. */
+export function finalReadyPayload(variant, f) {
+  const spec = f.spec || {};
+  return {
+    variant, url_mediakey: f.url_mediakey, preview: !!f.preview, products: f.products || spec.products || [],
+    ...(spec.title ? { title: spec.title, why: spec.why } : {}), sign: f.sign ?? null,
+  };
+}
+
+/** Redraw the sign of every finished design whose sign is out of date (the job checks; this only queues). */
+export function queueSigns(rt, sid, sess) {
+  for (const v of VARIANTS) {
+    const f = getPath(sess || {}, `finals.${v}`) || {};
+    if (['ready', 'preview'].includes(f.status) && f.plate_key) rt.dispatch('sign', sid, v);
+  }
+}
+
+/** A finished design whose sign changed: redraw it on the stored clean design, and tell the page. */
+export const signJob = {
+  session: (sid) => sid,
+  quiet: true,
+  async run(rt, sid, variant) {
+    const sess = await rt.store.getSession(sid);
+    const f = getPath(sess || {}, `finals.${variant}`) || {};
+    if (!['ready', 'preview'].includes(f.status) || !f.plate_key) return;
+    const want = signHashFor(cleanSign(sess.brief || {}), sess, sess.brief || {});
+    if ((f.sign?.hash ?? null) === want) return;
+    const plate = await rt.media.get(f.plate_full_key || f.plate_key);
+    if (!plate) return;
+    const drawn = await composeSign(rt, sess, variant, plate);
+    await rt.lock(sid, async () => {
+      const s = await rt.store.getSession(sid);
+      const cur = getPath(s || {}, `finals.${variant}`) || {};
+      // the design was re-rendered, or the sign changed again, while this one was drawn: the newer job has it
+      if (cur.plan_hash !== f.plan_hash || !['ready', 'preview'].includes(cur.status)) return;
+      if (signHashFor(cleanSign(s.brief || {}), s, s.brief || {}) !== drawn.hash) return;
+      const u = await signUpdates(rt, sid, variant, cur.plan_hash, cur, drawn);
+      u[`finals.${variant}.hd_mediakey`] = ''; // a download made with the old sign is out of date
+      await rt.store.set(sid, u);
+      const after = getPath(await rt.store.getSession(sid), `finals.${variant}`) || {};
+      await rt.emit(sid, 'final_ready', finalReadyPayload(variant, after));
+    });
+  },
+};
+
+/** Gemini looks for signs already on the photo, once per photo, so a new sign covers the old one instead of showing beside
+ *  it. Low priority and never waited for: without it the sign is placed from the Modal read alone. */
+export const signSpotsJob = {
+  session: (sid) => sid,
+  quiet: true,
+  async run(rt, sid, pid) {
+    if (!rt.gemini.enabled) return;
+    const sess = await rt.store.getSession(sid);
+    if (getPath(sess || {}, 'photo.photo_id') !== pid || getPath(sess, 'photo.sign_gem')) return;
+    const work = await rt.media.get(photoKeys(sid, pid).work);
+    if (!work) return;
+    let gem = null;
+    try {
+      gem = await rt.viaBroker({ lane: 'gemini', sid, priority: PRIORITY.MORE, kind: 'sign_spots' }, (m) => rt.gemini.signSpots(work, m));
+    } catch (e) {
+      if (!(e instanceof BrokerReject)) log.warn('sign spots %s: %s', sid.slice(0, 8), errMessage(e));
+      return;
+    }
+    if (!gem) return;
+    await rt.lock(sid, async () => {
+      const s = await rt.store.getSession(sid);
+      if (getPath(s || {}, 'photo.photo_id') !== pid) return;
+      await rt.store.set(sid, { 'photo.sign_gem': jsonable(gem) });
+      if (gem.existing.length) queueSigns(rt, sid, await rt.store.getSession(sid));
+    });
+  },
+};

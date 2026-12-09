@@ -582,3 +582,164 @@ The integrator prompt of 2026-12-06 said to decide by its rules, write each deci
 5. **The 20-photo blind review is skipped** (your instruction). `bench/photos` has 10 photos; the dry run (`node scripts/compare.mjs --photos ../bench/photos --n 20`, nothing called) prices 10 photos at $5.92 on FLUX 3 ($4.00 designs, $1.92 ideas), so 20 would be about $11.84 plus retries. Its B side switches both structure checks on, which the shipped defaults leave off (written in `FINAL.md`).
 6. **Credits.** BFL's balance (the free `GET /v1/credits`, a number only; called once as a precondition of the staging step, not a render) was 567 credits ($5.67) before the staging run: enough for the $4.50 cap, so no top-up was needed. **After the run the balance was 199 credits ($1.99), 368 credits lower: $0.24 less than the $3.92 BFL reported. Top the account up before the next paid step, and before real traffic if the live site uses the same key.**
 7. **Documents** updated as the prompt asked: `server/README.md` (settings, scripts, test count), `docs/architecture.md`, `docs/v3/deploy-checklist.md` (Phases 2 to 5, the broker, the deploy kit, FLUX 3.1 off, release status), `docs/v3/results.md` (a Phase 2 section; the release check rewritten for the FLUX 3 default; the staging run), and `docs/v3/FINAL.md`.
+
+## Phase 10: FLUX 3.1 Quality everywhere, the fallback chain, the flow trace (2026-12-07)
+
+### D10.1 The user's decision: FLUX 3.1 Image Quality for every render
+
+The user asked to "migrate the generation part to 3.1 quality for all". `BFL_FINAL_PATH` and `BFL_REEL_PATH` now default to `/v1/flux-3.1-image` (`BFL_IMAGE_MODE=quality`). This reverses the outcome of D9.5, where 3.1 failed the check on the shipped prompt (Quality 2 of 5, 4 needed); that finding has not been re-tested and still stands. Back to FLUX 3 = the two paths. At list price a 4 MP design is $0.28 (FLUX 3: $0.10); `SESSION_MAX_USD` was not changed.
+
+### D10.2 The fallback chain
+
+Order (the user's, with WaveSpeed put in place of fal.ai, also by the user): BFL, WaveSpeed, BFL Klein, Gemini, then the layout draft. A step without its key is skipped. Choices made while building it, which the user can overrule:
+
+1. **WaveSpeed runs FLUX 3.1 Image in Quality**, the same model as the primary. Photos go through their documented upload (data URIs are not documented); they keep uploads 7 days. The paid submit is sent once and not repeated after an error.
+2. **Provider errors move on at once and do not use up `MAX_RETRIES`**, which now limits pictures received. So a transient BFL error goes to the next provider; it no longer gets a second BFL try first.
+3. **After the check turns a picture down** the same provider gets the stricter prompt (as before); the only other provider ever tried then is Gemini, with `FINAL_GEMINI_AFTER_CHECK_FAIL=1`.
+4. **A busy BFL** (429): with WaveSpeed configured, after `BFL_BUSY_FALLBACK_S` = 30 s the job is rejected (`lane_busy`) and WaveSpeed takes it. Without this a throttled account would hold a visitor in BFL's line for up to 20 minutes. Without WaveSpeed nothing changes. 30 s is a first guess, not measured.
+5. **Klein is skipped when the BFL account itself is the problem** (no credits, refused, unreachable, busy).
+6. **HD downloads never go to Gemini.**
+7. **Paid scripts leave WaveSpeed out** (their caps cannot see that spend, and it would add a provider to a result). `compare.mjs` and `review.mjs` keep the providers they had: designs BFL then Gemini, ideas BFL, Klein, Gemini. One difference: a design's provider error now goes to Gemini without a second BFL try (item 2). `staging.mjs` runs BFL, Klein, Gemini.
+
+Not done, offered to the user: refunding the session's spend estimate for calls that were certainly not billed (a 402, a 401), which today count against `SESSION_MAX_USD`.
+
+### D10.3 The flow trace
+
+`server/src/flow.js` prints one line per step with the job's tag; `FLOW_LOG` (on), `FLOW_COLOR`, `LOG_LEVEL=CRITICAL` for the trace alone. "Cold start" on the Modal warm-up line is inferred from the wait (5 s or more), not reported by Modal. `npm run demo:flow` shows it with fake providers.
+
+**Not verified against real services:** the WaveSpeed client (no key when written), and what size WaveSpeed returns for its "4k" tier.
+
+## Phase 11: "Our choice" at once, smaller designs, WaveSpeed first (2026-12-09)
+
+### D11.1 The user's request and the four answers
+
+The request: do not leave the visitor on a loading screen; show four pictures made automatically ("our choice") at once; those are 1K, the designs made from the visitor's answers are 1.5K on BFL and 2K on WaveSpeed; make it faster, switching provider if needed. The user's answers to four questions: **swap in place** (each design card shows "Our choice" until the visitor's own design takes it); **WaveSpeed first**; the lettering check may hold a design **8 s at most**; **Download HD** gives the design on screen (the stored render, no second render).
+
+### D11.2 "Our choice" on the results screen (`index.html`)
+
+The four pictures are not new renders: they are the first ideas, already drawn on the visitor's photo at upload, one per design style. `ourChoice()` takes, per style, the first idea with a picture that is not a layout draft and that the visitor did not say no to; the card is marked "Our choice" until the design of that style has a picture. The large view stays on its card, so the design replaces the idea in front of the visitor. Nothing is claimed about materials or windows for an idea ("it may not follow every choice you made"), because ideas are drawn before most answers. A design that fails leaves the idea in place and says so. With no idea for a style (ideas still drawing, or none) the card looks as before. HD download and quotation now always refer to the design on screen (before, a view that had moved by itself could ask for another design).
+
+### D11.3 Sizes and prices
+
+Ideas 1K (unchanged). Designs: 2 MP canvas on WaveSpeed (`WAVESPEED_FINAL_RESOLUTION`, billed as its "2k", $0.06 list), 1.5 MP elsewhere (`FINAL_RESOLUTION`, BFL's "1.5K", $0.042 list). Before this, a design was 4 MP ($0.28 list). The names differ between providers: BFL's "1.5K" column is 1.5 MP, while this app's older tier "1.5k" is 2 MP, so both are now set in megapixels. A design is kept as its own HD file from 1200 px on the long side (was 1800).
+
+### D11.4 Speed
+
+`RENDER_CHAIN=wavespeed,bfl,klein,gemini`; `WAVESPEED_MAX_CONCURRENT` 10 → 22 (my choice, with the lane now carrying every render; WaveSpeed's documented limit depends on the account level); `LETTERING_CHECK_LIMIT_S=8`. From the generation log of 2026-12-08 (4 MP designs, BFL first): a design job took 20 to 80 s of which the image call was 14 to 18 s; most of the rest is taken to have been the lettering check (inferred, the log does not time it by itself). **No real render has been timed at the new settings.**
+
+### D11.5 Limits and open points
+
+1. A busy WaveSpeed is never handed to BFL: `BFL_BUSY_FALLBACK_S` only moves a job from BFL to a later WaveSpeed step. A render waits in WaveSpeed's line up to `BROKER_MAX_WAIT_S` (20 min), then becomes the layout draft. (Errors, as opposed to "too many requests", do move on to BFL.) The option the user chose was worded "no quick fallback", which understates this. A symmetric hand-over was not added.
+2. WaveSpeed's Bronze level (the default) allows 5 predictions a minute and 2 at once; one visitor needs 8. The account level is not verified.
+3. What pixel size WaveSpeed returns for "2k" is not documented and not verified.
+4. A design shown after the 8 s limit has not been checked for new lettering (`unchecked` in the generation log).
+5. Every visitor photo now goes to WaveSpeed first (kept there 7 days).
+
+## Phase 12: The building-name sign (the user's request, 2026-12-08; branch `v3/signage`)
+
+### D12.1 Drawn as a 3D object on each design, never by the image model
+
+Asked for: the sign rendered as a 3D object at the right place on every design, precise in position and size, calibrated from the Modal photo read plus a small Gemini call, in several designs and colours, chosen by default, real-looking, and with no added time.
+
+What it does:
+
+1. **The image model is never asked for the sign.** The design prompts still say "no text", and the lettering check still runs on the clean design. The sign is drawn afterwards by `vision/sign.js` on a copy of the clean design (the "plate"). So a misspelt or garbled name can never happen, and no render is ever retried because of the sign.
+2. **Where and how big, from the Modal arrays.**
+   - The wall's metres (`u`, `v`) and pixels give a local homography (RANSAC, then Tukey-weighted least squares).
+   - That gives the sign's perspective and its real letter height: about 1/7 of a storey at the ground-floor fascia, 1/5 on the crown, and smaller above the entrance.
+   - On the three stored sessions the fit residual is 0.16 to 0.8 px at work size.
+   - Each design is then searched for the cleanest stretch of its own wall inside that place: no windows, doors or frames under the letters, fully on the building, near the axis.
+   - Loose letters are used on one plain material. A board is used on cladding with ribs, slats or mixed materials.
+3. **Real-looking.**
+   - Exposure, white balance and grain come from the design itself, and light and shade from Modal's shading map.
+   - Returns are lit by their own normals, with bevels, brushed metal, a cast shadow and a contact shadow, at 2×2 supersampling.
+   - Text is shaped by HarfBuzz from bundled OFL fonts (`assets/fonts`). Devanagari is drawn with Poppins.
+4. **Defaults.** Each design style has its own finishes and lettering (modern: black, white or steel sans; contemporary: bronze display; minimalist: spaced capitals; premium: gold or bronze serif). The finish is the first one that stands out against that design's wall. The default place follows the building type and height (`defaultPlace`).
+5. **No new render for a sign change.** The sign is outside `planHashFor`, and has its own hash (`signHashFor`). A new name, colour or place redraws the sign on the stored plate (`sign` job) and sends `final_ready` again for that design. Switching the sign off shows the plate.
+6. **Time.**
+   - About 300 to 450 ms per design. This was measured in the end-to-end test on a 2304×1728 design (about 4 MP) with one vision thread, so the four designs queued one after another (450, 732, 1019 and 1275 ms after each design finished).
+   - That figure covers decoding, the drawing and two JPEG encodes, and it is added before `final_ready`.
+   - The drawing alone is 70 to 120 ms at display size.
+   - The sign is drawn once, at full size; the display copy is a reduction of it, so both always show the same sign.
+   - The upscaled HD path draws the sign again on the HD image.
+   - A sign change on finished designs costs the same per design. Nothing is rendered and no model is asked (the end-to-end test counts both).
+
+### D12.2 What Gemini is used for, and what was tried and dropped
+
+- **Kept: signs already on the building** (`gemini.signSpots`, one small call per photo, low priority, never waited for). A new sign covers the largest old one, so two never show. An answer that arrives after the designs redraws the sign.
+- **Dropped:** Gemini's boxes for the plain bands, the main face and the entrance. All three test photos are unfinished brick shells. There are no plain bands on them, because those appear only in the designs. Using its boxes as geometry made 2 of 3 photos worse: an entrance sign drawn into a dark void, and a top sign shrunk onto a far-left parapet. The Modal door labels gave the better entrance.
+- **`recommended` is stored but not used.** It said "top" for every photo.
+
+### D12.3 Where no sign is drawn (check this)
+
+- **A wall fit worse than 2.5 px residual gets no sign** (`IMPRECISE_PX`), and the next place is tried. On a corner view (session `fe56f23f`) Modal's `u`/`v` mixes the two faces: the wall directions were 12–19° off when measured on the photo itself, so that session gets no sign at all.
+  - Tried and dropped: rebuilding the wall from the design's own vanishing points. The rebuilt direction swung with the line detector's settings and produced crooked signs.
+  - The residual gate is necessary but not sufficient: during the Gemini face-box trial, a crooked sign passed at 1.34 px.
+  - Corner views need a per-face plane id from Modal before signs can be drawn there.
+- A good fit (residual ≤ 2.5 px) has its directions checked against the design's own straight lines, and is corrected by at most 4° (residual ≤ 1 px) or 8°.
+- When a sign is not drawn, `final_ready` and the session carry `sign: { applied: false, reason }`. The page says so; it must not look like a bug.
+
+### D12.4 The questions on the page
+
+- **Signage is its own step in all three doors**, just before the last picks step. It starts on "Yes" with every choice on auto, so typing the name is the only thing to do. With no name, no sign is drawn.
+- Choices offered: style (auto, 3D letters, fascia board), placement (auto, ground floor, top, entrance), and under "Colour, letter size and lettering": colour (auto, five finishes, and "My accent colour" when the palette has one), letter size (auto, subtle, medium, bold) and lettering (auto and five faces). The expert door shows all of them at once. The brief field names are the server's: `signage: { on, text, line2, type, place, finish, brand_hex, size, lettering }`. Both name fields are capped at 40 characters, as on the server.
+- **Not offered:** logo upload, night glow and heights in millimetres. The server draws none of these.
+- **The results page has a sign editor.** It sends the change only when Update is tapped, not on each keystroke. A status line says where the sign went, whether it moved from the chosen place, and why a design has none (D12.3's reasons, in plain words).
+- **Floors** is a titled question on the photo step: "How many floors does the building have?" **Which floors** is the scope question, now titled "Which floors are we redesigning?" with "All floors" in place of "Whole front".
+- **"Any additional requirements?"** replaces the untitled notes box. It is optional, capped at 400 characters with a counter (the server's `NOTES_MAX`), and goes into every render prompt as before.
+
+## Phase 13: Editing one floor: the zone, the edge, the poles (the user's report, 2026-12-09)
+
+### D13.1 What the user saw and the causes
+
+A scaffolded 503 x 609 building, "second floor" (floors count from G = 0, so `floors: [2]`), glass and tinted glass, free text "car
+showroom". On both servers the scaffold poles stood in front of the new glazing, the new material showed as slivers between them, the
+slab edges were torn, vertical timber-looking members stood in front of the glass, and a flat pale-blue patch with an invented
+neighbour block sat at the building's right edge. The two servers share this path, so both made the same mistake.
+
+1. The floor was cut by each pixel's own height (`floorMasks`). A pole stands off the wall plane, so its height fell into another floor:
+   holes shaped like poles (the photo's poles pasted back in front of the new floor), teeth where a pole crosses a slab line. Along the
+   outline of that floor the old cut had 32.4% holes; the new strip 1.7%.
+2. The zone took in what perception calls building but is not facade: a tree at the top right, a neighbour behind a gap, sky seen
+   through scaffold frames labelled wall. The model draws on every pixel of the zone, so it invented sky, a neighbour block with a
+   dark rectangle, and a pale disc there.
+3. The style captions name materials ("fins or battens", "natural stone"), and a glass-only prompt carried them.
+4. The poles of the floors above and below were never touched (outside the zone), so a pole that ran through all floors stopped at the
+   slab lines of the chosen one.
+
+### D13.2 What was built (the user's answers: $1 cap, remove the poles with a pole mask, no invented content behind them, the building's edge stays the photo, both servers)
+
+- `src/vision/floorzone.js`: a floor is the strip between its slab lines (shrink-only edge clamp; `FLOOR_ZONE=bands` = old).
+- `src/vision/render.js` `facadeOnly`, `trimTails`: the strip keeps to facade pixels, a rim clear of foliage, no cut-off pieces, end
+  columns go back to the photo where sky, tree, ground or no depth takes a quarter of them; no open-air margin (`FLOOR_EDGE=off` = old).
+  On the stored photo: 0 of the 2,383 pixels the model had drawn at the right edge are inside the zone (the old cut: all of them;
+  the floor strip alone: 1,933).
+- `src/vision/poles.js`: the pole mask (colour AND depth) and the clean-up from the photo's own wall; see the README for what it leaves
+  alone. Measured share of the building: 7.2% on the user's photo (seeds only), 0.2% on a finished three-storey control, 0 on a steel
+  tube stock photo, a steel frame is skipped (11.4% of it has no depth; the others 0.2% to 2.3%).
+- `src/vision/tasks.js`: `canvasPhoto(p, ctx, rz)` cleans only for partial scopes.
+- `src/prompts.js`: v3 glass-only prompts (v2 untouched, its fixture is the review baseline).
+- Tests: `poles.test.js` 10 (the zone test fails with `FLOOR_EDGE=off`, three fail with `POLE_CLEAN=off`, the see-through test fails
+  without the guard, the unlike-sides test fails if a pole is judged row by row instead of as a whole), `floor-zone.test.js` 8,
+  `glass-only-prompts.test.js` 4.
+
+### D13.3 Evidence
+
+Offline, on seven stored photos (zone with the edge rule against without it): 0 to 17.5% smaller on six, the steel frame's few
+patches 58% smaller, never larger (0 px added).
+Live, WaveSpeed FLUX 3.1 on the user's photo, `floors: [2]`, "contemporary", $0.06 a render. Six renders in three rounds, **$0.36 of the
+$1 cap in all** (WaveSpeed balance $10.13 to $9.77): round 1, two renders (contemporary and modern) on the first version of the code;
+round 2, one per server on a later version (ncc 0.63 and 0.66); round 3, one per server on the final code, which is the evidence here
+(the cleaned picture sent to the model is byte-identical on the two servers). Result of round 3: the edited floor is a clean glazed
+storefront with a balustrade and brick pilasters, no pole in front of the glass; the right edge (sky, scaffold frames, neighbour wall,
+tree, slab) is the photograph; ncc 0.66 (server) and 0.72 (server2) against the retry gate of 0.35. The same stored raw image
+finished with the old code instead scored 0.62 to 0.63 and showed the invented block. Pictures, the prompt that was sent and the
+finished renders are in `server2/experiment/evidence/`.
+
+### D13.4 Limits (say them to the user)
+
+Recall is partial: many lower-floor and left-scaffold poles stay, and so do ledgers, braces, ties and rope knots, clusters wider than
+2.2% of the width, poles over sky or across a gap (nothing real to copy), and anything within the edge rim. A pole found only in
+parts is cleaned only in those parts, so a patch or a short dash can stand in its line (seen in the live renders at a dark window).
+Faint ghost bands remain where a blue prop was taken out. A pole with an edge or a gap behind most of its length stays whole. A steel frame is skipped.
+Measured live on one photo. The HD "layout draft" fallback copies its surroundings from the original (not cleaned).

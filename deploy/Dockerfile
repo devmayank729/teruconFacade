@@ -11,6 +11,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # Copy server source and the frontend assets served from ../ by server/src/site.js.
 COPY server/src ./src
+# the building-name sign's fonts (OFL, licences beside them)
+COPY server/assets ./assets
 COPY server/README.md ./
 COPY index.html support.js three.module.js facade3d-v4.js facade3d.js studio-images.json /app/
 COPY img /app/img

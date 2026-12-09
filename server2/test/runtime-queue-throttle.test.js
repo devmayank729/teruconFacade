@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { Runtime } from '../src/runtime.js';
+
+test('queue notices stay three seconds apart across an empty queue and clean up', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const broker = new EventEmitter();
+  let items = [{ kind: 'reel', item: 'one', ahead: 0, eta_s: 5 }];
+  broker.position = () => items;
+  broker.waitingSids = () => items.length ? new Set(['s']) : new Set();
+  const rt = Object.create(Runtime.prototype);
+  Object.assign(rt, { broker, queueWatch: new Map(), emit: async (sid, name, data) => events.push({ t: Date.now(), data }) });
+  const events = [];
+  rt._watchQueue();
+  const change = () => broker.emit('queued', { sid: 's', kind: 'reel' });
+  change();
+  t.mock.timers.tick(50);
+  assert.equal(events.length, 1);
+  items = [];
+  change();
+  t.mock.timers.tick(3000);
+  assert.equal(events.length, 2);
+  items = [{ kind: 'reel', item: 'two', ahead: 0, eta_s: 5 }];
+  change();
+  t.mock.timers.tick(2999);
+  assert.equal(events.length, 2);
+  t.mock.timers.tick(1);
+  assert.equal(events.length, 3);
+  assert.ok(events.every((e, i) => i === 0 || e.t - events[i - 1].t >= 3000));
+  items = [];
+  change();
+  t.mock.timers.tick(3000);
+  t.mock.timers.tick(3000);
+  assert.equal(rt.queueWatch.size, 0);
+});
