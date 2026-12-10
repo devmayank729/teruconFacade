@@ -217,11 +217,13 @@ export class Gemini {
     } catch { return null; }
   }
 
-  /** Nano Banana fallback renderer. Returns image bytes or null. */
+  /** Nano Banana fallback renderer. Returns image bytes or null. `opts.modelVar` names another setting with the model list
+   *  (GEMINI_SIGN_MODEL for the building-name sign); left blank, that setting falls back to GEMINI_IMAGE_MODEL. */
   async editImage(prompt, images, timeout = 150, opts = {}) {
     if (!this.enabled) return null;
+    const { modelVar, ...rest } = opts || {};
     const parts = [...images.map(Gemini.part), { text: prompt }];
-    const res = await this._post('GEMINI_IMAGE_MODEL', parts, { responseModalities: ['TEXT', 'IMAGE'] }, timeout, opts);
+    const res = await this._post(modelVar && env(modelVar).trim() ? modelVar : 'GEMINI_IMAGE_MODEL', parts, { responseModalities: ['TEXT', 'IMAGE'] }, timeout, rest);
     try {
       for (const p of res.candidates[0].content.parts) {
         const d = p.inlineData || p.inline_data;
@@ -383,6 +385,30 @@ export class Gemini {
       + 'grc = glass reinforced concrete). sub: for glass one of curtain, semi-structural, structural, spider; '
       + 'otherwise a short note. pattern: dominant line direction.';
     return this.askJson(prompt, [img], schema, 60, opts);
+  }
+
+  /** The building-name sign the image model added (pipeline/signai.js): its text read back letter by letter, where it is
+   *  (box_2d, and the slanted outline `corners`, both 0..1000) and whether it sits right. Image 1 is the design without the
+   *  sign, image 2 with it. null when the question could not be answered. */
+  async signCheck(design, signed, opts = {}) {
+    const B = { type: 'BOOLEAN' }, I = { type: 'INTEGER' };
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        sign_text: { type: 'STRING' }, box_2d: { type: 'ARRAY', items: I }, corners: { type: 'ARRAY', items: I },
+        on_building: B, follows_wall_perspective: B, covers_openings: B, other_text: B,
+      },
+      required: ['sign_text', 'box_2d', 'corners', 'on_building', 'follows_wall_perspective', 'covers_openings', 'other_text'],
+    };
+    return this.askJson('Image 1 is a photo of a building. Image 2 is the same photo with a building-name sign added.\n'
+      + '- sign_text: the text of the NEW sign in image 2, copied letter by letter exactly as drawn (keep its spelling; both lines if it has two), or "" if there is no new sign.\n'
+      + '- box_2d: the box around that new sign in image 2, [ymin, xmin, ymax, xmax] on a 0-1000 scale.\n'
+      + '- corners: the four corners of the slanted outline that tightly encloses the sign\'s letters in image 2, following their slant and perspective: '
+      + '[x_topleft, y_topleft, x_topright, y_topright, x_bottomright, y_bottomright, x_bottomleft, y_bottomleft] on a 0-1000 scale (x across, y down).\n'
+      + '- on_building: is the sign attached to the building (a wall, fascia, parapet or roof edge), not floating in the air?\n'
+      + '- follows_wall_perspective: do the tops and bottoms of the letters run parallel to the horizontal lines of the wall they are on (window heads, slab edges)?\n'
+      + '- covers_openings: compared with image 1, does the sign cover, or did adding it remove, move or brick up, any window, door or balcony?\n'
+      + '- other_text: is there any other new text in image 2 besides that sign?', [design, signed], schema, 60, opts);
   }
 
   /** true when the edited picture shows readable lettering the original did not have; null when the check failed. */

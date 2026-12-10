@@ -213,7 +213,8 @@ export class Runtime {
     for (const name of ['queued', 'pick', 'busy', 'stale', 'rejected']) broker.on(name, changed);
   }
 
-  static RENDER_JOBS = new Set(['reel', 'final', 'hd']);
+  // 'sign' waits on the image model for about half a minute (SIGN_MODE=ai): it must not hold one of the TERUCON_WORKERS slots
+  static RENDER_JOBS = new Set(['reel', 'final', 'hd', 'sign']);
 
   /** Queue a job by name. It never throws: a failure is logged, the job's own state is marked failed (when the job has a
    *  `fail` handler) and the page gets a server_error. */

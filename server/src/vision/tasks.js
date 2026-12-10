@@ -2,7 +2,7 @@
 // (the normal case) or inline (tests). Nothing here talks to the network, the store or the file system.
 import * as cv from './cv.js';
 import * as np from './np.js';
-import { decodeRaw, loadRgb, toJpeg, toPng } from './image.js';
+import { decodeRaw, lanczosResize, loadRgb, toJpeg, toPng } from './image.js';
 import {
   WORK_SIDE, buildZones, buildingWidth, levelHeights, mainBuildingMask, readPhoto as readPhotoHeuristic, outlineRgba,
 } from './perception.js';
@@ -14,6 +14,7 @@ import {
 import { cleanPoles, detectPoles } from './poles.js';
 import { heuristicReference } from './reference.js';
 import { defaultPlace, drawSignAuto, signSites } from './sign.js';
+import { blendSign, boxFrom1000, quadFrom1000, sameFrame } from './signblend.js';
 import { syntheticContext } from './synthetic.js';
 import { combineEstimate, variantCost } from '../estimate.js';
 import { dumpNpz, loadNpz } from '../npz.js';
@@ -307,6 +308,24 @@ export const tasks = {
     if (!result.applied) return { result };
     const disp = smallCopy(img, DISPLAY_SIDE);
     return { result, full: await toJpeg(img.data, img.w, img.h, 93), display: await toJpeg(disp.data, disp.w, disp.h, 88) };
+  },
+
+  /** The image model's sign (SIGN_MODE=ai) blended into the full-size design: only the sign's region is taken from the model's
+   *  picture (signblend.js). `box` is the checker's box_2d and `corners` its slanted outline (both 0..1000) on the model's
+   *  picture, which has the design's framing. */
+  async signBlend(p) {
+    const plate = await loadRgb(buf(p.fullJpeg), 8192), W = plate.w, H = plate.h;
+    const e = await decodeRaw(buf(p.editJpeg), 3);
+    if (!sameFrame(e.w, e.h, W, H)) return { result: { applied: false, reason: 'ai_misaligned', frame: [e.w, e.h] } };
+    const edit = await lanczosResize(e.data, e.w, e.h, 3, W, H);
+    const box = boxFrom1000(p.box, W, H), quad = quadFrom1000(p.corners, W, H, box);
+    const out = blendSign(plate.data, edit, W, H, box, quad);
+    if (out.reject) return { result: { applied: false, reason: out.reject, ...(out.ncc != null ? { ncc: out.ncc } : {}) } };
+    const img = { data: out.data, w: W, h: H, c: 3 }, disp = smallCopy(img, DISPLAY_SIDE);
+    return {
+      result: { applied: true, region: out.region, shift: out.shift, ncc: out.ncc, gain: out.gain, changed: out.changed, quad: !!quad },
+      full: await toJpeg(img.data, W, H, 93), display: await toJpeg(disp.data, disp.w, disp.h, 88),
+    };
   },
 
   /** Decode and re-encode a photo (used by tests to prove a worker round trip). */

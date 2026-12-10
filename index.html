@@ -257,7 +257,7 @@ input[type=range] { -webkit-appearance: auto; }
                         <sc-if value="{{ v.hasImg }}"><span aria-hidden="true" style="position:absolute; inset:0; background:url({{ v.img }}) center / cover no-repeat; animation:tcFade .5s ease both;"></span></sc-if>
                         <sc-if value="{{ v.busy }}"><span aria-hidden="true" style="position:absolute; right:7px; top:7px; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; background:rgba(21,16,10,.66);"><span data-anim="spin" style="flex:none; width:12px; height:12px; border-radius:50%; border:2px solid rgba(245,179,87,.25); border-top-color:#F5B357; animation:tcSpin .8s linear infinite;"></span></span></sc-if>
                         <sc-if value="{{ v.hasPreview }}"><span style="position:absolute; left:7px; top:7px; padding:4px 7px; border-radius:999px; background:rgba(21,16,10,.7); color:#F4ECE0; font:500 10.5px/1 Switzer, Helvetica, Arial, sans-serif;">Preview</span></sc-if>
-                        <sc-if value="{{ v.isOurs }}"><span style="position:absolute; left:7px; top:7px; padding:4px 7px; border-radius:999px; background:#F5B357; color:#1F150A; font:600 10.5px/1 Switzer, Helvetica, Arial, sans-serif;">Our choice</span></sc-if>
+                        <sc-if value="{{ v.isOurs }}"><span style="position:absolute; left:7px; top:7px; padding:4px 7px; border-radius:999px; background:#F5B357; color:#1F150A; font:600 10.5px/1 Switzer, Helvetica, Arial, sans-serif;">Our recommendation</span></sc-if>
                       </span>
                       <span style="display:flex; flex-direction:column; gap:3px; padding:9px 11px 11px;"><span style="font:600 14px/1.2 Switzer, Helvetica, Arial, sans-serif;">{{ v.label }}</span><span style="font:400 12px/1.35 Switzer, Helvetica, Arial, sans-serif; color:#6E473B;">{{ v.sub }}</span></span>
                     </button>
@@ -305,13 +305,13 @@ input[type=range] { -webkit-appearance: auto; }
         </sc-if>
 
         <sc-for list="{{ blocks }}" as="b" hint-placeholder-count="2">
-          <section id="{{ b.domId }}" style="display:flex; flex-direction:column; gap:14px; margin-top:{{ b.mt }}px; padding-top:{{ b.pt }}px; border-top:{{ b.bt }}; animation:tcRise .45s cubic-bezier(.2,.8,.2,1) both;">
+          <section id="{{ b.domId }}" data-ask="{{ b.ask }}" style="display:flex; flex-direction:column; gap:14px; margin-top:{{ b.mt }}px; padding-top:{{ b.pt }}px; padding-left:{{ b.px }}px; padding-right:{{ b.px }}px; padding-bottom:{{ b.pb }}px; border-top:{{ b.bt }}; border-radius:{{ b.rad }}px; background:{{ b.secBg }}; box-shadow:{{ b.ring }}; animation:tcRise .45s cubic-bezier(.2,.8,.2,1) both;">
             <sc-if value="{{ b.first }}">
               <div style="display:flex; flex-direction:column; gap:7px;">
                 <sc-if value="{{ b.hasMeta }}">
                   <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
                     <sc-if value="{{ b.showId }}"><span style="padding:5px 8px 4px; border-radius:6px; background:rgba(41,28,14,.08); font:600 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.04em; color:#6E473B;">{{ b.qid }}</span></sc-if>
-                    <sc-if value="{{ b.hasTag }}"><span style="padding:5px 9px 4px; border-radius:999px; border:1px solid rgba(41,28,14,.2); font:500 10.5px/1 Switzer, Helvetica, Arial, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:#6E473B;">{{ b.tag }}</span></sc-if>
+                    <sc-if value="{{ b.hasTag }}"><span style="display:inline-flex; align-items:center; gap:5px; padding:5px 9px 4px; border-radius:999px; border:1px solid {{ b.tagBd }}; background:{{ b.tagBg }}; font:600 10.5px/1 Switzer, Helvetica, Arial, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:{{ b.tagInk }};"><sc-if value="{{ b.isNeg }}"><svg viewBox="0 0 24 24" aria-hidden="true" style="flex:none; width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:3; stroke-linecap:round;"><path d="M6 6l12 12M18 6 6 18"></path></svg></sc-if>{{ b.tag }}</span></sc-if>
                   </div>
                 </sc-if>
                 <h3 style="margin:0; font:400 clamp(20px, 2.2vw, 25px)/1.22 Zodiak, Georgia, serif; letter-spacing:-.008em; text-wrap:balance;">{{ b.title }}</h3>
@@ -595,7 +595,7 @@ input[type=range] { -webkit-appearance: auto; }
             <sc-if value="{{ nav.hasMsg }}"><p style="margin:0; font:500 13px/1.35 Switzer, Helvetica, Arial, sans-serif; color:#6E473B; text-align:{{ L.navAlign }};">{{ nav.msg }}</p></sc-if>
             <div style="display:flex; align-items:center; gap:10px;">
               <button type="button" onClick="{{ nav.onBack }}" style="flex:none; min-height:54px; padding:0 20px; border:1px solid rgba(41,28,14,.34); border-radius:999px; background:transparent; color:#291C0E; font:500 15px/1 Switzer, Helvetica, Arial, sans-serif; cursor:pointer;">{{ nav.backLabel }}</button>
-              <button type="button" onClick="{{ nav.onNext }}" aria-disabled="{{ nav.disabled }}" style="flex:{{ L.nextFlex }}; display:inline-flex; align-items:center; justify-content:space-between; gap:14px; min-height:54px; padding:4px 5px 4px 24px; border:0; border-radius:999px; background:#291C0E; color:#F4ECE0; font:500 15.5px/1 Switzer, Helvetica, Arial, sans-serif; cursor:pointer; opacity:{{ nav.op }}; box-shadow:0 18px 34px -20px rgba(41,28,14,.8); transition:opacity .2s;">{{ nav.nextLabel }}<span style="display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:#F5B357; color:#1F150A;"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span></button>
+              <button type="button" id="tc-next" onClick="{{ nav.onNext }}" aria-disabled="{{ nav.disabled }}" style="flex:{{ L.nextFlex }}; display:inline-flex; align-items:center; justify-content:space-between; gap:14px; min-height:54px; padding:4px 5px 4px 24px; border:0; border-radius:999px; background:#291C0E; color:#F4ECE0; font:500 15.5px/1 Switzer, Helvetica, Arial, sans-serif; cursor:pointer; opacity:{{ nav.op }}; box-shadow:0 18px 34px -20px rgba(41,28,14,.8); transition:opacity .2s;">{{ nav.nextLabel }}<span style="display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:#F5B357; color:#1F150A;"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span></button>
             </div>
           </div>
         </sc-if>
@@ -652,8 +652,13 @@ input[type=range] { -webkit-appearance: auto; }
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;showIds&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Review aids&quot;},&quot;promptHelpers&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Review aids&quot;},&quot;units&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;sq ft&quot;,&quot;m²&quot;],&quot;default&quot;:&quot;sq ft&quot;,&quot;tsType&quot;:&quot;'sq ft' | 'm²'&quot;,&quot;section&quot;:&quot;Estimate&quot;}}">
 const INK = '#291C0E', INK2 = '#6E473B', LINE = 'rgba(41,28,14,.14)', LINE2 = 'rgba(41,28,14,.34)', AMB = '#F5B357', CR = '#F4ECE0';
+// Colour coding of the questions. Brown (the default) = pick what you want in your design. Red = things that go AWAY: what to erase
+// from the photo, and what the designs must avoid. Red is always paired with a ✕ icon and verb-first wording, never colour alone.
+const NEG = '#A8372B', NEG_INK = '#7A2219', NEG_BG = 'rgba(168,55,43,.06)', NEG_LINE = 'rgba(168,55,43,.36)';
 const KEY = 'terucon.facade.v4';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// The most floors (including the ground floor) the studio accepts, in every door. Keep the server's MAX_USER_FLOORS (render.js) in step.
+const MAX_FLOORS = 13;
 const stop = e => { if (e && e.stopPropagation) e.stopPropagation(); };
 const keyAct = fn => e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 // One reel card's fixed facts, from a reel_planned item or a snapshot item.
@@ -714,7 +719,11 @@ const SIGN_NICHES = [['retail', ['shop', 'retail', 'showroom', 'store', 'mall', 
   ['hospitality', ['hotel', 'resort', 'restaurant', 'cafe', 'hospitality', 'banquet', 'club']], ['institutional', ['school', 'college', 'hospital', 'clinic', 'institution', 'university', 'temple', 'community']],
   ['industrial', ['factory', 'warehouse', 'industrial', 'plant', 'workshop', 'godown']], ['residential', ['home', 'house', 'villa', 'bungalow', 'residen', 'apartment', 'flat', 'duplex', 'row', 'independent']]];
 const SIGN_WHERE = { front: 'along the ground floor', top: 'on top of the building', entrance: 'above the entrance', replace: 'over your existing sign' };
-const SIGN_REASON = { imprecise_wall: 'we could not measure the wall precisely enough from your photo, so we left the sign off rather than place it crooked. A straighter, front-on photo fixes this', no_clean_spot: 'there is no clear stretch of wall for it there. Try another placement', no_site: 'we could not find a place for it on this photo. Try another placement', missing_glyphs: 'some letters of the name cannot be drawn in this lettering. Try another lettering', no_photo_read: 'the sign appears once your photo has been read', error: 'it could not be drawn this time. Try again in a moment', not_placed: 'it could not be placed' };
+// the reasons another attempt may fix (the server's SIGN_RETRYABLE): the sign editor offers “Try the sign again” for them
+const SIGN_RETRY = ['ai_check_failed', 'ai_failed', 'busy', 'error'];
+const SIGN_REASON = { imprecise_wall: 'we could not measure the wall precisely enough from your photo, so we left the sign off rather than place it crooked. A straighter, front-on photo fixes this', no_clean_spot: 'there is no clear stretch of wall for it there. Try another placement', no_site: 'we could not find a place for it on this photo. Try another placement', missing_glyphs: 'some letters of the name cannot be drawn in this lettering. Try another lettering', no_photo_read: 'the sign appears once your photo has been read', error: 'it could not be drawn this time. Tap “Try the sign again” below', not_placed: 'it could not be placed',
+  ai_check_failed: 'our check found the letters or their angle were not right on this design, so we left it off rather than show a wrong sign. Tap “Try the sign again” below', ai_failed: 'it could not be drawn cleanly on this design this time. Tap “Try the sign again” below',
+  sign_limit: 'this visit has used all its sign redraws. Ask us for the sign with your quotation', budget: 'this visit has used its design allowance. Ask us for the sign with your quotation', busy: 'our sign service was busy. Tap “Try the sign again” below', sign_off: 'signs are switched off on this site' };
 const ZONES = [['entrance', 'Entrance'], ['columns', 'Columns & pillars'], ['balcony', 'Balcony fronts'], ['parapet', 'Parapet / top edge'], ['brush', 'Brush or box on my photo']];
 const ZONES3 = [['entire', 'Entire'], ['front', 'Front'], ['ground', 'Ground'], ['upper', 'Upper'], ['balcony', 'Balcony fronts'], ['columns', 'Columns'], ['entrance', 'Entrance'], ['parapet', 'Parapet'], ['brush', 'Brush / box mask']];
 const TREAT = [['replace', 'Complete fresh facade', 'Replace the old exterior look', 'treat-full', 'Full replacement'], ['overclad', 'Modern cladding over existing wall', 'Keep the base, wrap it in a new finish', 'treat-overclad', 'Over-cladding'], ['accent', 'Subtle accent upgrade', 'Highlight key areas cleanly', 'treat-accent', 'Accent']];
@@ -768,23 +777,23 @@ const TB = {
 const TB_AUTO = { core: ['pe', 'fr', 'fr', 'a2'], panel: ['3', '4', '4', '6'], skin: ['0.21', '0.30', '0.50', '0.50'], fixing: ['routed', 'cassette', 'cassette', 'cassette'], gtype: ['toughened', 'toughened', 'igu', 'igu'], gconfig: ['single', 'single', 'double', 'double'], gthick: ['eng', 'eng', 'eng', 'eng'], coat: ['pe', 'pvdf', 'pvdf', 'feve'] };
 const DOORS = {
   inspo: { id: 'D1', name: 'Inspiration photo', steps: [
-    { k: 'start1', stage: 'start', name: 'Basics', t: 'First, what is', em: 'this building?', sub: 'Its purpose and your budget let us start designing straight away.' },
+    { k: 'start1', stage: 'start', name: 'Basics', t: 'First, what is', em: 'this building?', sub: 'Its type and your budget let us start designing straight away.' },
     { k: 'photo1', stage: 'photo', name: 'Your building', t: 'Now, your', em: 'building.', sub: 'One clear daytime photo of the front is all we need.' },
     { k: 'inspo1', stage: 'reference', name: 'Inspiration', t: 'The look', em: 'you love.', sub: 'We carry over what you like about it, and leave out what you don’t.' },
     { k: 'scope1', stage: 'scope', name: 'Scope', t: 'What are we', em: 'changing?', sub: 'The whole front, only your floors, or a few areas.' },
     { k: 'glass1', stage: 'glass', name: 'Glass', when: c => c.hasGlass(), t: 'How should the', em: 'glass look?', sub: 'Tint, reflection, and what happens to your existing windows.' },
     { k: 'sign', stage: 'sign', name: 'Signage', t: 'Your name', em: 'on the building.', sub: 'Optional. Set in real 3D letters on every design, at the right size for your wall.' },
-    { k: 'last1', stage: 'dislikes', name: 'Your picks', t: 'Which of these', em: 'feel right?', sub: 'Tap a heart or Not this, and tell us anything to avoid.' },
+    { k: 'last1', stage: 'dislikes', name: 'Final touches', t: 'Anything', em: 'to avoid?', sub: 'Optional. Tell us what you don’t want, and anything else we should know.' },
     { k: 'review', stage: 'review', name: 'Review', t: 'Ready when', em: 'you are.', sub: 'Check your brief, then we create four designs.' }] },
   guided: { id: 'D2', name: 'Guide me', steps: [
-    { k: 'start2', stage: 'start', name: 'Basics', t: 'First, what is', em: 'this building?', sub: 'Its purpose and your budget let us start designing straight away.' },
+    { k: 'start2', stage: 'start', name: 'Basics', t: 'First, what is', em: 'this building?', sub: 'Its type and your budget let us start designing straight away.' },
     { k: 'photo2', stage: 'photo', name: 'Building', t: 'Let’s see', em: 'your building.', sub: 'A daytime photo of the front. Your structure stays intact; you decide about the windows.' },
     { k: 'scope2', stage: 'scope', name: 'Scope', t: 'What are we', em: 'changing?', sub: 'The whole front or just part of it, and how big a change you want.' },
     { k: 'looks2', stage: 'look', name: 'Materials', t: 'Looks that', em: 'catch your eye.', sub: 'Pick one, or two to pair. We match them to real Terucon systems.' },
     { k: 'glass2', stage: 'glass', name: 'Glass', when: c => c.hasGlass(), t: 'How should the', em: 'glass look?', sub: 'How much glass, its tint, and what happens to your existing windows.' },
     { k: 'colour2', stage: 'colour', name: 'Colour', t: 'Colour', em: '& pattern.', sub: 'Start from a curated palette, or pick your own from real shades.' },
     { k: 'sign', stage: 'sign', name: 'Signage', t: 'Your name', em: 'on the building.', sub: 'Optional. Set in real 3D letters on every design, at the right size for your wall.' },
-    { k: 'last2', stage: 'dislikes', name: 'Your picks', t: 'Which of these', em: 'feel right?', sub: 'Tap a heart or Not this, and tell us anything to avoid.' },
+    { k: 'last2', stage: 'dislikes', name: 'Final touches', t: 'Anything', em: 'to avoid?', sub: 'Optional. Tell us what you don’t want, and anything else we should know.' },
     { k: 'review', stage: 'review', name: 'Review', t: 'Ready when', em: 'you are.', sub: 'Check your brief, then we create four designs.' }] },
   expert: { id: 'D3', name: 'Full specification', steps: [
     { k: 'start3', stage: 'start', name: 'Typology', t: 'Typology &', em: 'investment.', sub: 'Building category, subtype and investment level.' },
@@ -794,15 +803,22 @@ const DOORS = {
     { k: 'details3', stage: 'details', name: 'Details', t: 'Visible', em: 'material details.', sub: 'Geometry, tint, glass ratio and Terucon swatches.' },
     { k: 'colour3', stage: 'colour', name: 'Colour', t: 'Colour &', em: 'composition.', sub: 'Exact shades, RAL code, finish, pattern and contrast.' },
     { k: 'sign', stage: 'sign', name: 'Signage', t: 'Building', em: 'signage.', sub: 'Name, construction, placement, finish, letter size and lettering, drawn on every design.' },
-    { k: 'brief3', stage: 'dislikes', name: 'Brief', t: 'Deal-breakers &', em: 'your picks.', sub: 'What to avoid, notes, a reference, and reactions to our first ideas.' },
+    { k: 'brief3', stage: 'dislikes', name: 'Brief', t: 'Deal-breakers &', em: 'notes.', sub: 'What to avoid, notes and a reference.' },
     { k: 'review', stage: 'review', name: 'Review', t: 'Ready when', em: 'you are.', sub: 'Check the specification, then we create four designs.' }] }};
 const IMG_IDS = ['hero-facade', 'door-inspiration', 'door-guided', 'door-expert', 'sample-building', 'inspo-glass-fins', 'inspo-wood-stone', 'inspo-terracotta', 'reference-showroom', 'type-residential', 'type-retail', 'type-corporate', 'type-hospitality', 'type-commercial', 'type-institutional', 'type-industrial', 'type-other', 'system-glass', 'system-acp', 'system-aluminium', 'system-metal', 'system-stone', 'system-pustone', 'system-hpl', 'system-grc', 'system-terracotta', 'system-wood', 'sub-glass-structural', 'sub-glass-semi', 'sub-glass-spider', 'sub-aluminium-louvers', 'sub-aluminium-cladding', 'sub-metal-solid', 'sub-metal-expanded', 'sub-stone-granite', 'sub-stone-marble', 'sub-stone-engineered', 'sub-terracotta-panels', 'treat-full', 'treat-overclad', 'treat-accent', 'glass-min', 'glass-balanced', 'glass-max', 'finish-matte', 'finish-satin', 'finish-metallic', 'finish-brushed', 'finish-wood', 'finish-stone', 'pattern-flat', 'pattern-vertical', 'pattern-horizontal', 'pattern-fins', 'pattern-geometric', 'sign-auto', 'sign-letters-day', 'sign-board', 'place-auto', 'place-front', 'place-top', 'place-entrance', 'result-modern', 'result-contemporary', 'result-minimalist', 'result-premium'];
 const KINDS = ['isCards', 'isChips', 'isSeg', 'isStepper', 'isFloors', 'isToggle', 'isText', 'isFields', 'isSlider', 'isPalettes', 'isSlots', 'isMatrix', 'isProducts', 'isPhoto', 'isExtract', 'isNote', 'isReview', 'isAction', 'isReel'];
-function B(o) { const b = { first: false, qid: '', title: '', help: '', part: '', tag: '', key: '', rows: 3, max: '' }; KINDS.forEach(k => { b[k] = false; }); Object.assign(b, o); b.hasHelp = !!b.help; b.hasPart = !!b.part; b.hasTag = !!b.tag; b.pt = b.first ? 24 : 2; b.mt = b.first ? 12 : 0; b.bt = b.first ? '1px solid rgba(41,28,14,.16)' : '0'; b.domId = 'q-' + b.key; return b; }
+// Questions where several answers can be on at once (or that pick what to edit next): a tap there never moves the page.
+const STAY_KEYS = new Set(['remove', 'avoid', 'transfer', 'zones', 'zones3', 'systems', 'owned', 'looks', 'assign', 'slots', 'shades']);
+const ASK_KINDS = ['isCards', 'isChips', 'isSeg', 'isStepper', 'isFloors', 'isToggle', 'isText', 'isFields', 'isSlider', 'isPalettes', 'isSlots', 'isMatrix', 'isProducts', 'isPhoto'];
+function B(o) { const b = { first: false, qid: '', title: '', help: '', part: '', tag: '', key: '', rows: 3, max: '', tone: '' }; KINDS.forEach(k => { b[k] = false; }); Object.assign(b, o); b.hasHelp = !!b.help; b.hasPart = !!b.part; b.hasTag = !!b.tag;
+  const neg = b.tone === 'neg'; b.isNeg = neg; b.pt = b.first ? (neg ? 18 : 24) : 2; b.mt = b.first ? (neg ? 20 : 12) : 0; b.bt = b.first && !neg ? '1px solid rgba(41,28,14,.16)' : '0';
+  b.px = neg ? 18 : 0; b.pb = neg ? 18 : 0; b.rad = neg ? 22 : 0; b.secBg = neg ? NEG_BG : 'transparent'; b.ring = neg ? 'inset 0 0 0 1.5px ' + NEG_LINE : 'none';
+  b.tagInk = neg ? NEG : INK2; b.tagBd = neg ? NEG_LINE : 'rgba(41,28,14,.2)'; b.tagBg = neg ? 'rgba(168,55,43,.1)' : 'transparent';
+  b.ask = ASK_KINDS.some(k => b[k]) ? 'yes' : 'no'; b.domId = 'q-' + b.key; return b; }
 const H = (qid, title, help, tag) => ({ first: true, qid, title, help: help || '', tag: tag || '' });
 // Page width: 1520 px, or wider on very large screens so a 2560 px monitor is not two thirds empty.
 const maxW = vw => (vw >= 2200 ? 1880 : 1520);
-function chipS(on, neg) { return on ? (neg ? { bg: INK2, ink: CR, bd: INK2 } : { bg: INK, ink: CR, bd: INK }) : { bg: 'rgba(255,255,255,.45)', ink: INK, bd: LINE2 }; }
+function chipS(on, neg) { if (neg) return on ? { bg: NEG, ink: '#FFF6F2', bd: NEG } : { bg: 'rgba(255,255,255,.7)', ink: NEG_INK, bd: NEG_LINE }; return on ? { bg: INK, ink: CR, bd: INK } : { bg: 'rgba(255,255,255,.45)', ink: INK, bd: LINE2 }; }
 function segS(on) { return on ? { bg: INK, ink: CR, bd: INK, subInk: 'rgba(244,236,224,.72)' } : { bg: 'rgba(255,255,255,.45)', ink: INK, bd: LINE, subInk: INK2 }; }
 function cardS(on) { return on ? { bd: INK, sh: '0 0 0 3px rgba(41,28,14,.14), 0 18px 34px -22px rgba(41,28,14,.7)', ck: 1, cks: 1 } : { bd: 'rgba(41,28,14,.1)', sh: 'none', ck: 0, cks: .6 }; }
 function inr(v) { if (!(v > 0)) return '₹0'; if (v >= 1e7) return '₹' + (v / 1e7).toFixed(2) + ' Cr'; if (v >= 1e5) return '₹' + (v / 1e5).toFixed(1) + ' lakh'; return '₹' + Math.round(v / 1000) + 'k'; }
@@ -948,6 +964,7 @@ class Component extends DCLogic {
     this.maskRef = el => this.bindMask(el);
     this.onResize = () => this.setState({ vw: window.innerWidth, vh: window.innerHeight });
     this.onKeyDoc = e => this.onKeyLb(e);
+    this.onTapDoc = e => this.afterAnswer(e);
     this.lbDlgRef = el => { this._lbDlg = el; if (el) { const b = el.querySelector('button[aria-label="Close"]') || el.querySelector('button'); if (b) b.focus(); } };
   }
   fresh() { return { door: null, step: 0, maxStep: 0, photo: null, issues: [], ref: null, refPal: [], refInspo: null, refState: '', transfer: ['vibe', 'materials', 'palette'], avoid: [], notes: '',
@@ -960,6 +977,7 @@ class Component extends DCLogic {
   componentDidMount() {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDoc);
+    document.addEventListener('click', this.onTapDoc);
     this.api.warm().catch(noop); // front page opened: wake the GPU now. A failure changes nothing, later steps wake it again
     try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d && d.door) this.setState({ draft: d }); } catch (e) {}
     fetch((window.__resources || {}).prompts || 'studio-images.json').then(r => r.json()).then(j => { const p = {}; (j.groups || []).forEach(g => (g.images || []).forEach(x => { p[x.id] = x.prompt + ' ' + (j.tail || ''); })); this.setState({ prompts: p }); }).catch(() => {});
@@ -972,7 +990,7 @@ class Component extends DCLogic {
     });
     this.preload();
   }
-  componentWillUnmount() { window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKeyDoc); document.body.style.overflow = ''; this.timers.forEach(clearTimeout); clearTimeout(this.saveT); this.saveT = null; this.api.close(); }
+  componentWillUnmount() { window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKeyDoc); document.removeEventListener('click', this.onTapDoc); document.body.style.overflow = ''; this.timers.forEach(clearTimeout); clearTimeout(this.saveT); this.saveT = null; this.api.close(); }
   componentDidUpdate(pp, ps) {
     this.syncViewer();
     const lbOpen = !!(this.state.reelLb && this.reelList().some(r => r.id === this.state.reelLb.id));
@@ -1032,7 +1050,7 @@ class Component extends DCLogic {
         if (d.photo_id && this._oldPhotos && this._oldPhotos.has(d.photo_id)) break; // a replaced photo's late read
         this.setState(st => (st.photoId && d.photo_id && d.photo_id !== st.photoId ? null : {
           photoState: 'read', photoRead: d, photoId: d.photo_id || st.photoId,
-          floors: st.floorsTouched || !d.floors ? st.floors : clamp(d.floors, 1, 60),
+          floors: st.floorsTouched || !d.floors ? st.floors : clamp(d.floors, 1, MAX_FLOORS),
           // the page already warns about small photos itself: skip the server's matching notice
           issues: uniq(st.issues.concat((d.issues || []).filter(i => !(i.code === 'low_resolution' && st.issues.some(t => /photo is small/i.test(t)))).map(i => i.text)))
         }));
@@ -1187,7 +1205,9 @@ class Component extends DCLogic {
   }
   canNext() {
     const s = this.state, g = (this.steps()[s.step] || {}).stage;
-    if (g === 'start' && (!s.btype || !s.bsub)) return [false, 'Choose the building type and its purpose'];
+    // Doors 1 and 2 no longer ask the purpose (villa, showroom…): the building type alone sets the design niche. Door 3 keeps its subtype.
+    if (g === 'start' && !s.btype) return [false, 'Choose the building type'];
+    if (g === 'start' && s.door === 'expert' && !s.bsub) return [false, 'Choose the building subtype'];
     if (g === 'photo' && !s.photo) return [false, 'Add a photo of your building to continue'];
     if (g === 'photo' && s.photoState === 'failed') return [false, 'The photo did not upload. Tap Replace.'];
     if (g === 'reference' && !s.ref) return [false, 'Add an inspiration photo, or pick one of ours'];
@@ -1348,7 +1368,7 @@ class Component extends DCLogic {
   set(k, v) { this.setState({ [k]: v }); }
   flip(k) { this.setState(st => ({ [k]: !st[k] })); }
   toggleIn(k, v, max) { this.setState(st => { const a = st[k] || [], on = a.indexOf(v) >= 0; let next = on ? a.filter(x => x !== v) : a.concat([v]); if (max && next.length > max) next = next.slice(next.length - max); return { [k]: next }; }); }
-  setFloors(n) { n = clamp(Math.round(+n || 1), 1, 60); this.setState(st => ({ floors: n, floorsTouched: true, owned: st.owned.filter(f => f < n) })); }
+  setFloors(n) { n = clamp(Math.round(+n || 1), 1, MAX_FLOORS); this.setState(st => ({ floors: n, floorsTouched: true, owned: st.owned.filter(f => f < n) })); }
   setType(k) { const t = TYPE(k), s = this.state; this.setState({ btype: k, bsub: s.btype === k ? s.bsub : null, floors: s.btype || s.floorsTouched || s.photoRead ? s.floors : t.fl }); }
   toggleFloor(f) { this.toggleIn('owned', f); }
   setLooks(k) { this.toggleIn('looks', k, 2); }
@@ -1529,12 +1549,14 @@ class Component extends DCLogic {
       avoid: s.avoid, notes: (s.notes || '').slice(0, NOTES_MAX),
       // drawn by the server on the finished designs; outside the design itself, so changing it never re-renders one
       signage: { on: !!s.signOn, text: s.signText.trim().slice(0, SIGN_TEXT_MAX), line2: s.signLine2.trim().slice(0, SIGN_TEXT_MAX), type: s.signType, place: s.signPlace,
-        finish: s.signFinish === 'brand' && !this.brandHex() ? 'auto' : s.signFinish, brand_hex: s.signFinish === 'brand' ? this.brandHex() : null, size: s.signSize, lettering: s.signLettering },
+        finish: s.signFinish === 'brand' && !this.brandHex() ? 'auto' : s.signFinish, brand_hex: s.signFinish === 'brand' ? this.brandHex() : null, size: s.signSize, lettering: s.signLettering,
+        // raised by “Try the sign again” only; not part of the sign itself, so only designs left without a sign are redrawn
+        retry: this.signRetryN || 0 },
       disclaimer_accepted: s.disclaimer
     };
   }
   /* ---------- block builders ---------- */
-  chips(list, isOn, pick, neg) { return list.map(o => { const on = isOn(o[0]); return Object.assign({ label: o[1], on, onClick: () => pick(o[0]), hasDot: !!o[2] && /^#/.test(o[2]), dot: /^#/.test(o[2] || '') ? o[2] : '', hasX: !!neg && on }, chipS(on, neg)); }); }
+  chips(list, isOn, pick, neg) { return list.map(o => { const on = isOn(o[0]); return Object.assign({ label: o[1], on, onClick: () => pick(o[0]), hasDot: !!o[2] && /^#/.test(o[2]), dot: /^#/.test(o[2] || '') ? o[2] : '', hasX: !!neg }, chipS(on, neg)); }); }
   seg(list, cur, pick) { return list.map(o => { const on = cur === o[0]; return Object.assign({ label: o[1], sub: o[2] || '', hasSub: !!o[2] && !/^#|^[a-z]+-/.test(o[2]), on, onClick: () => pick(o[0]) }, segS(on)); }); }
   card(o, on, click, extra) { return Object.assign({ label: o.label, sub: o.sub || '', hasSub: !!o.sub, on, onClick: click, onKey: keyAct(click), onEnter: noop, onLeave: noop, op: 1, tag: '', hasTag: false, showSubs: false, subs: [] }, this.im(o.img), cardS(on), extra || {}); }
   photoB(key, head, which) {
@@ -1553,11 +1575,11 @@ class Component extends DCLogic {
   typeChips(head, part, l3) { const s = this.state; return B(Object.assign({ key: 'type', isChips: true, part, options: this.chips(TYPES.map(t => [t.k, l3 ? t.l3 : t.l]), k => s.btype === k, k => this.setType(k)) }, head || {})); }
   subChips(part) { const s = this.state, t = TYPE(s.btype); return t ? [B({ key: 'bsub', isChips: true, part, options: this.chips(t.subs.map(x => [x, x]), k => s.bsub === k, k => this.set('bsub', s.bsub === k ? null : k)) })] : []; }
   stepper(part, head) {
-    const s = this.state, N = s.floors, q = [1, 2, 3, 4, 5, 6, 8, 11], pr = s.photoRead, found = pr && pr.floors && clamp(pr.floors, 1, 60) === N;
+    const s = this.state, N = s.floors, q = [1, 2, 3, 4, 5, 6, 8, 11], pr = s.photoRead, over = !!pr && +pr.floors > MAX_FLOORS, found = pr && pr.floors && !over && clamp(pr.floors, 1, MAX_FLOORS) === N;
     // a count the photo read could not confirm (Gemini and the slab lines disagree, or the top is cut off): ask the user to check it against the floor lines drawn on the photo
     const unsure = found && !s.floorsTouched && pr.floors_confidence != null && +pr.floors_confidence < 0.6;
-    const r2 = s.photoState === 'uploading' || s.photoState === 'reading' ? 'Reading your photo…' : unsure ? 'We think ' + (N === 1 ? 'G' : 'G+' + (N - 1)) + ' · check the floor lines on your photo' : found ? 'Found in your photo · change it if it’s wrong' : 'Including the ground floor';
-    return B(Object.assign({ key: 'floors', isStepper: true, part, value: String(N), onInput: e => { const v = parseInt(e.target.value, 10); if (v) this.setFloors(v); }, onMinus: () => this.setFloors(N - 1), onPlus: () => this.setFloors(N + 1), readout: N === 1 ? 'G · ground floor only' : 'G+' + (N - 1) + ' · ' + N + ' floors', readout2: r2, quick: q.map(n => Object.assign({ label: n === 1 ? 'G' : 'G+' + (n - 1), onClick: () => this.setFloors(n) }, chipS(N === n))) }, head || {}));
+    const r2 = s.photoState === 'uploading' || s.photoState === 'reading' ? 'Reading your photo…' : over ? 'Your photo shows more than ' + MAX_FLOORS + ' floors · we work with up to ' + MAX_FLOORS : unsure ? 'We think ' + (N === 1 ? 'G' : 'G+' + (N - 1)) + ' · check the floor lines on your photo' : found ? 'Found in your photo · change it if it’s wrong' : 'Including the ground floor' + (N === MAX_FLOORS ? ' · ' + MAX_FLOORS + ' is the most we handle' : '');
+    return B(Object.assign({ key: 'floors', isStepper: true, part, value: String(N), onInput: e => { const v = parseInt(e.target.value, 10); if (v) { this.setFloors(v); e.target.value = String(clamp(v, 1, MAX_FLOORS)); } }, onMinus: () => this.setFloors(N - 1), onPlus: () => this.setFloors(N + 1), readout: N === 1 ? 'G · ground floor only' : 'G+' + (N - 1) + ' · ' + N + ' floors', readout2: r2, quick: q.map(n => Object.assign({ label: n === 1 ? 'G' : 'G+' + (n - 1), onClick: () => this.setFloors(n) }, chipS(N === n))) }, head || {}));
   }
   sides(part, labels) { const s = this.state, L = labels || [['1', 'Front only', '1 side'], ['2', 'Front + 1 side', 'Corner plot'], ['3', 'Front + 2 sides', 'Three open sides'], ['4', 'All four sides', 'Stand-alone']]; return B({ key: 'sides', isSeg: true, part, min: 130, options: L.map(o => { const on = s.sides === +o[0]; return Object.assign({ label: o[1], sub: o[2], hasSub: true, on, onClick: () => this.set('sides', +o[0]) }, segS(on)); }) }); }
   floorsB() { const s = this.state, n = s.owned.filter(f => f < s.floors).length; return B({ key: 'owned', isFloors: true, floorsLabel: n ? n + ' of ' + s.floors + ' floors picked' : 'Tap the floors you own or lease', onAll: () => this.set('owned', Array.from({ length: s.floors }, (_, i) => i)), onClear: () => this.set('owned', []), chips: Array.from({ length: s.floors }, (_, f) => Object.assign({ label: floorName(f), on: s.owned.indexOf(f) >= 0, onClick: () => this.toggleFloor(f) }, chipS(s.owned.indexOf(f) >= 0))) }); }
@@ -1569,7 +1591,9 @@ class Component extends DCLogic {
     return out;
   }
   brushNote() { return B({ key: 'brushnote', isNote: true, notes: [{ t: this.state.photo ? 'Brush over the areas you want redesigned on the photo in the preview. Everything else stays untouched.' : 'Add your photo first — then brush over the areas you want redesigned in the preview.' }] }); }
-  cleanupB(head, part) { const s = this.state; return [B(Object.assign({ key: 'remove', isChips: true, part: part || 'Clear away from the photo', options: this.chips(REMOVE, k => s.remove.indexOf(k) >= 0, k => this.toggleIn('remove', k)) }, head || {}))]; }
+  // Its own question, in red: visitors read the old "Clear away from the photo" chips (parked vehicles, people) as "do you want parking?".
+  cleanupB() { const s = this.state; return [B(Object.assign({ key: 'remove', isChips: true, tone: 'neg', options: this.chips(REMOVE.map(o => [o[0], 'Erase ' + o[1].charAt(0).toLowerCase() + o[1].slice(1)]), k => s.remove.indexOf(k) >= 0, k => this.toggleIn('remove', k), true) },
+    H('', 'Anything to erase from your photo?', 'Optional. Tap what should disappear from the picture. This only cleans up the image; it does not change what gets built.', 'Erase from photo')))]; }
   tog(on) { return { track: on ? INK : 'rgba(41,28,14,.22)', knob: on ? 23 : 3 }; }
   toggleB(key, label, sub, on, click, extra) { return B(Object.assign({ key, isToggle: true, label, sub: sub || '', hasSub: !!sub, on, onClick: click }, this.tog(on), extra || {})); }
   sliderB(head, part) {
@@ -1589,7 +1613,7 @@ class Component extends DCLogic {
       B({ key: 'gtint', isChips: true, part: P[1], options: this.chips(VIS.glass[0].o, v => g.colour === v, v => this.setSpec('glass', 'colour', v)) })];
   }
   windowsB(part) { const s = this.state; return B({ key: 'windows', isSeg: true, part: part || 'Your existing windows', min: 170, options: this.seg(WINDOWS.map(o => (o[0] === 'keep' && this.glassOnly() ? [o[0], o[1], 'Not with glass only: new glazing is still drawn'] : o)), s.windowsAnswered || s.windows !== 'keep' ? s.windows : null, v => this.setState({ windows: v, windowsAnswered: true })) }); }
-  avoidB(qid) { const s = this.state; return B(Object.assign({ key: 'avoid', isChips: true, options: this.chips(AVOID, x => s.avoid.indexOf(x) >= 0, x => this.toggleIn('avoid', x), true) }, H(qid, 'Anything you want us to avoid?', 'Tap your deal-breakers. They shape all four designs.', 'Optional'))); }
+  avoidB(qid) { const s = this.state; return B(Object.assign({ key: 'avoid', isChips: true, options: this.chips(AVOID, x => s.avoid.indexOf(x) >= 0, x => this.toggleIn('avoid', x), true), tone: 'neg' }, H(qid, 'Anything you want us to avoid?', 'Optional. Tap your deal-breakers and all four designs stay clear of them.', 'Avoid in my designs'))); }
   notesB(qid) {
     const s = this.state, n = (s.notes || '').length;
     return B(Object.assign({ key: 'notes', isText: true, rows: 4, max: NOTES_MAX, value: s.notes, aria: 'Additional requirements', onChange: e => this.set('notes', e.target.value.slice(0, NOTES_MAX)),
@@ -1617,10 +1641,19 @@ class Component extends DCLogic {
   signB(where) {
     const s = this.state, res = where === 'results', out = [], qid = { inspo: 'D1-07', guided: 'D2-12', expert: 'D3-12' }[s.door] || '';
     const head = res
-      ? H('', 'Your name on the building', 'Change the name or how it looks, then tap Update. We redraw it on all four designs in about a second, with no new render.')
-      : H(qid, s.door === 'expert' ? 'Specify the building signage.' : 'Would you like a name on the building?', 'We set your building or business name on every design as real 3D letters or a fascia board, measured to your wall and lit like the photo. Everything is already chosen for you; change only what you want.', 'Optional');
-    const go = () => B({ key: 'signgo', isAction: true, isBtn: true, label: s.signDirty ? 'Update the sign on all four designs' : 'Sign is up to date', bg: s.signDirty ? INK : 'rgba(41,28,14,.18)', ink: s.signDirty ? CR : INK,
-      onClick: () => { if (!this.state.signDirty) return; this.setState({ signDirty: false }); this.syncBrief('review', true); this.toast(this.state.signOn && this.state.signText.trim() ? 'Redrawing the sign on your designs…' : 'Taking the sign off your designs…'); },
+      ? H('', 'Your name on the building', 'Change the name or how it looks, then tap Update. We redraw it on all four designs in about half a minute, with no new design render.')
+      : H(qid, s.door === 'expert' ? 'Specify the building signage.' : 'Would you like a name on the building?', 'We set your building or business name on every design as real 3D letters or a fascia board, in the wall’s own perspective and lit like the photo. Everything is already chosen for you; change only what you want.', 'Optional');
+    // designs whose sign was left off for a reason another attempt may fix: the button offers that attempt
+    const again = res && !s.signDirty && s.signOn && s.signText.trim() ? this.signRetryable() : [], live = s.signDirty || again.length > 0;
+    const go = () => B({ key: 'signgo', isAction: true, isBtn: true, label: s.signDirty ? 'Update the sign on all four designs' : again.length ? 'Try the sign again on ' + (again.length === 1 ? again[0][0] : again.length + ' designs') : 'Sign is up to date', bg: live ? INK : 'rgba(41,28,14,.18)', ink: live ? CR : INK,
+      onClick: () => {
+        const st = this.state;
+        if (st.signDirty) { this.setState({ signDirty: false }); this.syncBrief('review', true); this.toast(st.signOn && st.signText.trim() ? 'Redrawing the sign on your designs…' : 'Taking the sign off your designs…'); return; }
+        if (!this.signRetryable().length) return;
+        const F = st.finals || {};
+        this.signRetryN = Math.max(this.signRetryN || 0, ...VARS.map(([k]) => ((F[k] || {}).sign || {}).retry || 0)) + 1;
+        this.syncBrief('review', true); this.toast('Trying the sign again…');
+      },
       hasNote: true, note: this.signStatus() });
     out.push(B(Object.assign({ key: 'signon', isSeg: true, min: 170, options: this.seg([['yes', res ? 'With a name' : 'Yes, add a name', 'Placed on all four designs'], ['no', 'No sign', 'Keep the facade clean']], s.signOn ? 'yes' : 'no', k => this.setSign('signOn', k === 'yes')) }, head)));
     if (!s.signOn) { if (res) out.push(go()); return out; }
@@ -1643,11 +1676,17 @@ class Component extends DCLogic {
     return out;
   }
   /** One line about the signs on the finished designs: where they went, and why one is missing. */
+  signRetryable() {
+    const F = this.state.finals || {};
+    return VARS.map(([k, l]) => [l, (F[k] || {}).sign]).filter(x => x[1] && !x[1].applied && !x[1].pending && SIGN_RETRY.includes(x[1].reason));
+  }
   signStatus() {
     const s = this.state, F = s.finals || {}, signs = VARS.map(([k, l]) => [l, (F[k] || {}).sign]).filter(x => x[1]);
     if (!s.signOn || !s.signText.trim()) return 'No sign on the designs.';
     if (!signs.length) return 'The sign is added as each design finishes.';
-    const off = signs.filter(x => !x[1].applied), on = signs.filter(x => x[1].applied);
+    // pending: the image model is setting the name into that design's wall (about half a minute; the design shows meanwhile)
+    const pend = signs.filter(x => x[1].pending), off = signs.filter(x => !x[1].applied && !x[1].pending), on = signs.filter(x => x[1].applied && !x[1].pending);
+    if (pend.length) return 'Adding your sign to ' + (pend.length === 4 ? 'all four designs' : pend.map(x => x[0]).join(', ')) + '. It takes about half a minute; each design updates by itself.';
     const where = uniq(on.map(x => SIGN_WHERE[x[1].place] || x[1].place));
     let t = on.length ? 'On ' + (on.length === 4 ? 'all four designs' : on.length + ' of 4 designs') + ', ' + where.join(' or ') + '.' : '';
     if (on.length && s.signPlace !== 'auto' && on.some(x => x[1].place !== s.signPlace)) t += ' Where your placement had no room, it went to the next best spot.';
@@ -1796,14 +1835,15 @@ class Component extends DCLogic {
     const subL = (key, sub) => ((SYS[key].subs.find(q => q[0] === sub) || [])[1] || '');
     switch (k) {
       case 'start1': case 'start3': b.push(k === 'start1'
-        ? this.typeChips(H('D1-05', 'First, what kind of building is this?', 'Its purpose and your comfort level let us start sketching ideas while you add the rest.'), '1 · Building type')
+        ? this.typeChips(H('D1-05', 'First, what kind of building is this?', 'Its type and your comfort level let us start designing while you add the rest.'), '1 · Building type')
         : this.typeChips(H('D3-02', 'Define building typology, subtype and investment magnitude.', 'The investment magnitude sets detailing richness and baseline BOQ pricing.'), 'Category', true));
-        b.push(...this.subChips(k === 'start1' ? '2 · Purpose' : 'Subtype'), ...this.sliderB(null, k === 'start1' ? '3 · Investment comfort level' : 'Investment magnitude')); break;
-      case 'start2': b.push(this.typeCards(H('D2-02', 'Tell us a little about your building.', 'Pick what best describes your property and what it is used for.'), '1 · Building type'), ...this.subChips('2 · Purpose'), ...this.sliderB(null, '3 · Investment comfort level')); break;
-      // The first four ideas start rendering the moment the photo is uploaded and appear right under it.
-      case 'photo1': b.push(this.photoB('photo', H('D1-01', 'Now, share a clear daytime photo of your building.', 'Stand across the road so the whole front fits in. We read the floors and windows straight from it.'), 'photo'), ...(s.photo ? [this.reelB('photo')] : []), this.stepper('', H('D1-09', 'How many floors does the building have?', 'Count the ground floor too. We read it from your photo; correct it if it looks wrong.')), ...this.dimsB(false)); break;
-      case 'photo2': b.push(this.photoB('photo', H('D2-01', 'A clear daytime photo of your building.', 'Upload from your phone or computer. Our AI keeps your exact structure and windows intact while transforming the exterior look.'), 'photo'), ...(s.photo ? [this.reelB('photo')] : []), this.stepper('', H('D2-08', 'How many floors does the building have?', 'Count the ground floor too. We read it from your photo; correct it if it looks wrong.')), ...this.dimsB(false)); break;
-      case 'photo3': b.push(this.photoB('photo', H('D3-01', 'Upload the primary elevation photograph.', 'High-resolution daytime photos give the sharpest material textures and the most accurate measured area.'), 'photo'), ...(s.photo ? [this.reelB('photo')] : []), this.stepper('', H('D3-08', 'Number of floors, including the ground floor.', 'Read from the elevation photo; correct it if the count is off (1–60).')), ...this.dimsB(true)); break;
+        b.push(...(k === 'start1' ? [] : this.subChips('Subtype')), ...this.sliderB(null, k === 'start1' ? '2 · Investment comfort level' : 'Investment magnitude')); break;
+      case 'start2': b.push(this.typeCards(H('D2-02', 'Tell us a little about your building.', 'Pick what best describes your property.'), '1 · Building type'), ...this.sliderB(null, '2 · Investment comfort level')); break;
+      // The first four ideas still start rendering on the server the moment the photo is uploaded, but they are NOT shown here or in
+      // any later step (the visitor asked for no pictures in between): they appear only on the results screen, as "Our recommendation".
+      case 'photo1': b.push(this.photoB('photo', H('D1-01', 'Now, share a clear daytime photo of your building.', 'Stand across the road so the whole front fits in. We read the floors and windows straight from it.'), 'photo'), this.stepper('', H('D1-09', 'How many floors does the building have?', 'Count the ground floor too. We read it from your photo; correct it if it looks wrong.')), ...this.dimsB(false)); break;
+      case 'photo2': b.push(this.photoB('photo', H('D2-01', 'A clear daytime photo of your building.', 'Upload from your phone or computer. Our AI keeps your exact structure and windows intact while transforming the exterior look.'), 'photo'), this.stepper('', H('D2-08', 'How many floors does the building have?', 'Count the ground floor too. We read it from your photo; correct it if it looks wrong.')), ...this.dimsB(false)); break;
+      case 'photo3': b.push(this.photoB('photo', H('D3-01', 'Upload the primary elevation photograph.', 'High-resolution daytime photos give the sharpest material textures and the most accurate measured area.'), 'photo'), this.stepper('', H('D3-08', 'Number of floors, including the ground floor.', 'Read from the elevation photo; correct it if the count is off (1–13).')), ...this.dimsB(true)); break;
       case 'inspo1': {
         b.push(this.photoB('ref', H('D1-02', 'Show us the inspiration facade you fell in love with.', 'Upload a screenshot or photo, or paste a link. Our AI studies its materials, shades and proportions.'), 'ref'));
         b.push(B({ key: 'gallery', isCards: true, part: 'Or start from one of ours', ratio: '3 / 2', min: 200, gapPx: 10, options: INSPO.map(p => this.card({ label: p.l, sub: p.style, img: p.img }, s.refInspo === p.k, () => this.pickInspo(p.k))) }));
@@ -1816,14 +1856,14 @@ class Component extends DCLogic {
         }
         b.push(B(Object.assign({ key: 'transfer', isChips: true, options: this.chips(TRANSFER, x => s.transfer.indexOf(x) >= 0, x => this.toggleIn('transfer', x)) }, H('D1-03', 'What specifically caught your eye in this inspiration photo?', 'Tap everything you want us to carry over onto your building, so we copy what you love and leave out what you don’t.'))));
         break; }
-      case 'scope1': b.push(...this.scopeB(H('D1-06', 'Which floors are we redesigning?', 'The whole front, only the floors you own or lease, or a few areas. Everything else stays exactly as it is.')), ...this.cleanupB(null, 'Clear away from the photo')); break;
-      case 'scope2': b.push(...this.scopeB(H('D2-03', 'Which floors are we redesigning?', 'Keep it simple with every floor, or pick only the floors or areas you want refreshed. The rest stays exactly as it is.'), '1 · What we redesign', [['all', 'All floors', 'The whole front · recommended'], ['floors', 'Only some floors', 'Pick G, 1, 2…'], ['zones', 'Specific areas', 'Entrance, columns, balconies…']]), ...this.cleanupB(null, '2 · Clear away from the photo'));
+      case 'scope1': b.push(...this.scopeB(H('D1-06', 'Which floors are we redesigning?', 'The whole front, only the floors you own or lease, or a few areas. Everything else stays exactly as it is.')), ...this.cleanupB()); break;
+      case 'scope2': b.push(...this.scopeB(H('D2-03', 'Which floors are we redesigning?', 'Keep it simple with every floor, or pick only the floors or areas you want refreshed. The rest stays exactly as it is.'), '1 · What we redesign', [['all', 'All floors', 'The whole front · recommended'], ['floors', 'Only some floors', 'Pick G, 1, 2…'], ['zones', 'Specific areas', 'Entrance, columns, balconies…']]), ...this.cleanupB());
         b.push(B(Object.assign({ key: 'treat', isCards: true, ratio: '3 / 2', min: 190, gapPx: 10, options: TREAT.map(o => this.card({ label: o[1], sub: o[2], img: o[3] }, s.treat === o[0], () => this.set('treat', s.treat === o[0] ? null : o[0]))) }, H('D2-04', 'How dramatic a makeover are you picturing?', 'Choose a complete modern transformation or a lighter refresh that builds on what’s already there.')))); break;
       case 'scope3': b.push(B(Object.assign({ key: 'own3', isSeg: true, part: '1 · Owned floors', min: 150, options: this.seg([['all', 'All floors'], ['floors', 'Specific floors']], s.scope === 'floors' ? 'floors' : 'all', x => this.set('scope', x)) }, H('D3-03', 'Set project scope, transformation depth and photo cleanup.', 'Restrict edits to owned floors, specific architectural zones, or a painted mask, and choose which obstructions to clear.'))));
         if (s.scope === 'floors') b.push(this.floorsB());
         b.push(B({ key: 'zones3', isChips: true, part: 'Zones', options: this.chips(ZONES3, x => s.zones3.indexOf(x) >= 0, x => this.setState(st => { let z = st.zones3.indexOf(x) >= 0 ? st.zones3.filter(q => q !== x) : (x === 'entire' ? ['entire'] : st.zones3.filter(q => q !== 'entire').concat([x])); return { zones3: z }; })) }));
         if (s.zones3.indexOf('brush') >= 0) b.push(this.brushNote());
-        b.push(B({ key: 'treat3', isSeg: true, part: '2 · Transformation depth', min: 140, options: this.seg(TREAT.map(o => [o[0], o[4], o[2]]), s.treat, x => this.set('treat', x)) }), ...this.cleanupB(null, '3 · Clear away from the photo')); break;
+        b.push(B({ key: 'treat3', isSeg: true, part: '2 · Transformation depth', min: 140, options: this.seg(TREAT.map(o => [o[0], o[4], o[2]]), s.treat, x => this.set('treat', x)) }), ...this.cleanupB()); break;
       case 'looks2': { const two = s.looks.length > 1;
         b.push(B(Object.assign({ key: 'looks', isCards: true, ratio: '4 / 3', min: 170, gapPx: 10, options: LOOKS.filter(o => sold.indexOf(o.sys) >= 0).map(o => { const i = s.looks.indexOf(o.k), on = i >= 0; return this.card({ label: o.l, sub: o.s, img: o.img }, on, () => this.setLooks(o.k), { tag: on && two ? (i === 0 ? 'Main' : 'Accent') : '', hasTag: on && two, onEnter: this.hoverFn(o.sys), onLeave: this.unhover }); }) }, H('D2-05', 'Which exterior looks catch your eye? Pick one, or two to pair.', 'No industry jargon needed. Your first pick is the main look; a second becomes the accent.')))); break; }
       case 'glass1': b.push(...this.glassBlocks(H('D1-G1', 'How should the glass look?', 'Your inspiration has glass. Choose its tint and reflection, and what happens to the windows you have today.')), this.windowsB()); break;
@@ -1860,11 +1900,10 @@ class Component extends DCLogic {
           B({ key: 'finish3', isChips: true, part: 'Surface finish', options: this.chips(FINISH, x => s.finish === x, x => this.set('finish', s.finish === x ? null : x)) }), B({ key: 'pattern3', isChips: true, part: 'Pattern geometry', options: this.chips(PATTERN, x => s.pattern === x, x => this.set('pattern', s.pattern === x ? null : x)) }),
           this.toggleB('hlE3', 'Highlight the entrance', '', s.hlEntrance, () => this.flip('hlEntrance'), { part: 'Highlights' }), this.toggleB('hlT3', 'Highlight the top edge', '', s.hlTop, () => this.flip('hlTop')), B({ key: 'savepal', isAction: true, isBtn: true, isFile: false, label: 'Save palette', bg: 'rgba(41,28,14,.08)', ink: INK, onClick: () => this.savePalette() })); break; }
       case 'sign': b.push(...this.signB('step')); break;
-      case 'last1': b.push(this.avoidB('D1-04'), this.notesB('D1-08'), this.reelB('step')); break;
+      case 'last1': b.push(this.avoidB('D1-04'), this.notesB('D1-08')); break;
       case 'last2': case 'brief3': { const e = k === 'brief3';
         b.push(this.avoidB(e ? 'D3-09' : 'D2-10'), this.notesB(e ? 'D3-10' : 'D2-13'));
-        b.push(this.photoB('ref', H(e ? 'D3-11' : 'D2-11', 'Have a design you like?', 'Add a photo of a facade you like. We use it as a reference only; your choices above still lead.', 'Optional'), 'ref'));
-        b.push(this.reelB('step')); break; }
+        b.push(this.photoB('ref', H(e ? 'D3-11' : 'D2-11', 'Have a design you like?', 'Add a photo of a facade you like. We use it as a reference only; your choices above still lead.', 'Optional'), 'ref')); break; }
       case 'review': { b.push(B(Object.assign({ key: 'review', isReview: true, rows: this.reviewRows() }, H('', 'Your brief', 'Tap Edit on any line to change it.'))));
         const notes = []; if (this.keepHolds()) notes.push({ t: 'Your existing windows, doors and railings stay exactly as they are.' });
         notes.push({ t: 'Only Terucon catalogue systems are used. Any extra idea from the AI is labelled as an optional suggestion.' }, { t: 'You get four interpretations: Modern, Contemporary, Minimalist and Premium.' });
@@ -1876,6 +1915,63 @@ class Component extends DCLogic {
   shadesB() {
     const s = this.state, cur = s[s.slot], list = this.shadesFor(this.slotSystem(s.slot));
     return B({ key: 'shades', isChips: true, options: this.chips(list.map((x, i) => [String(i), x[0] + (x[2] ? ' · ' + x[2] : ''), x[1]]), i => { const x = list[+i]; return !!cur && cur.hex === x[1] && (cur.code || null) === (x[2] || null); }, i => { const x = list[+i]; this.pickShade(x[1], x[0], x[2]); }) });
+  }
+  /* ---------- after an answer: on to the next question ---------- */
+  // A tap that turns an answer ON in a single-choice question scrolls the page to the next question of the step and flashes it once,
+  // so the visitor can answer it straight away. Several-answer questions (STAY_KEYS) never move the page: the visitor may want more
+  // than one. When there is no next question in the step, the Continue button pulses instead. Only real taps do this (isTrusted):
+  // resuming a draft, or anything the page sets by itself, never moves the page. The next question is looked up AFTER the page has
+  // re-rendered, so a question the answer just revealed (the floor picker, the custom shades…) is the one it goes to.
+  afterAnswer(e) {
+    const s = this.state;
+    if (!e || !e.isTrusted || !s.door || s.step >= this.steps().length || s.reelLb) return;
+    const t = e.target && e.target.closest ? e.target.closest('[aria-pressed], [role="radio"], [role="switch"]') : null;
+    const sec = t && t.closest('main[data-screen-label="Questions"] section[data-ask="yes"]');
+    if (!sec) return;
+    const ctl = el => Array.from(el.querySelectorAll('[aria-pressed], [role="radio"], [role="switch"]')), i = ctl(sec).indexOf(t), key = sec.id.slice(2), step = s.step;
+    clearTimeout(this.advT);
+    this.advT = this.later(() => {
+      if (this.state.step !== step) return; // Continue or Back was tapped meanwhile
+      const box = sec.isConnected ? sec : document.getElementById(sec.id);
+      const now = box && ctl(box)[i];
+      if (!now || (now.getAttribute('aria-pressed') !== 'true' && now.getAttribute('aria-checked') !== 'true')) return; // turned OFF: stay
+      const all = Array.from(document.querySelectorAll('main[data-screen-label="Questions"] section[data-ask="yes"]')), at = all.indexOf(box), next = at >= 0 ? all[at + 1] : null;
+      if (!next) { this.pulseNext(); return; }
+      if (STAY_KEYS.has(key)) return;
+      this.goToQuestion(next);
+    }, 280);
+  }
+  reduceMotion() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (x) { return false; } }
+  // How far down the screen the sticky header (and, on phones, the sticky preview bar) reaches: a question scrolled to sits just under it.
+  stickyBottom(target) {
+    let b = 0;
+    const hdr = document.querySelector('header[data-screen-label="Header"]');
+    if (hdr) b = Math.max(b, hdr.getBoundingClientRect().bottom + 6);
+    const pv = document.querySelector('aside[data-screen-label="Live preview"]');
+    if (pv && target) {
+      const cs = window.getComputedStyle(pv), r = pv.getBoundingClientRect(), tr = target.getBoundingClientRect();
+      // side by side (laptops) the preview is its own column: it does not cover the questions
+      if (cs.position === 'sticky' && cs.display !== 'none' && r.left < tr.right && r.right > tr.left) b = Math.max(b, (parseFloat(cs.top) || 0) + pv.offsetHeight);
+    }
+    return b;
+  }
+  goToQuestion(el) {
+    const reduce = this.reduceMotion(), top = this.stickyBottom(el) + 12, dy = el.getBoundingClientRect().top - top;
+    if (Math.abs(dy) > 8) window.scrollTo({ top: Math.max(0, window.scrollY + dy), behavior: reduce ? 'auto' : 'smooth' });
+    this.later(() => this.flashQuestion(el), reduce || Math.abs(dy) <= 8 ? 0 : 420);
+  }
+  // One amber flash around the question (Web Animations: nothing in the page's state changes, nothing re-renders).
+  flashQuestion(el) {
+    if (!el || !el.animate || !el.isConnected) return;
+    const c = a => 'rgba(245,179,87,' + a + ')', tinted = window.getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)';
+    const f = (a, bg) => Object.assign({ outline: '3px solid ' + c(a), outlineOffset: '6px', borderRadius: tinted ? '22px' : '14px' }, tinted ? {} : { backgroundColor: c(bg) });
+    el.animate([f(0, 0), Object.assign(f(.95, .16), { offset: .22 }), f(0, 0)], { duration: 1500, easing: 'ease-out' });
+  }
+  pulseNext() {
+    const b = document.getElementById('tc-next');
+    if (!b || !b.animate || b.getAttribute('aria-disabled') === 'true') return;
+    const k = (sc, a, w) => ({ transform: this.reduceMotion() ? 'none' : 'scale(' + sc + ')', boxShadow: '0 0 0 ' + w + 'px rgba(245,179,87,' + a + ')' });
+    b.animate([k(1, 0, 0), Object.assign(k(1.04, .8, 6), { offset: .3 }), k(1, 0, 0)], { duration: 1200, easing: 'ease-out' });
   }
   reviewRows() {
     const s = this.state, steps = this.steps(), at = g => () => this.goStep(Math.max(0, steps.findIndex(x => x.stage === g))), L = (arr, k) => (arr.find(x => x[0] === k) || [])[1], t = TYPE(s.btype), rows = [], sysl = this.sysList(), d = s.door;
@@ -1912,8 +2008,8 @@ class Component extends DCLogic {
       systems: this.soldKeys().map(k => { const go = () => this.startFromSystem(k); return Object.assign({ label: SYS[k].l, sub: SYS[k].s, onClick: go, onKey: keyAct(go) }, this.im('system-' + k)); }) };
     if (!inFlow) return { L, isIntro: true, inFlow: false, I, onHome: () => {}, onExit: () => {}, doorLabel: '', blocks: [], progress: [], hasToast: !!s.toast, toast: s.toast, maskRef: this.maskRef, glRef: this.glRef, lb: { open: false } };
     const F = s.finals || {}, readyN = VARS.filter(([k]) => F[k] && F[k].url).length, anyReady = readyN > 0, settled = VARS.every(([k]) => F[k] && (F[k].url || F[k].status === 'failed'));
-    // The results screen shows at once, with pictures: each design card holds "Our choice" (the idea of that style, drawn while
-    // the visitor answered) until the design itself lands, and it then takes that place. Only a card without an idea shows the
+    // The results screen shows at once, with pictures: each design card holds "Our recommendation" (the idea of that style, drawn
+    // from the photo at upload and never shown before this screen) until the design itself lands, and it then takes that place. Only a card without an idea shows the
     // visitor's own photo and a spinner. All four designs render in parallel.
     const ours = isRes ? this.ourChoice() : {}, oursOnly = Object.keys(ours).length > 0 && !anyReady, standing = Object.values(ours);
     const showRes = isRes, rendering = isRes && !anyReady;
@@ -1959,10 +2055,10 @@ class Component extends DCLogic {
       viewW = fw + 'px'; frameW = '100%'; sideBasis = Math.max(280, g.content - fw - rgap - 2); thumbCols = sideBasis >= 600 ? 4 : 2; sticky = true;
     }
     const waitingN = VARS.filter(([k]) => !(F[k] && (F[k].url || F[k].status === 'failed'))).length;
-    const res = Object.assign({}, before ? { img: photoUrl, hasImg: true, isPh: false, hasPh: false, canCopy: false } : fv, { label: before ? 'Before · your photo' : mine ? 'Our choice · ' + v[1] : v[1] + ' · design ' + (vi + 1) + ' of 4' + (cf.preview && cf.url ? ' · Preview' : ''),
+    const res = Object.assign({}, before ? { img: photoUrl, hasImg: true, isPh: false, hasPh: false, canCopy: false } : fv, { label: before ? 'Before · your photo' : mine ? 'Our recommendation · ' + v[1] : v[1] + ' · design ' + (vi + 1) + ' of 4' + (cf.preview && cf.url ? ' · Preview' : ''),
       ar: rAR.toFixed(4), frameW, viewW, viewFlex: g.wide ? '0 0 auto' : '1 1 100%', viewPos: sticky ? 'sticky' : 'static', viewTop: g.hdrH + 4, gap: rgap, sideBasis, thumbCols, hasTabs: !!photoUrl,
-      hasProgress: isRes && waitingN > 0, progLabel: readyN ? readyN + ' of 4 designs ready' : standing.length ? 'Now drawing your own designs' : 'Drawing all four at once', progPct: Math.round((readyN + .35) / VARS.length * 100),
-      progNote: standing.length ? 'Your own design takes the place of “Our choice” on each card as soon as it is ready.' : readyN ? 'The others are still being drawn and appear here as soon as each is ready.' : 'Your own photo stands in for each design until it is ready. Meanwhile, the ideas below are yours to explore.',
+      hasProgress: isRes && waitingN > 0, progLabel: readyN ? readyN + ' of 4 designs ready' : standing.length ? 'Your preferences are being processed' : 'Drawing all four at once', progPct: Math.round((readyN + .35) / VARS.length * 100),
+      progNote: standing.length ? 'Here is our recommendation meanwhile. Your own design takes the place of “Our recommendation” on each card as soon as it is ready.' : readyN ? 'The others are still being drawn and appear here as soon as each is ready.' : 'Your own photo stands in for each design until it is ready. Meanwhile, the ideas below are yours to explore.',
       phBg: photoUrl, hasPhBg: !!photoUrl && !fv.hasImg && !before,
       ...(cf.status && !fv.hasImg && !before ? { ph: cf.status === 'failed' ? 'The ' + v[1] + ' design could not be drawn. Change an answer to try again.' : 'Designing your ' + v[1] + ' facade on your photo…' } : {}),
       tabs: [['after', 'After'], ['before', 'Before']].concat(canCmp ? [['compare', 'Compare']] : []).map(([k, l]) => Object.assign({ label: l, onClick: () => this.setState({ view: k }) }, seg(view === k))),
@@ -1970,8 +2066,8 @@ class Component extends DCLogic {
       updating: updating || waitingOwn, updTop: waitingOwn ? 58 : 12, updText: waitingOwn ? this.queueText('final', v[0]) || 'Drawing your ' + v[1] + ' design…' : cf.status === 'checking' ? 'Checking the new version…' : 'Updating with your latest choices…',
       phBusy: !fv.hasImg && BUSY.indexOf(cf.status || 'queued') >= 0, phFailed: cf.status === 'failed',
       vars: VARS.map((x, i) => { const f = F[x[0]] || {}, r = this.finalView(x[0]), own = !!ours[x[0]], busy = own ? f.status !== 'failed' : BUSY.indexOf(f.status) >= 0, shown = !!f.url || (MOCK && !f.status); return { label: f.title || x[1], isOurs: own, hasPreview: !!(f.preview && f.url), sub: own ? (f.status === 'failed' ? 'Yours could not be drawn' : this.queueText('final', x[0]) || 'Yours is on its way') : shown && !busy ? (f.why || x[2]) : f.url && busy ? 'Updating…' : this.finalStatusText(x[0], f), busy, img: r.img, hasImg: r.hasImg, bg: photoUrl, hasBg: !r.hasImg && !!photoUrl, ar: clamp(rAR, .75, 1.6).toFixed(4), on: vi === i ? 'true' : 'false', bd: vi === i ? INK : 'rgba(41,28,14,.12)', sh: vi === i ? '0 0 0 2px ' + INK : 'none', onClick: () => this.setState({ variant: i, variantPicked: true, view: s.view === 'before' ? 'after' : s.view }) }; }),
-      // "Our choice" was drawn before the later answers, so nothing is claimed about windows or materials for it.
-      desc: mine ? 'Our choice for the ' + v[1] + ' look: ' + mine.label + '. It was drawn while you answered, so it may not follow every choice you made. ' + (cf.status === 'failed' ? 'Your own ' + v[1] + ' design could not be drawn; change an answer to try again.' : 'Your own ' + v[1] + ' design takes its place as soon as it is ready.')
+      // "Our recommendation" was drawn before the later answers, so nothing is claimed about windows or materials for it.
+      desc: mine ? 'Our recommendation for the ' + v[1] + ' look: ' + mine.label + '. It was drawn from your photo before your answers were in, so it may not follow every choice you made. ' + (cf.status === 'failed' ? 'Your own ' + v[1] + ' design could not be drawn; change an answer to try again.' : 'Your own ' + v[1] + ' design takes its place as soon as it is ready.')
         : prods.length ? v[1] + ' interpretation of your brief, built from ' + andList(prods) + '; ' + keepTxt + '.'
         : v[1] + ' interpretation of your brief: ' + v[2].toLowerCase() + '. Built only from ' + (sysl.length ? sysl.map(x => SYS[x.key].l).join(', ') : 'Terucon catalogue systems') + '; ' + keepTxt + '.' + (s.door === 'inspo' && s.transfer.length ? ' Carries over ' + s.transfer.map(k => ((TRANSFER.find(q => q[0] === k) || [])[1] || k).replace(/^The /, '').toLowerCase()).join(', ') + ' from your inspiration.' : ''),
       onQuote: () => { this.setState({ quote: true, variant: vi, variantPicked: true }); this.later(() => { const el = document.getElementById('q-quotehead'); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: 'smooth' }); }, 80); },
@@ -1979,7 +2075,7 @@ class Component extends DCLogic {
       canHd: !before && !!cf.url, onHd: () => this.requestHd(v[0]), hdBusy: s.hdBusy ? 'true' : 'false', hdOp: s.hdBusy ? .6 : 1, hdLabel: s.hdBusy ? 'Preparing HD…' : 'Download HD',
       onEdit: () => this.goStep(n - 1), onJson: () => this.flip('showJson'), jsonLabel: s.showJson ? 'Hide AI input' : 'View AI input', showJson: s.showJson && isRes, json: isRes && s.showJson ? JSON.stringify(this.brief(), null, 2) : '', onCopyJson: () => this.copyText(JSON.stringify(this.brief(), null, 2), 'Brief copied.'), sent: s.sent });
     return { L, isIntro: false, inFlow: true, I, onHome: () => this.exit(), onExit: () => this.exit(), doorLabel: door.id + ' · ' + door.name, blocks, progress, progPct: Math.round((Math.min(s.step, n) + (isRes ? 1 : .5)) / (n + 1) * 100),
-      stepLine: isRes ? door.name + ' · Your designs' : door.name + ' · Step ' + (s.step + 1) + ' of ' + n, stepT: isRes ? (oursOnly ? 'Our choice' : rendering ? 'Creating your' : 'Your building,') : st.t, stepEm: isRes ? (oursOnly ? 'for your building.' : rendering ? 'four designs.' : 'reimagined.') : st.em, stepSub: isRes ? (oursOnly ? 'Drawn on your own photo while you answered. Your own designs, built from all your answers, take their places as they are ready.' : rendering ? 'Four designs on your own photo, drawn at the same time. Each one appears the moment it is ready.' : standing.length ? 'Your designs are arriving. Each card still marked “Our choice” is replaced as soon as yours is ready.' : 'Four interpretations of your brief and an approximate estimate. Compare them, then request a quotation.') : st.sub,
+      stepLine: isRes ? door.name + ' · Your designs' : door.name + ' · Step ' + (s.step + 1) + ' of ' + n, stepT: isRes ? (oursOnly ? 'Our recommendation' : rendering ? 'Creating your' : 'Your building,') : st.t, stepEm: isRes ? (oursOnly ? 'for your building.' : rendering ? 'four designs.' : 'reimagined.') : st.em, stepSub: isRes ? (oursOnly ? 'Your preferences are being processed. Here is our recommendation, drawn on your own photo. Your own designs, built from all your answers, take their places as soon as they are ready.' : rendering ? 'Four designs on your own photo, drawn at the same time. Each one appears the moment it is ready.' : standing.length ? 'Your designs are arriving. Each card still marked “Our recommendation” is replaced as soon as yours is ready.' : 'Four interpretations of your brief and an approximate estimate. Compare them, then request a quotation.') : st.sub,
       isResults: showRes, res, showNav: !isRes, nav, pv, est, glRef: this.glRef, maskRef: this.maskRef, hasToast: !!s.toast, toast: s.toast, lb: this.reelLbView() };
   }
   // "Our choice": per design style, the first idea drawn on this photo while the visitor answered. It holds that design's card on
@@ -2012,7 +2108,8 @@ class Component extends DCLogic {
   resumeDraft() {
     const d = this.state.draft; if (!d || !DOORS[d.door]) return;
     this.paths = []; this.resetSession();
-    this.setState(Object.assign(this.fresh(), d, { draft: null, hdBusy: false, sending: false, quote: false, sent: false, showJson: false, pvTab: null }));
+    const fl = clamp(Math.round(+d.floors || 1), 1, MAX_FLOORS); // a draft saved before the cap may hold more
+    this.setState(Object.assign(this.fresh(), d, { floors: fl, owned: (d.owned || []).filter(f => f < fl), draft: null, hdBusy: false, sending: false, quote: false, sent: false, showJson: false, pvTab: null }));
     const n = this.steps().length, st = this.state;
     if (st.step > n || (!st.done && st.step >= n)) this.setState({ step: st.done ? n : n - 1 });
     this.resumeSession();

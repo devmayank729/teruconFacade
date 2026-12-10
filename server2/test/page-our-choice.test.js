@@ -1,5 +1,5 @@
-// The results screen shows pictures at once: each design card holds "Our choice" (the idea of that style, drawn while the visitor
-// answered) until the design itself lands. index.html is one big script of a UI class that needs a browser, so the whole script is
+// The results screen shows pictures at once: each design card holds "Our recommendation" (the idea of that style, drawn from the photo
+// at upload and not shown before the results screen) until the design itself lands. index.html is one big script of a UI class that needs a browser, so the whole script is
 // run here with stand-ins for the few browser objects it touches, and the page's own renderVals() is asked what it would show.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,15 +41,17 @@ const view = (page) => page.renderVals();
 const cards = (v) => Array.from(v.res.vars, (c) => ({ ours: c.isOurs, img: c.img, sub: c.sub }));
 const ideasBelow = (v) => Array.from(v.blocks).filter((b) => b.isReel).flatMap((b) => Array.from(b.items, (i) => i.img));
 
-test('the moment the visitor finishes, all four cards show "Our choice": no empty frame, nothing to download yet', () => {
+test('the moment the visitor finishes, all four cards show "Our recommendation": no empty frame, nothing to download yet', () => {
   const v = view(results());
   assert.deepEqual(cards(v).map((c) => [c.ours, c.img]), STYLES.map((s) => [true, `idea-${s}.jpg`]));
   assert.equal(v.res.img, 'idea-modern.jpg');
-  assert.equal(v.res.label, 'Our choice · Modern');
+  assert.equal(v.res.label, 'Our recommendation · Modern');
   assert.equal(v.res.isPh, false);
   assert.equal(v.res.canHd, false);
   assert.equal(v.res.updating, true);
-  assert.equal(`${v.stepT} ${v.stepEm}`, 'Our choice for your building.');
+  assert.equal(`${v.stepT} ${v.stepEm}`, 'Our recommendation for your building.');
+  assert.match(v.stepSub, /^Your preferences are being processed\. Here is our recommendation/);
+  assert.equal(v.res.progLabel, 'Your preferences are being processed');
   assert.match(v.res.desc, /may not follow every choice you made/);
   assert.doesNotMatch(v.res.desc, /untouched/); // nothing is promised about windows for a picture drawn before that answer
   assert.deepEqual(ideasBelow(v), [], 'the four ideas standing in above are not repeated below');
@@ -71,7 +73,7 @@ test('a design takes its own card; the large view stays where it is until its ow
   assert.equal(v.res.canHd, true);
 });
 
-test('a design that could not be drawn keeps "Our choice" on its card, and the view moves to a design that is ready', () => {
+test('a design that could not be drawn keeps "Our recommendation" on its card, and the view moves to a design that is ready', () => {
   const page = results({ finals: { ...queued(), modern: { status: 'failed', url: '' }, premium: design('premium') } });
   const v = view(page);
   assert.deepEqual(cards(v)[0], { ours: true, img: 'idea-modern.jpg', sub: 'Yours could not be drawn' });
@@ -101,7 +103,7 @@ test('no stand-in from a layout draft, a failed idea or without a photo: the old
   assert.deepEqual(cards(gone).map((c) => c.ours), [false, false, false, false]);
 });
 
-test('an idea the visitor said no to is never badged "Our choice"; a later idea of that style can be', () => {
+test('an idea the visitor said no to is never badged "Our recommendation"; a later idea of that style can be', () => {
   const reel = [idea('modern', { reaction: 'not' }), idea('contemporary', { reaction: 'like' }), idea('minimalist'), idea('premium', { reaction: 'not' }),
     idea('modern', { id: 'r2-modern', url: 'idea2-modern.jpg' })];
   const v = view(results({ reel }));

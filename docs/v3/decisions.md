@@ -743,3 +743,97 @@ Recall is partial: many lower-floor and left-scaffold poles stay, and so do ledg
 parts is cleaned only in those parts, so a patch or a short dash can stand in its line (seen in the live renders at a dark window).
 Faint ghost bands remain where a blue prop was taken out. A pole with an edge or a gap behind most of its length stays whole. A steel frame is skipped.
 Measured live on one photo. The HD "layout draft" fallback copies its surroundings from the original (not cleaned).
+
+## Phase 14: Fewer, clearer questions; the recommendation at the end; the sign drawn by the image model (the user's request, 2026-12-10)
+
+### D14.1 The user's request
+
+1. After a tap on an answer, scroll to the next question and highlight it once.
+2. Colour-code the questions. The "what to remove from the photo" question (parking, people…) was read as "do you want parking there or not".
+3. Drop the "Purpose (villa, showroom…)" question.
+4. The four ideas drawn at upload are not shown in between. They appear only at the end, with "your preference is under processing, here is our recommendation".
+5. Fix the sign: it was pasted in the middle and at the wrong angle. "Or choose some other way."
+
+### D14.2 The page (`index.html`, copied to `server2/site/index.html`; tests `test/page-questions.test.js`, `test/page-our-choice.test.js`)
+
+- **Moving on by itself.** A tap that turns on a single-choice answer (a card, a chip, a segment, a switch) scrolls to the next question and flashes an amber outline on it for 1.5 s.
+  - Questions where several answers are expected (erase, avoid, owned floors, systems, zones, looks, slots, shades, transfer, assign) stay put.
+  - The last question pulses the Continue button instead.
+  - Taps that turn an answer off, synthetic clicks and taps on the results screen or in the photo viewer do nothing.
+  - With reduced motion the scroll is instant.
+- **Colour.** Brown means "pick what you want". Red means "this goes away". Red is always paired with a ✕ and verb-first labels ("Erase parked vehicles"), so it does not rely on colour alone.
+  - "Anything to erase from your photo?" is now its own titled question, in a red panel. It says it only cleans up the picture and does not change what gets built.
+  - "Avoid in my designs" is red too.
+  - The brief's field names are unchanged.
+- **Purpose dropped** from doors 1 and 2. The building type alone is required, and the brief sends `purpose: { type, subtype: null }` (the design niche comes from the type). Door 3 (expert) keeps its subtype.
+- **The ideas at the end.** No idea cards on the photo, scope, final-touches or review steps, and no "do these feel right" wording.
+  - The ideas are still drawn at upload (same cost, same speed). They show on the results screen as "Our recommendation", with "Your preferences are being processed. Here is our recommendation…".
+  - Each card is replaced by the visitor's own design when it is ready.
+  - "Our choice" is now "Our recommendation" everywhere on the page (D11.2).
+
+### D14.3 The sign: drawn by the image model, checked, and blended in (reverses D12.1 item 1)
+
+Why: the compositor (D12.1) places the sign from Modal's wall fit. Where that fit is poor (corner views, D12.3) the sign is crooked or left off, and the user saw a flat label in the middle at the wrong angle. The image model draws letters in the wall's own perspective and light. D12.1 rejected it because its letters can come out garbled. Here every result is read back and checked before it is used.
+
+How (`src/pipeline/signai.js`, `src/vision/signblend.js`, task `signBlend`, `gemini.signCheck`; switch `SIGN_MODE`, default `ai`):
+
+1. **The design is shown first, clean.** In `ai` mode `renderFinal` sends `final_ready` with `sign: { pending: true }` and dispatches the `sign` job. The page says "Adding your sign… about half a minute". The job is in the render queue, so a minute-long call never holds a general worker.
+2. **One image edit per attempt**, through the broker's Gemini lane at priority MORE, charged `GEMINI_IMAGE_USD` to the session.
+   - The model sees the display copy of the design (≤1600 px).
+   - The prompt gives the exact name and the place. "auto" resolves by building type: shops and hotels at the front, homes of 3+ floors on top, lower homes over the entrance, an old sign replaced.
+   - It also gives the finish and lettering (the design style's defaults, D12.1 item 4) and the size.
+   - Hard rules: follow the wall's perspective, do not cover or remove windows or doors, change nothing else, add no other text.
+3. **The check.** A Gemini text call compares the design and the edit. It returns the text as drawn, the sign's box and slanted outline, and four yes/no answers: on the building, follows the wall, covers openings, other text. The attempt is turned down if:
+   - the letters and digits (case, spaces and punctuation ignored) differ from the name;
+   - the sign does not follow the wall;
+   - it is off the building;
+   - it covers an opening;
+   - other text appeared;
+   - it has no usable box.
+4. **The blend.** The model's picture comes back smaller than the design and up to a pixel or two shifted. It is resized, aligned by normalised cross-correlation on a ring around the sign (refused below 0.72), and colour-matched on that ring.
+   - Only the pixels that changed, inside a band around the sign's slanted outline, are taken. Everything else is the design's own pixels.
+   - A picture that is reframed, unrelated or has no change is refused.
+5. **Retry and fallback.** `SIGN_AI_TRIES=2`: the second attempt is told why the first was turned down. If both fail, that design keeps no sign. `SIGN_AI_FALLBACK=compose` draws the compositor's sign instead.
+   - The page says why ("our check found the letters or their angle were not right…").
+   - For a reason another attempt may fix (check failed, drawing failed, busy, error), the sign editor's button becomes "Try the sign again on Premium" (or "on N designs").
+   - The tap raises `signage.retry` in the brief. That counter is outside the sign's hash, so only the designs without a sign are redrawn, and each takes one attempt per tap (it records the counter it answered in `sign.retry`). Other brief saves never retry, so nothing loops.
+   - Not offered for `sign_limit` or `budget`.
+6. **Limits and races.** `SIGN_AI_MAX_PER_SESSION=24` image calls per visit, on top of `SESSION_MAX_USD`.
+   - A second job for the same design and the same sign does nothing while one runs.
+   - A sign whose name or look changed while it was being drawn is dropped at the write (the hash is checked again under the session lock), and the newer job's sign is shown.
+   - A job that fails outside the drawing shows the clean design with reason `error` (the job's `fail` handler), never a lasting "Adding your sign…".
+   - The `sign` job runs in the render queue (512 slots with the broker, no per-session order), so the four designs' signs are drawn side by side and never hold a general worker.
+7. **HD.** The model's picture and the box are stored (`finals.<v>.sign_ai`). The upscaled HD download blends the same picture again at its size: no new call, same letters.
+8. **Settings.** `SIGN_MODE=compose` restores Phase 12 exactly, and `off` draws no sign. Without Gemini, `ai` acts as `compose`. `GEMINI_SIGN_MODEL` can name another model (blank = `GEMINI_IMAGE_MODEL`). `SIGN_VERSION` is 2.
+
+### D14.4 Evidence (2026-12-10)
+
+- **Prototype.** One edit each on 3 stored designs, with gemini-nano-banana-2.1 via Vertex: a front view (686c3b, modern, steel, front) and two corner views (0dd817 premium gold top; fe56f2 modern white top, the session that gets no sign from the compositor, D12.3).
+  - All three spelled "TERUCON INDIA" exactly and followed the wall's slant.
+  - Edit times: 30 s, 30 s and 64 s.
+  - Outputs were 1024², 1264×843 and 944×1108 for designs of 1408², 1600×1067 and 1363×1600. That is why the blend resizes and aligns.
+- **The real checker on those three edits** took 7 s, 9 s and 33 s.
+  - It read the name correctly every time.
+  - It turned down 0dd817 with `covers_openings` (the model had blanked windows near the sign), so that design would get a second attempt.
+  - It accepted the other two. Blend: shift ≤1 px, NCC 0.89 and 0.97, 90 to 140 ms.
+  - The crops look right: flat on the shop band; along the slanted parapet on the corner view.
+- **Spend:** 3 image calls (≈ $0.15 at `GEMINI_IMAGE_USD`) plus 6 text checks.
+- **Tests.** `test/sign-ai.test.js` (11 tests) covers:
+  - the blend: outside the region unchanged byte for byte; a change inside the box but away from the letters not copied; reframed, unrelated and unchanged pictures refused;
+  - the judge and the prompt;
+  - the sign job with a fake model and the real store, media and blend: a misspelt first attempt retried with the reason, then blended and sent; two turned-down attempts leave the clean design; the allowance stops the second call; compose / no Gemini never asks the model;
+  - "Try the sign again": one new attempt per tap and none without; a name changed mid-drawing (the newer sign wins); the failure handler.
+  - The page (`test/page-questions.test.js`): the "Adding your sign…" line, the new reasons, and when the button offers another attempt.
+  - `e2e-providers` pins `SIGN_MODE=compose` for its compositor test.
+
+### D14.5 Limits (say them to the user)
+
+- **Not run end to end live.** The page → job → Gemini → blend path ran only with a fake model. The real model and checker ran on stored designs by script.
+- **Time.** Each sign arrives about 30 to 60 s after its design, up to about 2 minutes when a retry is needed. Each sign change on the results page takes the same.
+- **Cost.**
+  - One to two image calls per design: about $0.20 to $0.40 for the four designs, and the same again for each sign change.
+  - This counts toward `SESSION_MAX_USD` ($3). A visitor who changes the sign many times can use up the allowance that HD downloads also need.
+  - `SIGN_AI_MAX_PER_SESSION` caps it at 24 calls (≈ $1.20).
+- **Untested live:** a second line, Devanagari names, a brand colour, "replace the old sign", and very long names.
+- **A design can end with no sign** when both attempts are turned down. The page says so and offers "Try the sign again". `SIGN_AI_FALLBACK=compose` trades that for the compositor's sign.
+- **A server restart during a sign leaves it "pending".** Nothing re-queues it. The page keeps saying "Adding your sign…" for that design until the brief is saved again (any change, such as a sign update, queues it).

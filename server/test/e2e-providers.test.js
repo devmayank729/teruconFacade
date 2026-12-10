@@ -122,6 +122,9 @@ before(async () => {
     BFL_API_KEY: 'bfl-e2e-key', BFL_BASE: fakeBase, GEMINI_API_KEY: 'gem-e2e-key', GEMINI_BASE: fakeBase,
     PERCEPTION_URL: `${fakeBase}/gpu`, MODAL_PROXY_TOKEN_ID: 'wk-test', MODAL_PROXY_TOKEN_SECRET: 'ws-test',
     CRM_WEBHOOK_URL: `${fakeBase}/crm`, TERUCON_VISION_THREADS: '1', RATE_LIMIT: '0', MAX_RETRIES: '2',
+    // the sign test below is about the compositor (drawn in under a second, no model asked); the image model's sign
+    // (SIGN_MODE=ai, the default with Gemini) is covered by sign-ai.test.js
+    SIGN_MODE: 'compose',
   });
   delete process.env.MONGO_URI; delete process.env.GOOGLE_APPLICATION_CREDENTIALS; delete process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   const { start } = await import('../src/server.js');

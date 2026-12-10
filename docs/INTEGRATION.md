@@ -349,7 +349,7 @@ async sendPhoto(img) {
 case 'photo_read':
   this.setState(st => ({
     photoState: 'read', photoRead: d, photoId: d.photo_id || st.photoId,
-    floors: st.floorsTouched || !d.floors ? st.floors : clamp(d.floors, 1, 60),
+    floors: st.floorsTouched || !d.floors ? st.floors : clamp(d.floors, 1, MAX_FLOORS),
     issues: uniq(st.issues.concat((d.issues || []).map(i => i.text)))
   }));
   break;

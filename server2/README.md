@@ -191,13 +191,25 @@ original, not from the cleaned photo. Write-up with numbers: `docs/v3/decisions.
 
 ## The building-name sign
 
-The name the visitor types is never drawn by the image model (its letters come out garbled). Each finished design gets it afterwards
-as a measured 3D object: `src/pipeline/sign.js` (the job, the brief's `signage` choices, the hash that makes a change redraw the
-sign and never re-render the design) and `src/vision/sign.js` (the wall plane from the photo read's u/v, the placement, the lit
-letters; about 0.3 to 0.45 s). The lettering is shaped with HarfBuzz (`harfbuzzjs`, WebAssembly) from the bundled fonts in
-`assets/fonts` (OFL licences beside them), so it looks the same on a Mac and in the slim Docker image. Not drawn on the uploaded
-photo or on the ideas. No sign is drawn where the wall cannot be measured (`imprecise_wall`: a wall-fit residual above 2.5 px). Decisions
-and the page's questions: `docs/v3/decisions.md` Phase 12 (D12.1 to D12.4).
+The design render never draws the name the visitor types (its prompts still say "no text"). Each finished design gets it
+afterwards, on a copy of the design (the plate), in one of two ways (`SIGN_MODE`):
+
+- **`ai` (the default when Gemini is set up, since 2026-12-10).** Gemini's image model adds the sign to the design
+  (`src/pipeline/signai.js`). A second Gemini call (`gemini.signCheck`) reads the letters back and must match the name exactly. It
+  also turns the sign down if it does not follow the wall, floats off the building, covers or removes a window or door, or brings other
+  text. Then only the sign's region is blended into the full-size design (`src/vision/signblend.js`: aligned, colour-matched, limited to
+  the sign's slanted outline); the rest of the design keeps its own pixels. Up to `SIGN_AI_TRIES` attempts (2), the second told why the
+  first was turned down. About 30 to 60 s per attempt and one image call each (`GEMINI_IMAGE_USD`), so the design is shown at once and
+  its sign follows with a second `final_ready` (`sign` job, in the render queue). A design whose sign failed keeps no sign and the page
+  offers “Try the sign again” (`signage.retry`; `SIGN_AI_FALLBACK=compose` uses the compositor instead). The HD download blends the same picture again at its size; nothing is redrawn.
+- **`compose` (and `ai` without Gemini).** A measured 3D object: `src/vision/sign.js` (the wall plane from the photo read's u/v, the
+  placement, the lit letters; about 0.3 to 0.45 s, before the first `final_ready`). The lettering is shaped with HarfBuzz (`harfbuzzjs`,
+  WebAssembly) from the bundled fonts in `assets/fonts` (OFL licences beside them). No sign is drawn where the wall cannot be measured
+  (`imprecise_wall`: a wall-fit residual above 2.5 px).
+
+Either way the sign is outside the design's plan hash (`src/pipeline/sign.js`: the job, the brief's `signage` choices, the sign's own
+hash), so a change redraws the sign and never re-renders the design. Not drawn on the uploaded photo or on the ideas. Decisions and the
+page's questions: `docs/v3/decisions.md` Phase 12 (D12.1 to D12.4) and Phase 14.
 
 ## v3: the render broker, FLUX 3.1 and the release scripts
 

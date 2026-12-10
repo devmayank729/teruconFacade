@@ -13,7 +13,7 @@ import * as P from '../src/vision/perception.js';
 import * as F from '../src/vision/floors.js';
 import { syntheticFacade } from '../src/vision/synthetic.js';
 import { tasks } from '../src/vision/tasks.js';
-import { buildCtx } from '../src/vision/render.js';
+import { buildCtx, MAX_FLOORS, MAX_USER_FLOORS } from '../src/vision/render.js';
 import { loadNpz } from '../src/npz.js';
 import { Gemini } from '../src/providers/gemini.js';
 
@@ -228,6 +228,22 @@ test('the floor-read task rewrites the arrays of a heuristic read, redraws the o
   // a width the user entered rescales the measured lines with the arrays
   const ctxW = await buildCtx({ ...base, brief: { floors: { value: floors, confirmed: true }, width_m: st.summary.width_m * 2 } });
   assert.ok(Math.abs(ctxW.summary.floor_levels[2] / st.summary.floor_levels[2] - 2) < 0.02);
+});
+
+test('the floor count a user confirms is capped at 13 (the studio\'s limit); the photo reader\'s own bound stays 60', async () => {
+  const w = 1200, h = 900;
+  const workJpeg = await toJpeg(syntheticFacade(5, 16.0, w, h, 4, true).data, w, h, 95);
+  const r = await tasks.readPhoto({ workJpeg, facts: {} });
+  const st = await tasks.readFloors({ workJpeg, npz: Buffer.from(r.npz), summary: r.summary });
+  const base = { workJpeg, npz: Buffer.from(st.npz), summary: st.summary, maskPng: null };
+  const floorsFor = async (value) => (await buildCtx({ ...base, brief: { floors: { value, confirmed: true } } })).summary.floors;
+  assert.equal(await floorsFor(5), 5, 'a normal count is kept');
+  assert.equal(await floorsFor(13), 13);
+  assert.equal(await floorsFor(14), 13);
+  assert.equal(await floorsFor(40), 13);
+  assert.equal(await floorsFor(100000), 13);
+  assert.equal(MAX_USER_FLOORS, 13);
+  assert.equal(MAX_FLOORS, 60, 'what a photo can show is not the studio limit');
 });
 
 test('Gemini scene facts: storeys checked, counted by the rule, floors taken from the list', () => {

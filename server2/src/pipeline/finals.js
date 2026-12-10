@@ -12,7 +12,8 @@ import { BUSY_FINAL, HD_MIN_SIDE, loadPhotoInputs, photoKeys } from './common.js
 import { maybeRenderReel } from './reel.js';
 import { adoptedArt, answeredHere, designQuestion, savedDirection } from './director.js';
 import { renderOnPhoto } from './render.js';
-import { composeSign, finalReadyPayload, signHashFor, cleanSign, signUpdates } from './sign.js';
+import { composeSign, drawSign, finalReadyPayload, signHashFor, cleanSign, signUpdates } from './sign.js';
+import { signMode } from './signai.js';
 
 const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x : {});
 
@@ -163,7 +164,10 @@ async function renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }) {
   if (res.full) await rt.media.put(fullKey, res.full);
   await rt.media.put(maskKey, res.alphaPng); // before the status flips: nothing may point at a file that is not there yet
   const plate = { plate_key: key, plate_full_key: res.full ? fullKey : '', has_full: hasFull };
-  const drawn = await composeSign(rt, s, variant, res.full || res.display);
+  // SIGN_MODE=ai: the image model takes about half a minute, so the design is shown now, clean, and the sign job adds the sign
+  // and sends final_ready again; the compositor (compose) is quick enough to draw it before the first final_ready, as before
+  const drawn = signMode(rt) === 'ai' && cleanSign(s.brief || {}) ? { hash: null, result: null, pending: true }
+    : await drawSign(rt, s, variant, { full: res.full || res.display, shown: res.display });
   const signU = await signUpdates(rt, sid, variant, planHash, plate, drawn);
   const status = res.preview ? 'preview' : 'ready';
   await rt.store.set(sid, {
@@ -185,7 +189,7 @@ async function renderFinal(rt, g, { sid, variant, planHash, sess, cur, t0 }) {
   log.info('%s: %s in %ss%s, %d attempt(s), warnings: %s%s', tag, status, (now() - t0).toFixed(1),
     cur.queued_at ? `, ${(now() - Number(cur.queued_at)).toFixed(1)}s after queueing` : '', res.attempts || 0,
     (res.metrics.warnings || []).join(', ') || 'none',
-    drawn.result ? `, sign ${drawn.result.applied ? 'drawn' : `not drawn (${drawn.result.reason})`} in ${drawn.result.ms ?? '?'} ms` : '');
+    drawn.pending ? ', sign: the image model adds it next' : drawn.result ? `, sign ${drawn.result.applied ? 'drawn' : `not drawn (${drawn.result.reason})`} in ${drawn.result.ms ?? '?'} ms` : '');
   // the name or its look changed while this design was finishing: redraw the sign on it (the job checks)
   const latest = await rt.store.getSession(sid);
   if (signHashFor(cleanSign(latest?.brief || {}), latest || {}, latest?.brief || {}) !== drawn.hash) rt.dispatch('sign', sid, variant);
@@ -272,8 +276,15 @@ async function renderHd(rt, g, sid, variant) {
   // the sign is drawn on the HD design itself (the redraw prompt asks for no text, and an upscaled sign would be soft)
   let hdJpeg = Buffer.from(res.jpeg), signTag = '';
   if (fin.plate_key && fin.sign?.applied) {
-    const drawn = await composeSign(rt, sess, variant, hdJpeg);
-    if (drawn.full) { hdJpeg = Buffer.from(drawn.full); signTag = `-s${String(drawn.hash).slice(0, 10)}`; }
+    if (fin.sign_ai?.edit_key) {
+      // the image model's sign: the same picture blended again at this size (no new call, so the same letters)
+      const edit = await rt.media.get(fin.sign_ai.edit_key);
+      const out = edit ? await rt.vision.run('signBlend', { fullJpeg: hdJpeg, editJpeg: edit, box: fin.sign_ai.box, corners: fin.sign_ai.corners }) : null;
+      if (out?.full) { hdJpeg = Buffer.from(out.full); signTag = `-s${String(fin.sign.hash).slice(0, 10)}`; }
+    } else {
+      const drawn = await composeSign(rt, sess, variant, hdJpeg);
+      if (drawn.full) { hdJpeg = Buffer.from(drawn.full); signTag = `-s${String(drawn.hash).slice(0, 10)}`; }
+    }
   }
   const key = `s/${sid}/hd/${variant}-${fin.plan_hash || 'x'}${signTag}-up.jpg`;
   await rt.media.put(key, hdJpeg);

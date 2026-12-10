@@ -15,7 +15,8 @@ import { floorsZone } from './floorzone.js';
 import { clamp, pyRound } from '../util.js';
 
 const f32 = Math.fround;
-export const MAX_FLOORS = 60;
+export const MAX_FLOORS = 60; // what a photo can show (detection bound)
+export const MAX_USER_FLOORS = 13; // what the studio accepts from the user; the page's MAX_FLOORS must match
 export const MIN_WIDTH_M = 2, MAX_WIDTH_M = 300;
 
 /** Narrow the arrays to the building the photo is about and cut its floors (in place). The floor lines measured when the
@@ -98,7 +99,7 @@ export async function buildCtx({ workJpeg, npz, summary: stored, brief, maskPng 
   }
   const fl = brief.floors;
   const fv = Math.trunc(Number(fl !== null && typeof fl === 'object' ? fl.value : fl)) || 0;
-  if (fv >= 1) summary.floors = clamp(fv, 1, MAX_FLOORS);
+  if (fv >= 1) summary.floors = clamp(fv, 1, MAX_USER_FLOORS);
   else if (summary.floors) summary.floors = clamp(Math.trunc(Number(summary.floors)) || 1, 1, MAX_FLOORS);
   fixBuildingGeometry(A, summary, h, w, img);
   const zones = buildZones(A.labels, A.building, A.u, A.v, summary.bands || [], h, w);

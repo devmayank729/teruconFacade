@@ -121,6 +121,12 @@ export const DEFAULTS = {
   MAX_SWATCH_REFS: '4',
   FINAL_GEMINI_AFTER_CHECK_FAIL: '0',
   REEL_KLEIN_FALLBACK: '1',
+  // The building-name sign (pipeline/signai.js, docs/v3/decisions.md Phase 14)
+  SIGN_MODE: 'ai',                 // ai = the image model draws it (needs Gemini; without it: compose); compose = the 3D compositor; off = no sign
+  SIGN_AI_TRIES: '2',              // attempts per design and sign; the second is told why the first was turned down
+  SIGN_AI_FALLBACK: 'none',        // when every attempt is turned down: none = no sign on that design, compose = the compositor's sign
+  SIGN_AI_MAX_PER_SESSION: '24',   // image calls for signs in one session (each counts GEMINI_IMAGE_USD); 0 = no limit
+  GEMINI_SIGN_MODEL: '',           // model list for the sign; blank = GEMINI_IMAGE_MODEL
 };
 
 export function env(name, dflt) {
