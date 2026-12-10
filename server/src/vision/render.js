@@ -13,11 +13,11 @@ import { editRegion, floorIndices, maskBbox1000 } from './compose.js';
 import { levelsToBands, refitLevels } from './floors.js';
 import { floorsZone } from './floorzone.js';
 import { clamp, pyRound } from '../util.js';
+import { MAX_USER_FLOORS, MIN_WIDTH_M, MAX_WIDTH_M } from '../effective.js';
 
 const f32 = Math.fround;
 export const MAX_FLOORS = 60; // what a photo can show (detection bound)
-export const MAX_USER_FLOORS = 13; // what the studio accepts from the user; the page's MAX_FLOORS must match
-export const MIN_WIDTH_M = 2, MAX_WIDTH_M = 300;
+export { MAX_USER_FLOORS, MIN_WIDTH_M, MAX_WIDTH_M }; // effective.js: what the studio accepts from the user (the page's MAX_FLOORS must match)
 
 /** Narrow the arrays to the building the photo is about and cut its floors (in place). The floor lines measured when the
  *  photo was read (summary.floor_levels, floors.js) are kept when the floor count is the one they were measured for; when

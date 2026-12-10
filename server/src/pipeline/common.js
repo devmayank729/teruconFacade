@@ -1,4 +1,5 @@
 import { stableHash, getPath } from '../util.js';
+import { effectiveFloors, effectiveWidth } from '../effective.js';
 import { envNum } from '../config.js';
 import { catalogueProducts } from '../catalogue.js';
 import { log } from '../log.js';
@@ -17,7 +18,8 @@ export const BUSY_FINAL = ['queued', 'rendering', 'retrying', 'checking'];
 
 export const photoKeys = (sid, pid) => {
   const base = `s/${sid}/photo/${pid}`;
-  return { orig: `${base}/orig.jpg`, work: `${base}/work.jpg`, npz: `${base}/arrays.npz`, outline: `${base}/outline.png` };
+  // src: the visitor's file exactly as sent, kept only until it has been archived (src/cloudinary.js), then deleted.
+  return { orig: `${base}/orig.jpg`, work: `${base}/work.jpg`, npz: `${base}/arrays.npz`, outline: `${base}/outline.png`, src: `${base}/source.bin` };
 };
 
 export const photoCurrent = (sess, pid) => {
@@ -37,10 +39,13 @@ export async function loadPhotoInputs(rt, sess, brief) {
   if (!workJpeg || !npz) return null;
   const mid = (brief.scope && typeof brief.scope === 'object') ? brief.scope.mask_id : null;
   const maskPng = typeof mid === 'string' && MASK_ID.test(mid) ? await rt.media.get(`s/${sess._id}/mask/${mid}.png`) : null;
-  const fl = brief.floors;
-  const cacheKey = `${sess._id}:${ph.photo_id}:${stableHash([brief.width_m ?? null, fl && typeof fl === 'object' ? fl.value ?? null : fl ?? null, maskPng ? mid : null])}`;
-  return { workJpeg, npz, summary: ph.summary || {}, brief, maskPng, cacheKey };
+  return { workJpeg, npz, summary: ph.summary || {}, brief, maskPng, cacheKey: ctxCacheKey(sess._id, ph.photo_id, brief, maskPng ? mid : null) };
 }
+
+/** What the photo context (the pixel layers one render works on) depends on. Floors and width go in as the server really uses
+ *  them (effective.js): typing 69 floors or a 1000 m width gives the same context as 13 floors and no width, so it is not
+ *  rebuilt, and the four designs of a session share one. */
+export const ctxCacheKey = (sid, photoId, brief, maskId) => `${sid}:${photoId}:${stableHash([effectiveWidth(brief), effectiveFloors(brief), maskId ?? null])}`;
 
 export { getPath };
 

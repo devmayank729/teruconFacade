@@ -172,7 +172,7 @@ test('photo -> Gemini facts -> GPU endpoint (503 then ok, proxy-token headers) -
   ev.close();
 });
 
-test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked, lettering check, estimate, HD is the full render', async () => {
+test('finals: FLUX on the original at ~1.5 MP (match_input), aligned, scope-locked, lettering check, estimate, HD is the full render', async () => {
   const ev = await sse(sid, tok);
   const sess = await (await api('GET', `/sessions/${sid}`)).json();
   const brief = {
@@ -204,7 +204,7 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   assert.ok(seen.gemini.slice(asksBefore).some((g) => g.schema === asked), 'the check of the designs ran');
   const est = (await ev.waitFor((e) => e.name === 'estimate_ready'))[0].data;
   assert.ok(est.low_inr > 0 && est.high_inr > est.low_inr && est.lines.length);
-  // the shown copy is <= 1600 px; HD is the full ~4 MP canvas, with no second render
+  // the shown copy is <= 1600 px; HD is the full canvas (1.5 MP on BFL since D11), with no second render
   const modern = finals.find((f) => f.data.variant === 'modern').data;
   const shown = await sharp(Buffer.from(await (await fetch(modern.url)).arrayBuffer())).metadata();
   assert.ok(Math.max(shown.width, shown.height) <= 1600);
@@ -212,7 +212,7 @@ test('finals: FLUX on the original at ~4 MP (match_input), aligned, scope-locked
   assert.equal((await api('POST', `/sessions/${sid}/hd`, { json: { variant: 'modern' } })).status, 202);
   const hd = (await ev.waitFor((e) => e.name === 'hd_ready'))[0].data;
   const full = await sharp(Buffer.from(await (await fetch(hd.url)).arrayBuffer())).metadata();
-  assert.ok(full.width * full.height >= 3_500_000 && full.width * full.height <= 4_300_000, `${full.width}x${full.height}`);
+  assert.ok(full.width * full.height >= 1_400_000 && full.width * full.height <= 1_500_000, `${full.width}x${full.height}`);
   assert.equal(seen.bfl.length, bflBeforeHd, 'HD reused the final render: no second FLUX call');
   ev.close();
 });

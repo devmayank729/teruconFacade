@@ -27,7 +27,7 @@ const buf = (u8) => (Buffer.isBuffer(u8) ? u8 : Buffer.from(u8.buffer, u8.byteOf
 // A render needs the same photo context for its prepare and finish steps, and a session renders four designs at once:
 // keep the last few (keyed by the caller) so they are built once per worker, not once per step.
 const ctxCache = new Map();
-const CTX_KEEP = 3;
+const CTX_KEEP = 2; // each context is tens of MB of pixel layers; the four designs of one session share one
 function getCtx(p) {
   const key = p.cacheKey;
   if (key && ctxCache.has(key)) { const v = ctxCache.get(key); ctxCache.delete(key); ctxCache.set(key, v); return v; }

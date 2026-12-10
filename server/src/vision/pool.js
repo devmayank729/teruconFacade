@@ -5,9 +5,20 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { env } from '../config.js';
 import { log } from '../log.js';
+import { containerLimitMb } from '../guard.js';
 
 const WORKER_FILE = fileURLToPath(new URL('./worker.js', import.meta.url));
 const TASK_TIMEOUT_MS = 180_000;
+
+/** The most heap one vision worker may use. A runaway worker then fails its own job (the pool starts a new worker and the
+ *  job is marked failed, the visitor can retry) instead of growing until the host kills the whole server. Default: 40% of the
+ *  container's memory, at least 512 MB; VISION_WORKER_HEAP_MB overrides it. Image data lives outside this heap (typed arrays,
+ *  WebAssembly), so this is a backstop for runaway object graphs, not a budget for the pixel layers. */
+export function workerHeapMb() {
+  const forced = Number(env('VISION_WORKER_HEAP_MB'));
+  if (Number.isFinite(forced) && forced >= 128) return Math.round(forced);
+  return Math.max(512, Math.round(containerLimitMb() * 0.4));
+}
 
 export class VisionPool {
   constructor(size = null) {
@@ -40,7 +51,7 @@ export class VisionPool {
 
   _spawn() {
     const slot = { worker: null, busy: null, ready: false };
-    const w = new Worker(WORKER_FILE, { resourceLimits: { maxOldGenerationSizeMb: 2048 } });
+    const w = new Worker(WORKER_FILE, { resourceLimits: { maxOldGenerationSizeMb: workerHeapMb() } });
     slot.worker = w;
     w.on('message', (m) => {
       if (m.ready) { slot.ready = true; this._pump(); return; }
@@ -117,6 +128,9 @@ export class VisionPool {
       slot.worker.postMessage({ id: job.id, task: job.task, payload: job.payload });
     }
   }
+
+  /** What the workers are running right now (task names), for the black box. */
+  running() { return this.workers.filter((slot) => slot.busy).map((slot) => slot.busy.task); }
 
   get stats() {
     const round3 = (n) => Math.round(n) / 1000;

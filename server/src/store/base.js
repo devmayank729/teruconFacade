@@ -31,6 +31,10 @@ export class Store {
   //   interruptGenerations(before, ts) -> n   records still "running" that started before `before`: the process that ran them is gone
   //   (listGenerations also takes `fields`: only those keys come back, for the overview's totals)
   //   listSessions({before, since, limit}) -> newest first      countSessions(since) -> n      quotesForSessions(sids) -> quote rows
+  //
+  // The black box (src/telemetry.js): addActivity(doc)  listActivity({sid, kind, since, before, limit}) -> newest first
+  //   saveRun(bootId, doc)  one record per process, rewritten by its heartbeat      lastRun(excludeBootId) -> the newest other run | null
+  //   listRuns(limit) -> newest first (the admin's "server restarts" card)
 }
 
 /** The filter of listGenerations as a MongoDB query. MemoryStore matches the same fields with genMatches. */

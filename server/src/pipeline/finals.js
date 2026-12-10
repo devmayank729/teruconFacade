@@ -3,6 +3,7 @@ import { PRIORITY } from '../broker.js';
 import { Chain, draw, planChain } from '../chain.js';
 import { VARIANTS, VARIANT_LABEL, env, envOn } from '../config.js';
 import { clientLines, planFinals, reelItems } from '../design.js';
+import { effectiveFloors, effectiveWidth } from '../effective.js';
 import { Trace } from '../flow.js';
 import { log } from '../log.js';
 import { clientOf, designSummary } from '../genlog.js';
@@ -19,7 +20,6 @@ const obj = (x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x
 
 export function planHashFor(spec, brief, sess) {
   const scope = obj(brief.scope);
-  const fl = brief.floors;
   // The user's own words and dislikes are in the prompt, so changing them re-renders the design.
   return stableHash({
     spec: Object.fromEntries(['slots', 'zones', 'glass', 'layout', 'makeover', 'existing_windows', 'move'].map((k) => [k, spec[k] ?? null])),
@@ -28,7 +28,7 @@ export function planHashFor(spec, brief, sess) {
     photo: (sess.photo || {}).photo_id ?? null, mask: scope.mask_id ?? null,
     scope: [scope.mode ?? null, scope.floors ?? null, scope.zones ?? null],
     remove: (Array.isArray(brief.remove) ? brief.remove : []).map(String).sort(),
-    width: brief.width_m ?? null, floors: (fl !== null && typeof fl === 'object' ? fl.value : fl) ?? null,
+    width: effectiveWidth(brief), floors: effectiveFloors(brief),
   });
 }
 

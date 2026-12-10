@@ -181,6 +181,22 @@ function queueCard(b) {
   const sub = `${waiting ? `${waiting} waiting for a free slot` : 'nobody waiting'} · ${l.busy_429_last_hour} "too many requests" in the last hour${lowered ? ` · limit lowered to ${l.effective_limit}` : ''}`;
   return [card('Image queue', `${l.in_flight} of ${l.effective_limit}`, sub, lowered ? 'problem' : '')];
 }
+/** Server memory and unexpected restarts: the two numbers that say whether the server is healthy. */
+function serverCards(sv) {
+  const m = sv.memory, bad = (sv.unclean_exits || []).length;
+  return [
+    m ? card('Server memory', `${m.rss_mb} MB`, `of ${m.limit_mb} MB${sv.shed_total ? ` · ${plural(sv.shed_total, 'upload')} turned away since the last start` : ''}`, m.pressure >= 0.85 ? 'problem' : '') : null,
+    card('Unexpected restarts', String(bad), bad ? `latest ${ago(sv.unclean_exits[0].ts)}` : 'none in this period', bad ? 'problem' : ''),
+  ].filter(Boolean);
+}
+const SUSPECT = { out_of_memory: 'it most likely ran out of memory', killed_or_crashed: 'it was killed or crashed', uncaught_exception: 'a program error stopped it' };
+/** What the server knew just before it stopped: why, how full memory was, and what it was doing. */
+function restartText(x) {
+  const m = x.mem || {};
+  const doing = x.stage ? `It was in the step "${x.stage.name}"${x.stage.sid ? ` for visitor #${String(x.stage.sid).slice(0, 6)}` : ''}.` : (x.jobs && x.jobs.length ? `It was running ${x.jobs.map((j) => `${j.job} for #${String(j.sid || '').slice(0, 6)}`).join(', ')}.` : 'It was idle.');
+  return `${SUSPECT[x.suspected] || x.suspected || 'unknown cause'}. Memory at the last check: ${m.rss_mb ?? '?'} of ${m.limit_mb ?? '?'} MB (peak ${x.peak_rss_mb ?? '?'} MB). ${doing}${x.error ? ` Error: ${x.error.slice(0, 160)}` : ''}`;
+}
+
 async function loadOverview() {
   const box = $('cards');
   if (!box.firstChild) for (let i = 0; i < 5; i++) box.append(h('div', { class: 'card' }, h('div', { class: 'k skeleton' }, 'Loading'), h('div', { class: 'v skeleton' }, '00'), h('div', { class: 's skeleton' }, 'loading')));
@@ -194,6 +210,7 @@ async function loadOverview() {
     card('Pictures the visitor saw', pct(t.seen_rate), `${t.seen} seen · ${t.left} never seen (visitor left)`),
     card('Needs attention', String(bad), `${t.failed} failed · ${t.preview} layout drawing only${t.running ? ` · ${t.running} drawing now` : ''}`, bad ? 'problem' : ''),
     ...queueCard(o.server.broker),
+    ...serverCards(o.server),
   );
   const sb = $('storeBadge');
   sb.textContent = o.server.store === 'mongo' ? '● Database connected' : '● No database (memory only)';
@@ -201,7 +218,9 @@ async function loadOverview() {
   sb.title = `Records are kept for ${o.server.retention_days} days. The server has been running for ${dur(o.server.uptime_s)}.`;
   const notes = [];
   if (o.server.store !== 'mongo') notes.push(['bad', 'This log is only kept in memory', 'It is wiped every time the server restarts or is redeployed. Set MONGO_URI on the server to keep it permanently.']);
-  if (!o.server.trust_proxy) notes.push(['info', 'Tip: set TRUST_PROXY=1 on the server', 'Visitor IP addresses are still recorded (read from the X-Forwarded-For header), but with TRUST_PROXY=1 the website’s rate limits also count each visitor separately.']);
+  if (!o.server.trust_proxy) notes.push(['info', 'Tip: set TRUST_PROXY=1 on the server', 'Visitor IP addresses are still recorded (Cloudflare’s CF-Connecting-IP header, else X-Forwarded-For), but with TRUST_PROXY=1 the website’s rate limits also count each visitor separately.']);
+  for (const x of (o.server.unclean_exits || []).slice(0, 5)) notes.push(['bad', `${when(x.ts)}: the server stopped without warning`, restartText(x)]);
+  if (o.server.photo_archive === false) notes.push(['info', 'Photo archive is off', 'Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET on the server to keep a copy of every uploaded photo.']);
   if (!o.server.image_models.bfl && !o.server.image_models.gemini) notes.push(['', 'No AI image key is set', 'Every picture is a plain layout drawing. Set BFL_API_KEY (and/or Gemini) for real renders.']);
   const catalogue = await api('/admin/catalogue');
   const products = (catalogue.systems || []).flatMap((system) => system.products || []);
@@ -455,6 +474,60 @@ const openGeneration = (id) => openDrawer('Picture details', async (body, cur) =
   );
 });
 
+const mono = (t) => h('span', { class: 'mono' }, t);
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+const mapLink = (g) => h('a', { href: `https://www.google.com/maps?q=${g.lat},${g.lon}`, target: '_blank', rel: 'noopener noreferrer' }, `${g.lat}, ${g.lon}`);
+
+/** Everything recorded about the visitor's browser and device when they arrived. */
+function visitorDevice(c) {
+  if (!c) return [];
+  const p = c.page || {};
+  const dims = (a) => (Array.isArray(a) ? a.join(' × ') : null);
+  return section('Browser and device report', kv([
+    ['Address came from', c.ip_source ? `${c.ip_source}${c.country ? ` · country ${c.country}` : ''}` : (c.country ? `country ${c.country}` : null)],
+    ['Browser', c.browser ? `${c.browser} ${c.browser_version || ''}`.trim() : null], ['System', c.os ? `${c.os} · ${c.device_type || ''}` : null],
+    ['Scripted / headless', c.bot ? 'yes, it looks like a bot or automated browser' : (p.webdriver ? 'yes (the browser says it is automated)' : null)],
+    ['Languages', (c.langs || []).join(', ') || null], ['Time zone', p.tz ? `${p.tz}${p.tz_offset_min !== undefined ? ` (UTC${-p.tz_offset_min >= 0 ? '+' : '-'}${Math.floor(Math.abs(p.tz_offset_min) / 60)}:${String(Math.abs(p.tz_offset_min) % 60).padStart(2, '0')})` : ''}` : null],
+    ['Screen / window', p.screen ? `${dims(p.screen)} screen · ${dims(p.viewport) || '?'} window${p.dpr ? ` · pixel ratio ${p.dpr}` : ''}` : null],
+    ['Hardware', [p.cores ? `${p.cores} cores` : null, p.device_memory_gb ? `${p.device_memory_gb} GB memory` : null, p.touch_points ? `touch (${p.touch_points} points)` : null].filter(Boolean).join(' · ') || null],
+    ['Connection', p.connection ? [p.connection.type, p.connection.downlink_mbps ? `${p.connection.downlink_mbps} Mbit/s` : null, p.connection.rtt_ms ? `${p.connection.rtt_ms} ms` : null, p.connection.save_data ? 'data saver on' : null].filter(Boolean).join(' · ') : null],
+    ['Came from', p.referrer || c.referer || null], ['Landing page', p.landing_path || null],
+    ['Campaign', p.utm ? Object.entries(p.utm).map(([k, v]) => `${k}: ${v}`).join(' · ') : null],
+    ['Forwarded address chain', c.forwarded_for ? mono(c.forwarded_for) : null],
+  ]));
+}
+
+/** Every photo this visitor sent: the verdict, what the file was, and where its copy is kept. */
+function visitorUploads(activity) {
+  const ups = activity.filter((a) => a.kind === 'photo_upload');
+  if (!ups.length) return [];
+  const archive = (pid) => activity.find((a) => a.kind === 'photo_archive' && a.data && a.data.pid === pid);
+  const reads = (pid) => activity.find((a) => a.kind === 'photo_read' && a.data && a.data.photo_id === pid);
+  return section(`Photos they sent (${ups.length})`, h('div', { class: 'table-wrap' }, h('table', { class: 'mini' },
+    h('thead', {}, h('tr', {}, ['When', 'Result', 'The file', 'Fingerprint (sha256)', 'Camera / location', 'Server work', 'Copy kept'].map((t) => h('th', {}, t)))),
+    h('tbody', {}, ups.map((a) => {
+      const d = a.data, ex = d.exif || {}, ar = d.photo_id ? archive(d.photo_id) : null, rd = d.photo_id ? reads(d.photo_id) : null;
+      const rss = rd && rd.data.steps && rd.data.steps.readFloors ? rd.data.steps.readFloors.rss_mb : null;
+      return h('tr', {},
+        h('td', {}, when(a.ts)),
+        h('td', {}, d.outcome === 'accepted' ? badge('Accepted', 'ok') : badge(`Refused: ${d.reason || '?'}`, 'bad'), rd ? h('div', { class: 'muted small' }, `read: ${rd.data.outcome}${rd.data.floors ? ` · ${rd.data.floors} floors` : ''}`) : null),
+        h('td', {}, `${d.name || 'unnamed'}`, h('div', { class: 'muted small' }, [d.real_format, d.w ? `${d.w} × ${d.h} px` : null, d.megapixels ? `${d.megapixels} MP` : null, d.bytes ? kb(d.bytes) : null, d.declared_type && d.declared_type !== `image/${d.real_format}` ? `claimed ${d.declared_type}` : null].filter(Boolean).join(' · '))),
+        h('td', {}, d.sha256 ? h('span', { class: 'mono', title: d.sha256 }, d.sha256.slice(0, 16) + '…') : '—'),
+        h('td', {}, [ex.make, ex.model].filter(Boolean).join(' ') || '—', ex.taken ? h('div', { class: 'muted small' }, ex.taken.slice(0, 19).replace('T', ' ')) : null, a.gps ? h('div', {}, mapLink(a.gps)) : (d.has_gps ? h('div', { class: 'muted small' }, 'has GPS') : null)),
+        h('td', {}, d.total_ms !== undefined ? `${d.total_ms} ms upload` : '—', rd && rd.data.total_ms ? h('div', { class: 'muted small' }, `${(rd.data.total_ms / 1000).toFixed(1)} s read${rss ? ` · ${rss} MB at floor step` : ''}`) : null),
+        h('td', {}, ar ? (ar.data.status === 'ok' ? badge('Archived', 'ok', false, 'Cloudinary') : badge('Archive failed', 'bad', false, (ar.data.clean && ar.data.clean.error) || '')) : '—',
+          ar && ar.archive && ar.archive.clean ? h('div', {}, h('a', { href: ar.archive.clean.url, target: '_blank', rel: 'noopener noreferrer' }, 'cleaned copy')) : null,
+          ar && ar.data.original && ar.data.original.public_id ? h('div', { class: 'muted small mono', title: 'private asset: open it from the Cloudinary console' }, ar.data.original.public_id.split('/').slice(-2).join('/')) : null));
+    })))));
+}
+
+/** The raw log for this visitor, newest first, for anything the tables above do not show. */
+function visitorLog(activity) {
+  if (!activity.length) return [];
+  return section(`Server log for this visitor (${activity.length})`, h('details', {}, h('summary', {}, 'Show every logged event'),
+    h('ul', { class: 'timeline' }, activity.map((a) => h('li', {}, mono(clock(a.ts)), ` ${a.kind.replace(/_/g, ' ')} `, h('span', { class: 'muted small' }, JSON.stringify(a.data).slice(0, 300)))))));
+}
+
 const openVisitor = (sid) => openDrawer('Visitor', async (body, cur) => {
   body.append(h('p', { class: 'muted' }, 'Loading…'));
   let r;
@@ -479,6 +552,8 @@ const openVisitor = (sid) => openDrawer('Visitor', async (body, cur) => {
         ['Visitor id', h('span', { class: 'mono' }, sid)],
       ]),
       vis.expired ? h('p', { class: 'muted small' }, 'The session itself has expired from the database; only its picture log is left.') : null),
+    ...visitorDevice(vis.client),
+    ...visitorUploads(r.activity || []),
     ...section(`Pictures drawn for them (${r.generations.length})`,
       r.generations.length ? h('p', { class: 'muted' }, `${t.ready} ready · ${t.preview} layout drawing only · ${t.failed} failed · ${t.seen} seen · ${t.left} never seen (left) · ${dur(t.run_s.avg)} on average`) : null,
       !r.generations.length && vis.images_made ? h('p', { class: 'muted' }, `${plural(vis.images_made, 'picture')} ${vis.images_made === 1 ? 'was' : 'were'} made in this session before the log existed, so the timing and viewing were not recorded.`) : null,
@@ -488,6 +563,7 @@ const openVisitor = (sid) => openDrawer('Visitor', async (body, cur) => {
           const open = () => openGeneration(g._id); tr.addEventListener('click', open); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); }); return tr;
         }))) : (vis.images_made ? null : h('p', { class: 'muted' }, 'Nothing drawn yet.'))),
     ...section('What they did, step by step', r.timeline.length ? h('ul', { class: 'timeline' }, r.timeline.map((e) => h('li', { class: key.has(e.name) ? 'key' : '' }, h('span', { class: 'mono' }, clock(e.ts)), ` ${NAMES[e.name] || e.name.replace(/_/g, ' ')}`, e.variant ? ` · ${e.variant}` : '', e.status ? ` · ${e.status}` : ''))) : h('p', { class: 'muted' }, 'No steps recorded (older than the session lifetime).')),
+    ...visitorLog(r.activity || []),
     ...(vis.brief ? section('Their answers', h('details', {}, h('summary', {}, 'Show everything they answered'), h('pre', { class: 'prompt' }, JSON.stringify(vis.brief, null, 2)))) : []),
   );
 });

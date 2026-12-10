@@ -15,6 +15,8 @@ export class MemoryStore extends Store {
     this.briefs = new Map();
     this.quotes = [];
     this.generations = [];
+    this.activity = [];
+    this.runs = new Map();
     this.catalogue = null;
   }
 
@@ -144,6 +146,23 @@ export class MemoryStore extends Store {
     const want = new Set(sids);
     return this.quotes.filter((q) => want.has(q.sid)).map(clone);
   }
+
+  // ---- the black box
+  async addActivity(doc) { this.activity.push(clone(doc)); if (this.activity.length > 20000) this.activity.splice(0, 5000); }
+
+  async listActivity({ sid, kind, since, before, limit = 200 } = {}) {
+    return this.activity.filter((a) => (!sid || a.sid === sid) && (!kind || a.kind === kind) && (since == null || a.ts >= since) && (before == null || a.ts < before))
+      .sort((a, b) => b.ts - a.ts).slice(0, limit).map(clone);
+  }
+
+  async saveRun(bootId, doc) { this.runs.set(bootId, { ...clone(doc), _id: bootId }); }
+
+  async lastRun(excludeBootId = null) {
+    const rows = [...this.runs.values()].filter((r) => r._id !== excludeBootId).sort((a, b) => (b.started || 0) - (a.started || 0));
+    return rows.length ? clone(rows[0]) : null;
+  }
+
+  async listRuns(limit = 20) { return [...this.runs.values()].sort((a, b) => (b.started || 0) - (a.started || 0)).slice(0, limit).map(clone); }
 
   async getCatalogue() { return clone(this.catalogue); }
   async putCatalogue(cat) { this.catalogue = clone(cat); }

@@ -24,7 +24,8 @@ before(async () => {
   photos = path.join(tmp, 'photos');
   fs.mkdirSync(photos);
   fs.copyFileSync(fixture, path.join(photos, 'office.jpg'));
-  Object.assign(process.env, fake.env(), { SIGNING_KEY: 'review-signing-key-0123456789abcdef', TERUCON_VISION_THREADS: '1' });
+  // The amounts below are for 4 MP designs ($0.28 each on FLUX 3.1 Quality); the default is 1.5 MP since D11.
+  Object.assign(process.env, fake.env(), { SIGNING_KEY: 'review-signing-key-0123456789abcdef', TERUCON_VISION_THREADS: '1', FINAL_RESOLUTION: '2k' });
   for (const k of ['GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_SERVICE_ACCOUNT_FILE', 'VERTEX_AI_SA_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON']) delete process.env[k];
 });
 after(async () => { await fake.close(); });

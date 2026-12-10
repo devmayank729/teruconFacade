@@ -5,7 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { brokerFromEnv } from './broker.js';
 import { env, envNum, envOn } from './config.js';
 import { StaleJob } from './errors.js';
+import { Cloudinary } from './cloudinary.js';
 import { GenLog } from './genlog.js';
+import { MemoryGuard, uploadGate } from './guard.js';
+import { Telemetry } from './telemetry.js';
 import sharp from 'sharp';
 import { catalogueProducts, defaultCatalogue } from './catalogue.js';
 import { log } from './log.js';
@@ -52,6 +55,14 @@ export class Runtime {
     if (this.broker) this._watchQueue();
     this.locks = new KeyedMutex();
     this.genlog = new GenLog(this); // one record per render job, for the admin panel
+    // The black box and the safeguards (src/telemetry.js, src/guard.js): what is running now, how full memory is, and what to
+    // do about it. `activeJobs` is the registry the heartbeat reads: job, session and start time of everything in flight.
+    this.activeJobs = new Map();
+    this._jobSeq = 0;
+    this.guard = new MemoryGuard({ busy: () => this.heavyBusy() });
+    this.telemetry = new Telemetry(this, this.guard);
+    this.uploadGate = uploadGate();
+    this.cloudinary = new Cloudinary(); // archive of every uploaded photo (needs the CLOUDINARY_* settings)
     this._cat = null;
     this._swatches = new Map();
     this._swatchesInvalid = false;
@@ -64,6 +75,16 @@ export class Runtime {
   }
 
   get storeKind() { return this.store.kind; }
+
+  /** Is memory-hungry work running right now (a photo being decoded or read, anything in the vision pool)? Waiting on an
+   *  image provider over the network is not: it holds no pixel layers. */
+  heavyBusy() {
+    const v = this.vision ? this.vision.stats : null;
+    if (v && (v.busy > 0 || v.queued > 0)) return true;
+    if (this.uploadGate && this.uploadGate.active > 0) return true;
+    for (const j of this.activeJobs.values()) if (j.job === 'photo' || j.job === 'reference') return true;
+    return false;
+  }
 
   async init() {
     await this.store.init();
@@ -227,15 +248,24 @@ export class Runtime {
   async runJob(job, args) {
     const h = this.handlers[job];
     if (!h) { log.error('no handler for job %s', job); return; }
+    const id = ++this._jobSeq;
+    let who = null;
+    try { who = h.session ? h.session(...args) : null; } catch { who = null; }
+    this.activeJobs.set(id, { job, sid: who, since: now() });
+    this.telemetry.touch();
     try {
       await h.run(this, ...args);
     } catch (e) {
       log.error('job %s(%s) failed: %s\n%s', job, args.slice(0, 2).join(', '), errMessage(e), e && e.stack ? e.stack : '');
+      this.telemetry.audit('job_failed', { sid: who, job, error: errMessage(e).slice(0, 300), mem: this.guard.snapshot() });
       if (h.fail) {
         try { await h.fail(this, e, ...args); } catch (e2) { log.error('job %s cleanup failed: %s', job, errMessage(e2)); }
       }
       const sid = h.session && !h.quiet ? h.session(...args) : null;
       if (sid) await this.emit(sid, 'server_error', { code: `${job}_failed`, text: 'Something went wrong on our side. Please try again.', retryable: true });
+    } finally {
+      this.activeJobs.delete(id);
+      this.telemetry.touch();
     }
   }
 
@@ -244,9 +274,11 @@ export class Runtime {
     if (this._catTimer) clearInterval(this._catTimer);
     for (const st of this.queueWatch.values()) if (st.timer) clearTimeout(st.timer);
     this.queueWatch.clear();
-    await Promise.race([Promise.all([this.jobs.onIdle(), this.renders.onIdle()]), new Promise((r) => setTimeout(r, 8000))]);
+    // (the photo archive is waited for too: the server's disk is wiped by the restart that is probably why we are closing)
+    await Promise.race([Promise.all([this.jobs.onIdle(), this.renders.onIdle(), this.cloudinary.queue.onIdle()]), new Promise((r) => setTimeout(r, 8000))]);
     this.broker?.close(); // what is still waiting for a slot after the grace period is rejected
     await this.vision.close().catch(() => {});
+    await this.telemetry.stop('shutdown'); // marks this run as ended on purpose, so the next start does not report a crash
     await this.store.close().catch(() => {});
   }
 }

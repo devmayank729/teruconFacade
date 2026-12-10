@@ -659,6 +659,7 @@ const KEY = 'terucon.facade.v4';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // The most floors (including the ground floor) the studio accepts, in every door. Keep the server's MAX_USER_FLOORS (render.js) in step.
 const MAX_FLOORS = 13;
+const MAX_DIM_M = 300; // the longest width or height the studio takes (server/src/effective.js); a typo like 1000 is cut back to this
 const stop = e => { if (e && e.stopPropagation) e.stopPropagation(); };
 const keyAct = fn => e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 // One reel card's fixed facts, from a reel_planned item or a snapshot item.
@@ -832,6 +833,26 @@ const API_BASE = (() => { try { const local = /^(localhost|127\.0\.0\.1|\[::1\])
 const MOCK = !API_BASE || /[?&]mock=1\b/.test(location.search);
 const EVENTS = ['photo_read', 'photo_rejected', 'reference_read', 'reel_planned', 'reel_ready', 'reel_failed', 'final_status', 'final_ready', 'estimate_ready', 'hd_ready', 'server_error', 'render_queue'];
 
+/** What the page tells the server about the device when a session starts (shown to the studio team in the admin panel, to help
+ *  with support and to tell a real visit from a script). Plain browser facts only: no cookies, no fingerprinting tricks, and the
+ *  page address and referrer are sent without their query strings. The server checks and caps every field again. */
+function pageReport() {
+  try {
+    const n = navigator, c = n.connection || n.mozConnection || n.webkitConnection, q = new URLSearchParams(location.search), utm = {};
+    ['source', 'medium', 'campaign', 'term', 'content'].forEach(k => { const v = q.get('utm_' + k); if (v) utm[k] = v.slice(0, 80); });
+    let ref = ''; try { if (document.referrer) { const u = new URL(document.referrer); ref = u.origin + u.pathname; } } catch (e) {}
+    const r = {
+      tz: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone, tz_offset_min: new Date().getTimezoneOffset(),
+      screen: [screen.width, screen.height], viewport: [innerWidth, innerHeight], dpr: devicePixelRatio,
+      touch_points: n.maxTouchPoints || 0, langs: Array.from(n.languages || []).slice(0, 5), cores: n.hardwareConcurrency, device_memory_gb: n.deviceMemory,
+      webdriver: !!n.webdriver, landing_path: location.pathname, referrer: ref,
+    };
+    if (c) r.connection = { type: c.effectiveType, downlink_mbps: c.downlink, rtt_ms: c.rtt, save_data: !!c.saveData };
+    if (Object.keys(utm).length) r.utm = utm;
+    return r;
+  } catch (e) { return null; }
+}
+
 class Api {
   constructor(base) { this.base = base; this.token = ''; this.es = null; }
   async req(method, path, body, isForm) {
@@ -843,7 +864,7 @@ class Api {
     return r.status === 204 ? null : r.json();
   }
   form(blob, name) { const f = new FormData(); f.append('file', blob, name); return f; }
-  async createSession(door) { const d = await this.req('POST', '/sessions', { door }); this.token = d.token; return d; }
+  async createSession(door) { const client = pageReport(), d = await this.req('POST', '/sessions', client ? { door, client } : { door }); this.token = d.token; return d; }
   resume(sid, token) { this.token = token; return this.req('GET', `/sessions/${sid}`); }
   catalogue() { return this.req('GET', '/catalogue'); }
   warm() { return this.req('POST', '/warm'); }   // asks the server to boot the GPU photo reader; no body, so no CORS preflight
@@ -1295,7 +1316,8 @@ class Component extends DCLogic {
     } catch (e) {
       if (e && (e.status === 401 || e.code === 'session_not_found')) { this.recoverSession(); return; }
       this.setState({ photoState: 'failed' });
-      this.toast(e && e.status >= 400 && e.status < 500 && e.message ? e.message : 'The photo did not upload. Tap Replace to try again.');
+      // a busy server (503 server_busy) says so in its own words; other 4xx answers explain what is wrong with the photo
+      this.toast(e && ((e.status >= 400 && e.status < 500) || e.code === 'server_busy') && e.message ? e.message : 'The photo did not upload. Tap Replace to try again.');
     }
   }
   async sendRef(img) {
@@ -1376,7 +1398,7 @@ class Component extends DCLogic {
   setSub(k, sub) { this.setState(st => ({ systems: st.systems.map(x => x.key === k ? Object.assign({}, x, { sub }) : x) })); }
   setSpec(sys, k, v) { this.setState(st => ({ spec: Object.assign({}, st.spec, { [sys]: Object.assign({}, st.spec[sys] || {}, { [k]: v }) }) })); }
   setTB(k, v, multi) { this.setState(st => { const cur = st.tb[k]; let nv = v; if (multi) { const a = Array.isArray(cur) ? cur : []; nv = a.indexOf(v) >= 0 ? a.filter(x => x !== v) : a.concat([v]); } return { tb: Object.assign({}, st.tb, { [k]: nv }) }; }); }
-  setDim(k, v) { this.setState(st => ({ dims: Object.assign({}, st.dims, { [k]: v }) })); }
+  setDim(k, v) { if (+v > MAX_DIM_M) v = String(MAX_DIM_M); this.setState(st => ({ dims: Object.assign({}, st.dims, { [k]: v }) })); }
   setContact(k, v) { this.setState(st => ({ contact: Object.assign({}, st.contact, { [k]: v }) })); }
   pickShade(hex, name, code) { const s = this.state; this.setState({ [s.slot]: { hex, name, code: code || null }, palette: null }); }
   applyRal(v) { const s = this.state, m = String(v).match(/(\d{4})/); this.setState({ ral: v }); if (m && RAL[m[1]]) this.setState({ [s.slot]: { hex: RAL[m[1]], name: 'RAL ' + m[1], code: null }, palette: null }); }

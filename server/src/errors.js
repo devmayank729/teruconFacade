@@ -46,3 +46,15 @@ export class StaleJob extends Error {
 /** "no provider" outcomes: the render must not move on to another model, because that model would be the same lane or a
  *  different look chosen only because we were busy. The idea is parked, or the labelled layout draft is shown. */
 export const isNoProvider = (e) => e instanceof BrokerReject;
+
+/** An error the HTTP layer turns into a JSON answer: a status, a code the page can recognise and a sentence a visitor can read.
+ *  `retryAfterS` (503s) becomes a Retry-After header. Defined here so modules below the HTTP layer can throw it. */
+export class ApiError extends Error {
+  constructor(status, code, text, retryAfterS = 0) {
+    super(text);
+    this.status = status;
+    this.code = code;
+    this.text = text;
+    if (retryAfterS > 0) this.retryAfterS = retryAfterS;
+  }
+}

@@ -29,6 +29,10 @@ test('the sign never re-renders a design: it is outside the plan hash, and has i
   const a = { floors: 4, signage: { text: 'Arvin Residency', finish: 'gold' } };
   const b = { floors: 4, signage: { text: 'Kaveri Heights', finish: 'black', place: 'top' } };
   assert.equal(planHashFor(spec, a, sess), planHashFor(spec, b, sess));
+  // "Try the sign again" (signage.retry) re-renders nothing and is not part of the sign either
+  const tried = { ...a, signage: { ...a.signage, retry: 5 } };
+  assert.equal(planHashFor(spec, tried, sess), planHashFor(spec, a, sess));
+  assert.equal(signHashFor(cleanSign(tried), sess, tried), signHashFor(cleanSign(a), sess, a));
   const ha = signHashFor(cleanSign(a), sess, a), hb = signHashFor(cleanSign(b), sess, b);
   assert.ok(ha && hb && ha !== hb);
   assert.equal(signHashFor(null, sess, a), null);

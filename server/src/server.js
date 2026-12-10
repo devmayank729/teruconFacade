@@ -63,7 +63,11 @@ export async function start({ host = '127.0.0.1', port = 8000, envFile = path.jo
     const shown = ['127.0.0.1', '0.0.0.0', '::', '::1', 'localhost'].includes(host) ? 'localhost' : host.includes(':') ? `[${host}]` : host;
     log.info('open http://%s:%d in your browser (the page and the API share this one address)', shown, addr.port);
   }
-  if (background) await recoverInterrupted(rt);
+  if (background) {
+    await rt.telemetry.boot(); // finds out whether the last process died on its own, and says what it was doing (before recovery marks its work)
+    await recoverInterrupted(rt);
+    rt.telemetry.start(); // the heartbeat
+  }
   const timers = [];
   if (background) {
     const days = envNum('MEDIA_RETENTION_DAYS', envNum('SESSION_TTL_DAYS', 30));
@@ -91,12 +95,17 @@ export async function serve(opts) {
   }
   const stop = (sig) => {
     log.info('%s received: shutting down', sig);
+    handle.rt.telemetry.signal = sig;
     const t = setTimeout(() => process.exit(1), 15_000).unref();
     handle.close().then(() => { clearTimeout(t); process.exit(0); });
   };
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
   process.on('unhandledRejection', (e) => log.error('unhandled rejection: %s', e && e.stack ? e.stack : e));
-  process.on('uncaughtException', (e) => { log.error('uncaught exception: %s', e && e.stack ? e.stack : e); process.exit(1); });
+  process.on('uncaughtException', (e) => {
+    log.error('uncaught exception: %s', e && e.stack ? e.stack : e);
+    // keep the reason in the run record (not a clean exit), waiting a moment for the write, then leave as before
+    handle.rt.telemetry.crash('uncaught_exception', e).finally(() => process.exit(1));
+  });
   return new Promise(() => {}); // runs until a signal
 }

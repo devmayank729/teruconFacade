@@ -286,6 +286,25 @@ The reel does **not** wait for the photo read and does not use Modal's output.
   - `gemini model <name> not available here … trying the next one` (tells you which candidate in each list was skipped)
 - Each design's result carries `preview: true` when it is the draft, plus `metrics` (alignment, warnings) and `reasons`.
 
+### 9.1 The black box: who did what, and why the server stopped
+
+Added after three out-of-memory restarts that left no trace (the host's kill is SIGKILL, so the process cannot log its own death). The idea: write down what is happening **while the process is alive**, and read it back at the next start.
+
+- **Heartbeat** (`src/telemetry.js`): one record per server process in the `server_runs` collection (`HEARTBEAT_BUSY_S` 2 s while photo reads or renders run, `HEARTBEAT_IDLE_S` 10 s otherwise): memory, the highest memory seen, the jobs in flight (job, visitor), the step it is in (`photo:readFloors`...), the vision workers. On a deploy or Ctrl-C the record is marked `clean_exit`.
+- **Boot check**: the next process reads the previous record. No `clean_exit` = it died on its own. It logs `previous process (…) died unexpectedly … suspected cause: out_of_memory|killed_or_crashed|uncaught_exception` with the last step and memory, and writes an `unclean_exit` row. "Out of memory" is a judgement from the numbers (peak at 85% or more of the container, or 70% with heavy work running), not a certainty.
+- **Activity log** (`activity` collection, kept `GENLOG_RETENTION_DAYS`): one row per event, also printed as a greppable `AUDIT {json}` line. Kinds: `session_start`, `photo_upload` (accepted or refused, with the file's sha256, size, real format, EXIF, timings), `photo_read` (steps with memory), `photo_archive`, `brief_change` (the floors and width as typed next to the numbers the server uses), `upload_shed`, `memory_pressure`, `job_failed`, `server_boot`, `unclean_exit`. Photo GPS coordinates and the Cloudinary links are only in the database row (admin panel), never in the log lines or in anything the visitor's page receives.
+- **Request log**: one `request …` line for every write, slow (>1.5 s), failed or cut-off request, with the visitor's address, session and memory.
+- **Admin panel**: the visitor drawer shows the browser/device report, every photo they sent (verdict, fingerprint, camera, GPS, where the archive copy is) and their server log; the overview has a "Server memory" card, an "Unexpected restarts" card with what was running, and `GET /admin/api/server` lists the recent runs. `GET /health?deep=1` (admin) includes `black_box`.
+- **Visitor address**: `CF-Connecting-IP` first (the site is behind Cloudflare, so the proxy chain alone shows Cloudflare's own address), then `True-Client-IP`, then the proxy chain. `CLIENT_IP_HEADER` pins another header; the record keeps which one was used (`ip_source`) and the raw chain.
+
+### 9.2 Uploads: checked, archived, limited
+
+`POST /sessions/:sid/photo` (and `/reference`): admission first (`MemoryGuard`: when the container is above `MEMORY_SHED_AT` (85%) **and** photo work is already running, the upload is refused with `503 server_busy` + `Retry-After`; an idle server never refuses), then at most `UPLOAD_CONCURRENCY` (2) photos are decoded at once (others wait `UPLOAD_WAIT_S`, then 503), then `src/uploadscan.js` checks what the file really is (magic bytes, not the name or declared type; allow-list JPEG/PNG/WebP/TIFF/HEIF/AVIF/GIF; no multi-frame; pixel caps by format, `UPLOAD_MAX_MP_JPEG` 100 / `UPLOAD_MAX_MP_OTHER` 40) and the existing decode makes the clean JPEG (re-encoding drops metadata and anything appended to the file). Every refusal is logged with the file's fingerprint.
+
+With `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` set, a background queue (`src/cloudinary.js`; native fetch, signed upload, no SDK) archives each accepted photo: the clean copy as a normal asset, the visitor's original (it may carry GPS) as an `authenticated` asset that is not publicly deliverable. A Cloudinary outage never fails or slows the visitor's upload; the result (and any error) is on `session.photo.cloud` and in the activity log. The original is kept on the server's disk only until it is archived (if the archive fails or is skipped it stays until the normal media sweep, `MEDIA_RETENTION_DAYS`, removes the session folder).
+
+Memory limits: the vision worker's heap is capped (`VISION_WORKER_HEAP_MB`, default 40% of the container, at least 512 MB), so a runaway worker fails its own job instead of taking the whole server with it. The container's size is read from the cgroup (`MEMORY_LIMIT_MB` overrides). Typed floors and widths are reduced to the numbers the server really uses (1-13 floors, a width of 2-300 m) *before* they go into the cache key or the plan hash, so typing 69 or 1000 no longer rebuilds the photo context or re-renders the four designs.
+
 ---
 
 ## 10. Fallback ladder at a glance

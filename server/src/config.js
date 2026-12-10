@@ -116,6 +116,28 @@ export const DEFAULTS = {
   TERUCON_VISION_THREADS: '',
   TRUST_PROXY: '',
   RATE_LIMIT: '1',
+  // Forensic logging, upload checks and memory safeguards (src/telemetry.js, uploadscan.js, guard.js, cloudinary.js)
+  TELEMETRY: '1',                  // 1 = AUDIT lines, the activity log, the heartbeat and the check for a dead predecessor at boot
+  HEARTBEAT_BUSY_S: '2',           // how often the run record is saved while photo reads or renders are running
+  HEARTBEAT_IDLE_S: '10',          // ... and while nothing is
+  CLIENT_IP_HEADER: '',            // pin the header the visitor's address is read from (default: Cloudflare's, then the proxy chain)
+  MEMORY_GUARD: '1',               // 1 = turn new photo uploads away (503, retry shortly) when memory is nearly full and work is running
+  MEMORY_SHED_AT: '0.85',          // ... "nearly full" = this share of the container's memory
+  MEMORY_LIMIT_MB: '',             // the container's memory; blank = read it from the container (cgroup), else the machine's
+  UPLOAD_CONCURRENCY: '2',         // photos decoded at the same time; others wait UPLOAD_WAIT_S seconds, then get the 503
+  UPLOAD_WAIT_S: '10',
+  UPLOAD_MAX_MP_JPEG: '100',       // megapixel caps by format: a JPEG is decoded at reduced size, the others are not
+  UPLOAD_MAX_MP_OTHER: '40',
+  VISION_WORKER_HEAP_MB: '',       // heap cap of one vision worker; blank = 40% of the container's memory (at least 512)
+  CLOUDINARY_CLOUD_NAME: '',       // all three set = every upload is archived on Cloudinary (the cleaned copy, and the original as a private asset)
+  CLOUDINARY_API_KEY: '',
+  CLOUDINARY_API_SECRET: '',
+  CLOUDINARY_FOLDER: 'terucon',
+  CLOUDINARY_BASE: 'https://api.cloudinary.com',
+  CLOUDINARY_CONCURRENCY: '2',
+  CLOUDINARY_TRIES: '4',
+  CLOUDINARY_TIMEOUT_S: '90',
+  CLOUDINARY_MAX_QUEUE: '200',
   // Phase 2.1 / 2.4 / 3
   SWATCH_CACHE_SIZE: '64',
   MAX_SWATCH_REFS: '4',

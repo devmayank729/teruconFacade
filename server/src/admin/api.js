@@ -4,6 +4,7 @@
 import { contentTypeFor } from '../media.js';
 import { GEN_KINDS, GEN_STATUSES, contactOf, genRetentionDays, publicGen, queryGenerations, summarize, viewState } from '../genlog.js';
 import { env } from '../config.js';
+import { diagnose } from '../telemetry.js';
 import { jsonable, now } from '../util.js';
 
 const SID = /^[0-9a-f]{32}$/;
@@ -55,6 +56,8 @@ export function mountAdminApi(app, rt, { ApiError, guard }) {
         store: rt.storeKind, uptime_s: Math.round(at - startedAt), retention_days: genRetentionDays(), session_ttl_days: Number(env('SESSION_TTL_DAYS')) || 30,
         image_models: { bfl: rt.bfl.enabled, wavespeed: !!rt.wavespeed?.enabled, gemini: !!rt.gemini.enabled }, trust_proxy: !!app.get('trust proxy'), queues,
         broker: rt.broker ? rt.broker.stats() : false,
+        memory: rt.guard.snapshot(), shed_total: rt.guard.shedTotal, photo_archive: rt.cloudinary.enabled,
+        unclean_exits: (await rt.store.listActivity({ kind: 'unclean_exit', since, limit: 50 }).catch(() => [])).map((a) => ({ ts: a.ts, ...restartSummary(a.data) })),
       },
       totals: summarize(rows, at),
       sessions_started: await rt.store.countSessions(since),
@@ -101,6 +104,20 @@ export function mountAdminApi(app, rt, { ApiError, guard }) {
   const imagesMade = (s) => ((s.reel && Array.isArray(s.reel.order) ? s.reel.order.length : 0)
     + Object.values(s.finals || {}).filter((f) => f && ['ready', 'preview'].includes(f.status)).length);
 
+  /** One restart as the panel shows it: why it is suspected, memory at the last heartbeat, what was running. */
+  const restartSummary = (d = {}) => ({
+    boot_id: d.boot_id || null, suspected: d.suspected || null, up_s: d.up_s ?? null, silent_s: d.silent_s ?? null, peak_rss_mb: d.peak_rss_mb ?? null,
+    mem: d.mem || null, stage: d.stage || null, jobs: d.jobs || [], vision: d.vision || null, commit: d.commit || null, error: d.error || null,
+  });
+
+  /** An activity row for the panel. The private part is for this panel only (GPS and where the photo is archived); it never
+   *  goes into a log or to the visitor's page. Cloudinary links are only listed for photo_archive rows. */
+  const activityRow = (a) => ({
+    id: a._id, ts: a.ts, kind: a.kind, sid: a.sid || null, data: a.data || {},
+    ...(a.private && a.private.gps ? { gps: a.private.gps } : {}),
+    ...(a.kind === 'photo_archive' && a.private ? { archive: a.private } : {}),
+  });
+
   const visitorInfo = (s) => ({
     sid: s._id, door: s.door ?? null, created: s.created ?? null, client: s.client || null, images_made: imagesMade(s),
     photo: s.photo ? { status: s.photo.status ?? null, w: s.photo.w ?? null, h: s.photo.h ?? null, floors: s.photo.floors ?? null } : null,
@@ -140,9 +157,9 @@ export function mountAdminApi(app, rt, { ApiError, guard }) {
   app.get('/admin/api/users/:sid', ...guard, async (req, res) => {
     if (!SID.test(req.params.sid)) throw new ApiError(404, 'not_found', 'No such visitor.');
     const sid = req.params.sid;
-    const [sess, gens, contacts, events] = await Promise.all([
+    const [sess, gens, contacts, events, activity] = await Promise.all([
       rt.store.getSession(sid), rt.store.listGenerations({ sid, slim: true, limit: 500 }),
-      contactsFor([sid]), rt.store.eventsAfter(sid, 0, 400),
+      contactsFor([sid]), rt.store.eventsAfter(sid, 0, 400), rt.store.listActivity({ sid, limit: 300 }).catch(() => []),
     ]);
     if (!sess && !gens.length) throw new ApiError(404, 'not_found', 'No such visitor (the session may have expired).');
     const at = now();
@@ -151,9 +168,32 @@ export function mountAdminApi(app, rt, { ApiError, guard }) {
       visitor: sess ? { ...visitorInfo(sess), brief: sess.brief ?? null } : { sid, expired: true },
       contact: contacts.get(sid) || null,
       generations: items,
+      // Everything logged for this visitor (newest first): uploads with their fingerprints and where they are archived, what the
+      // server did with each photo, and the numbers they typed next to the ones the server used.
+      activity: activity.map(activityRow),
       totals: summarize(gens, at),
       // What the visitor did, in order: the event names and times only (the payloads hold links and answers).
       timeline: events.map((e) => ({ seq: e.seq, name: e.name, ts: e.ts, variant: e.data && (e.data.variant || e.data.reel_id) ? String(e.data.variant || e.data.reel_id) : null, status: e.data && typeof e.data.status === 'string' ? e.data.status : null })),
+    });
+  });
+
+  // The black box: server starts, restarts that were not on purpose, memory pressure and turned-away uploads.
+  app.get('/admin/api/server', ...guard, async (req, res) => {
+    const hours = num(req.query.hours, 1, 24 * 120, 72);
+    const since = now() - hours * 3600;
+    const [runs, events] = await Promise.all([
+      rt.store.listRuns(20),
+      rt.store.listActivity({ since, limit: 200 }),
+    ]);
+    const kinds = new Set(['server_boot', 'unclean_exit', 'memory_pressure', 'upload_shed', 'job_failed']);
+    out(res, {
+      now: now(), hours, current: rt.telemetry.snapshot(),
+      runs: runs.map((r) => ({
+        boot_id: r._id, started: r.started, last_beat: r.last_beat, clean_exit: r.clean_exit === true, exit_reason: r.exit_reason || null, commit: r.commit || null,
+        peak_rss_mb: r.peak_rss_mb ?? null, mem: r.mem || null, stage: r.stage || null, jobs: r.jobs || [],
+        ...(r.clean_exit !== true && r._id !== rt.telemetry.bootId ? { verdict: diagnose(r, now()).suspected } : {}),
+      })),
+      events: events.filter((a) => kinds.has(a.kind)).map(activityRow),
     });
   });
 

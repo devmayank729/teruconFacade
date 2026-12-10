@@ -19,6 +19,8 @@ export class MongoStore extends Store {
     this.quotes = this.db.collection('quotes');
     this.meta = this.db.collection('meta');
     this.generations = this.db.collection('generations');
+    this.activity = this.db.collection('activity');
+    this.runs = this.db.collection('server_runs');
     this.indexed = null;
   }
 
@@ -50,6 +52,12 @@ export class MongoStore extends Store {
             await this.generations.createIndex({ started_at: -1 });
             await this.generations.createIndex({ media_key: 1 });
             await this.ttlIndex(this.generations, 'started_date', Math.floor(envNum('GENLOG_RETENTION_DAYS', 180) * 86400));
+            // The black box: what happened to whom (kept as long as the generation log), and one record per server process.
+            await this.activity.createIndex({ sid: 1, ts: -1 });
+            await this.activity.createIndex({ kind: 1, ts: -1 });
+            await this.ttlIndex(this.activity, 'ts_date', Math.floor(envNum('GENLOG_RETENTION_DAYS', 180) * 86400));
+            await this.runs.createIndex({ started: -1 });
+            await this.ttlIndex(this.runs, 'started_date', Math.floor(envNum('GENLOG_RETENTION_DAYS', 180) * 86400));
             return;
           } catch (e) {
             if (attempt >= 4) throw e;
@@ -172,6 +180,28 @@ export class MongoStore extends Store {
       { $set: { status: 'interrupted', finished_at: ts, note: 'the server restarted while this was running' } });
     return r.modifiedCount || 0;
   }
+
+  // ---- the black box
+  async addActivity(doc) { await this.activity.insertOne({ ...doc }); }
+
+  async listActivity({ sid, kind, since, before, limit = 200 } = {}) {
+    const q = {};
+    if (sid) q.sid = sid;
+    if (kind) q.kind = kind;
+    const t = {};
+    if (since != null) t.$gte = Number(since);
+    if (before != null) t.$lt = Number(before);
+    if (Object.keys(t).length) q.ts = t;
+    return this.activity.find(q).sort({ ts: -1 }).limit(Math.min(500, limit)).toArray();
+  }
+
+  async saveRun(bootId, doc) { await this.runs.updateOne({ _id: bootId }, { $set: doc }, { upsert: true }); }
+
+  async lastRun(excludeBootId = null) {
+    return this.runs.findOne(excludeBootId ? { _id: { $ne: excludeBootId } } : {}, { sort: { started: -1 } });
+  }
+
+  async listRuns(limit = 20) { return this.runs.find({}).sort({ started: -1 }).limit(Math.min(100, limit)).toArray(); }
 
   async listSessions({ before = null, since = null, limit = 50 } = {}) {
     const q = {};

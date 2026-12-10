@@ -50,6 +50,11 @@ export class Media {
     }
   }
 
+  /** Delete one file; a file that is not there is not an error. */
+  async remove(key) {
+    await fsp.rm(this.resolve(key), { force: true });
+  }
+
   async stat(key) {
     try {
       const s = await fsp.stat(this.resolve(key));

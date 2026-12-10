@@ -19,6 +19,7 @@ const WORK_SIDE = 1600;
 export async function rejectPhoto(rt, sid, pid, text, code = 'not_building', status = 'rejected') {
   const sess = await rt.store.getSession(sid);
   if (!sess || (sess.photo || {}).photo_id !== pid) return;
+  rt.telemetry.audit('photo_read', { sid, photo_id: pid, outcome: status, code, text });
   const updates = { 'photo.status': status };
   for (const item of reelItems(sess)) {
     if (item.photo_id === pid) {
@@ -37,11 +38,15 @@ export const photoJob = {
   session: (sid) => sid,
   async run(rt, sid, pid) {
     const k = photoKeys(sid, pid);
+    const t0 = performance.now(), steps = {};
+    const step = (name, extra) => { const m = rt.telemetry.stage(sid, `photo:${name}`, { pid, ...extra }); steps[name] = { at_ms: Math.round(performance.now() - t0), rss_mb: m.rss_mb }; return m; };
+    step('start');
     const data = await rt.media.get(k.orig);
     if (!data) throw new Error('photo missing');
     const img = await loadRgb(data, WORK_SIDE);
     const work = await toJpeg(img.data, img.w, img.h, 92);
     await rt.media.put(k.work, work);
+    step('analyze'); // Gemini facts, then the Modal GPU: waiting on the network, little memory here
     const res = await analyze(rt, work, sid);
     if (res.rejected) { await rejectPhoto(rt, sid, pid, res.rejected); return; }
     const summary = res.summary;
@@ -53,7 +58,11 @@ export const photoJob = {
     let floorIssues = [];
     try {
       // share of the frame, the main building's width, and its floors measured from the slab lines (floors.js)
+      const before = step('readFloors', { npz_kb: Math.round(res.npz.length / 1024) }); // the memory-hungry step: it runs the moment Modal answers
       const st = await rt.vision.run('readFloors', { workJpeg: work, npz: res.npz, summary });
+      const after = rt.guard.snapshot();
+      const took = Math.round(performance.now() - t0 - steps.readFloors.at_ms);
+      log.info('photo read %s: floor analysis took %dms, memory %d -> %d MB of %d MB (peak %d MB)', String(sid).slice(0, 8), took, before.rss_mb, after.rss_mb, after.limit_mb, rt.telemetry.peak.rss_mb);
       buildShare = st.share;
       if (st.summary) {
         const before = { floors: summary.floors, facts: (summary.facts || {}).floors };
@@ -104,6 +113,11 @@ export const photoJob = {
       'photo.url_mediakey': k.work, 'photo.floors': summary.floors, 'photo.floors_confidence': summary.floors_confidence,
       'photo.width_m': summary.width_m, 'photo.issues': issues,
       'photo.height_m': dims.height_m, 'photo.ground_floor_m': dims.ground_floor_m, 'photo.floor_height_m': dims.floor_height_m,
+    });
+    const done = step('done');
+    rt.telemetry.audit('photo_read', {
+      sid, photo_id: pid, outcome: 'ready', floors: summary.floors, floors_source: summary.floors_source ?? null, width_m: summary.width_m ?? null, total_ms: Math.round(performance.now() - t0),
+      steps, mem: done, models: summary.models || null, issues: (summary.issues || []).map((i) => i.code),
     });
     await rt.emit(sid, 'photo_read', {
       photo_id: pid, floors: summary.floors, floors_confidence: summary.floors_confidence, width_m: summary.width_m,

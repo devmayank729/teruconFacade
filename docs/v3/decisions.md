@@ -836,4 +836,6 @@ How (`src/pipeline/signai.js`, `src/vision/signblend.js`, task `signBlend`, `gem
   - `SIGN_AI_MAX_PER_SESSION` caps it at 24 calls (≈ $1.20).
 - **Untested live:** a second line, Devanagari names, a brand colour, "replace the old sign", and very long names.
 - **A design can end with no sign** when both attempts are turned down. The page says so and offers "Try the sign again". `SIGN_AI_FALLBACK=compose` trades that for the compositor's sign.
+- **Sessions already in progress get the new sign, at a cost.** `SIGN_VERSION` went from 1 to 2, so every stored sign is out of date. The next brief save of a live session queues the image model's redraw: about $0.20 to $0.40 for that session.
+- **One server process.** The guard against a duplicate sign job for the same design and sign is in the process's memory. That is safe with one instance (`TERUCON_API_MAX_CONTAINERS=1` today). With more instances, two could draw the same sign at once (paid twice, and the last one written wins).
 - **A server restart during a sign leaves it "pending".** Nothing re-queues it. The page keeps saying "Adding your sign…" for that design until the brief is saved again (any change, such as a sign update, queues it).

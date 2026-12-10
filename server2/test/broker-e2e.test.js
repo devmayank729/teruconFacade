@@ -116,9 +116,9 @@ test('BROKER=1: BFL answers 429, the broker requeues, and every idea and design 
     assert.ok(g.broker_wait_s >= 0 && g.provider_s > 0, `broker fields on ${g.kind}: ${JSON.stringify({ w: g.broker_wait_s, p: g.provider_s, u: g.usd_est })}`);
     assert.ok(g.run_s <= g.total_s + 0.01);
     // The estimate uses BFL's price list for the model in use (the default is FLUX 3.1 Quality since the migration; FLUX 3 was an idea
-    // at $0.048 and a design at $0.10): an idea is one 1k image; a design is a 2304 x 1728 canvas (3.98 MP) once per attempt.
+    // at $0.048 and a design at $0.10): an idea is one 1k image; a design is a 1408 x 1056 canvas (1.5 MP on BFL since D11) once per attempt.
     // 429s are refunded, so they never add to it.
-    const idea = bflPriceUsd(env('BFL_REEL_PATH'), env('REEL_RESOLUTION')), design = bflPriceUsd(env('BFL_FINAL_PATH'), 'match_input', 3.98);
+    const idea = bflPriceUsd(env('BFL_REEL_PATH'), env('REEL_RESOLUTION')), design = bflPriceUsd(env('BFL_FINAL_PATH'), 'match_input', (1408 * 1056) / 1e6);
     if (g.kind === 'reel') assert.equal(g.usd_est, idea, 'an idea costs one 1k image');
     if (g.kind === 'final') assert.ok([1, 2, 3].some((n) => Math.abs(g.usd_est - n * design) < 0.0005), `a design costs ${design} per attempt, got ${g.usd_est}`);
   }

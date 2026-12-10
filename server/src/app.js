@@ -9,10 +9,14 @@ import rateLimit from 'express-rate-limit';
 import { checkMedia, checkToken, materialize, mediaUrl, sessionToken, signingKey } from './auth.js';
 import { mountAdminApi } from './admin/api.js';
 import { adminPageRouter } from './admin/router.js';
+import { buildClientInfo, visitorIp } from './clientinfo.js';
+import { ApiError } from './errors.js';
 import { DELIVERY_EVENTS } from './genlog.js';
 import { DEFAULT_RATES, SYSTEM_INFO, defaultCatalogue, publicCatalogue } from './catalogue.js';
 import { VARIANTS, env, envNum, envOn } from './config.js';
 import { reelItems } from './design.js';
+import { busyError } from './guard.js';
+import { scanUpload } from './uploadscan.js';
 import { log } from './log.js';
 import { contentTypeFor } from './media.js';
 import { warmPerception, perceptionHeaders, remoteStatus } from './pipeline/analyze.js';
@@ -26,9 +30,7 @@ import {
 } from './util.js';
 import { NotAnImage, loadRgb, toJpeg, toPng } from './vision/image.js';
 
-export class ApiError extends Error {
-  constructor(status, code, text) { super(text); this.status = status; this.code = code; this.text = text; }
-}
+export { ApiError };
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const SID = /^[0-9a-f]{32}$/;
@@ -121,29 +123,14 @@ export function createApp(rt) {
   };
   const adminOk = (req) => { const t = env('ADMIN_TOKEN'); return !!t && safeEqual(bearer(req), t); };
 
-  /** The visitor's address as the admin panel shows it. With TRUST_PROXY set, Express's own answer (it counts the proxies you
-   *  declared). Without it, a server behind Google Cloud's front end would see only the proxy's address for everybody, so the
-   *  address the nearest proxy appended to X-Forwarded-For (the last entry) is used: the one hop in front cannot be spoofed by the visitor. */
-  const clientIp = (req) => {
-    let ip = '';
-    if (app.get('trust proxy')) ip = req.ip || '';
-    else {
-      const chain = String(req.get('x-forwarded-for') || '').split(',').map((x) => x.trim()).filter(Boolean);
-      ip = chain.length ? chain[chain.length - 1] : (req.socket && req.socket.remoteAddress) || '';
-    }
-    ip = ip.replace(/^::ffff:/i, '');
-    return /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : '';
-  };
+  /** The visitor's address as the admin panel shows it, from src/clientinfo.js: Cloudflare's header first (Render sits behind
+   *  Cloudflare, so the proxy chain alone shows Cloudflare's own address for everybody), then the proxy chain. */
+  const clientIp = (req) => visitorIp(req, { trustProxy: !!app.get('trust proxy'), pinnedHeader: env('CLIENT_IP_HEADER') }).ip;
 
-  /** What the admin panel shows about a visitor: address, browser and language. `device` is a short keyed hash of address +
+  /** What is kept about a visitor when their session starts: the request's network facts, the parsed browser and, when the page
+   *  sent one, its own report of the device (whitelisted and length-capped). `device` is a short keyed hash of address +
    *  browser, so sessions from the same device can be recognised without comparing addresses by eye. */
-  const clientInfo = (req) => {
-    const ip = clientIp(req);
-    const ua = String(req.get('user-agent') || '').slice(0, 240);
-    const lang = String(req.get('accept-language') || '').split(',')[0].trim().slice(0, 16);
-    const device = ip ? crypto.createHmac('sha256', signingKey()).update(`device:${ip}|${ua}`).digest('hex').slice(0, 12) : null;
-    return { ip: ip || null, ua, lang, device };
-  };
+  const clientInfo = (req, report = null) => buildClientInfo(req, { signingKey: signingKey(), trustProxy: !!app.get('trust proxy'), pinnedHeader: env('CLIENT_IP_HEADER'), report });
 
   const limiter = (name, windowMs, dflt, extra = {}) => {
     if (!envOn('RATE_LIMIT')) return (req, res, next) => next();
@@ -211,6 +198,7 @@ export function createApp(rt) {
     res.setHeader('X-Request-Id', req.id);
     next();
   });
+  app.use(rt.telemetry.accessLog(clientIp)); // one line per write, slow, failed or cut-off request, with memory
   // The page itself (index.html and its scripts and images), so page and API share one address. Mounted before the API's
   // helmet: that CSP is right for JSON and images but would stop the page's scripts from running.
   const site = siteRouter();
@@ -229,7 +217,7 @@ export function createApp(rt) {
       bfl: rt.bfl.enabled, wavespeed: !!rt.wavespeed?.enabled, gemini: rt.gemini.mode, render_chain: env('RENDER_CHAIN'), signing_key: !!env('SIGNING_KEY'),
       perception_mode: remote ? 'modal gpu api' + (Object.keys(perceptionHeaders()).length ? '' : ' (no proxy token set)') : 'local heuristics',
       perception: Object.keys(rt.lastModels).length ? rt.lastModels : 'not used yet',
-      vision: rt.vision.stats, queues: { jobs: { running: rt.jobs.running, waiting: rt.jobs.pending }, renders: { running: rt.renders.running, waiting: rt.renders.pending } },
+      vision: rt.vision.stats, black_box: rt.telemetry.snapshot(), photo_archive: { enabled: rt.cloudinary.enabled, waiting: rt.cloudinary.queue.pending }, queues: { jobs: { running: rt.jobs.running, waiting: rt.jobs.pending }, renders: { running: rt.renders.running, waiting: rt.renders.pending } },
     });
     if (req.query.deep === '1' && typeof rt.bfl.snapshot === 'function') out.bfl_stats = rt.bfl.snapshot();
     if (req.query.deep === '1' && typeof rt.wavespeed?.snapshot === 'function' && rt.wavespeed.enabled) out.wavespeed_stats = rt.wavespeed.snapshot();
@@ -257,10 +245,12 @@ export function createApp(rt) {
     res.json(publicCatalogue(cat, baseUrl(req)));
   });
 
-  app.post('/sessions', rl.sessions, ...jsonBody(4096), async (req, res) => {
+  app.post('/sessions', rl.sessions, ...jsonBody(8192), async (req, res) => {
     const door = req.body.door;
     if (!['D1', 'D2', 'D3'].includes(door)) throw new ApiError(400, 'bad_door', 'door must be D1, D2 or D3.');
-    const doc = await rt.store.createSession(door, clientInfo(req));
+    const client = clientInfo(req, req.body.client);
+    const doc = await rt.store.createSession(door, client);
+    rt.telemetry.sessionStart(doc._id, door, client);
     warmPerception(); // the user just reached the first question: boot the GPU now, not at photo upload
     res.status(201).json({ session_id: doc._id, token: sessionToken(doc._id) });
   });
@@ -282,6 +272,7 @@ export function createApp(rt) {
       const s = await rt.store.getSession(sid);
       if (!s || s.brief_version !== v) return []; // a newer brief arrived while this one was saved
       await rt.store.set(sid, { brief });
+      rt.telemetry.briefChange(sid, s.brief, brief); // floors / width / height as typed next to what the server will use
       s.brief = brief;
       if (truthy(brief.start_finals)) {
         await rt.store.set(sid, { 'flags.finals_started': true });
@@ -300,29 +291,77 @@ export function createApp(rt) {
   app.patch('/sessions/:sid/brief', auth(), ...jsonBody(), patchBrief);
   app.post('/sessions/:sid/brief', auth(), ...jsonBody(), patchBrief);
 
-  app.post('/sessions/:sid/photo', rl.uploads, auth(), upload(MAX_PHOTO), async (req, res) => {
-    const sid = req.sess._id;
-    let img;
-    try { img = await loadRgb(req.file.buffer, 2400); } catch (e) {
-      if (e instanceof NotAnImage) throw new ApiError(415, 'not_an_image', 'That file is not a photo we can read. Please use a JPEG or PNG.');
+  /** Turn a new upload away, politely, while the server is nearly out of memory and already busy with other photos: an out-of-memory
+   *  kill would take every visitor's pictures with it. Checked before the file is even received. Idle servers always accept. */
+  const shedWhenFull = (what) => (req, res, next) => {
+    if (!rt.guard.shouldShed()) return next();
+    if (rt.guard.noteShed(`a ${what} upload`)) {
+      rt.telemetry.audit('upload_shed', { sid: req.sess && req.sess._id, what, ...rt.guard.snapshot(), jobs: [...rt.activeJobs.values()].slice(0, 8).map((j) => ({ job: j.job, sid: String(j.sid || '').slice(0, 8) })) });
+    }
+    return next(busyError());
+  };
+
+  /** What every image a visitor sends goes through: wait for a place (only a couple are decoded at once), check what the file
+   *  really is (src/uploadscan.js), decode it. Every refusal is written to the activity log with the file's fingerprint.
+   *  Returns the scan result, the decoded image and the timings; the caller must call `release()`. */
+  const takeImage = async (req, sid, kind, maxSide) => {
+    const t0 = performance.now();
+    const release = await rt.uploadGate.acquire().catch((e) => {
+      if (rt.guard.noteShed(`a ${kind} upload (every decode place is taken)`)) rt.telemetry.audit('upload_shed', { sid, what: kind, reason: 'gate_full', ...rt.guard.snapshot() });
       throw e;
-    }
-    if (Math.min(img.w, img.h) < MIN_PHOTO_SIDE) {
-      throw new ApiError(422, 'too_small', 'The photo is too small to read. Please use a larger one: 800 pixels or more on the short side works best.');
-    }
-    const pid = newId('ph');
-    const k = photoKeys(sid, pid);
-    await rt.media.put(k.orig, await toJpeg(img.data, img.w, img.h, 93));
-    const fresh = await rt.store.getSession(sid); // the upload took a while: look again at what the session holds now
-    const hadPhoto = !!((fresh || req.sess).photo || {}).photo_id;
-    await rt.store.set(sid, { photo: { photo_id: pid, status: 'reading', w: img.w, h: img.h } });
-    warmPerception(); // overlaps any remaining GPU boot with the Gemini scene-facts call
-    rt.dispatch('photo', sid, pid); // its own queue: the read never waits behind renders, nor they on it
-    // The first four ideas start now, in parallel with the photo read: they render straight from the upload. A replaced
-    // photo redraws the first round on the new photo.
-    if (hadPhoto) await trimReelToFirstRound(rt, sid);
-    await ensureReel(rt, sid);
-    res.status(202).json({ photo_id: pid });
+    });
+    try {
+      const refused = (e, extra = {}) => rt.telemetry.audit('photo_upload', { sid, source: kind, outcome: 'rejected', reason: e.code, ...(e.scan || {}), ...extra, rss_mb: rt.guard.snapshot().rss_mb });
+      let scanned;
+      try { scanned = await scanUpload(req.file.buffer, { declared: req.file.mimetype, name: req.file.originalname }); } catch (e) { if (e.scan) refused(e); throw e; }
+      const t1 = performance.now();
+      let img;
+      try { img = await loadRgb(req.file.buffer, maxSide); } catch (e) {
+        if (e instanceof NotAnImage) {
+          const err = new ApiError(415, 'not_an_image', 'That file is not a photo we can read. Please use a JPEG or PNG.');
+          refused(err, scanned.info);
+          throw err;
+        }
+        throw e;
+      }
+      return { ...scanned, img, scan_ms: Math.round(t1 - t0), decode_ms: Math.round(performance.now() - t1), t0, release, refused };
+    } catch (e) { release(); throw e; }
+  };
+
+  app.post('/sessions/:sid/photo', rl.uploads, auth(), shedWhenFull('photo'), upload(MAX_PHOTO), async (req, res) => {
+    const sid = req.sess._id;
+    const taken = await takeImage(req, sid, 'photo', 2400);
+    try {
+      const { img, info, gps } = taken;
+      if (Math.min(img.w, img.h) < MIN_PHOTO_SIDE) {
+        const err = new ApiError(422, 'too_small', 'The photo is too small to read. Please use a larger one: 800 pixels or more on the short side works best.');
+        taken.refused(err, info);
+        throw err;
+      }
+      const pid = newId('ph');
+      const k = photoKeys(sid, pid);
+      const t2 = performance.now();
+      await rt.media.put(k.orig, await toJpeg(img.data, img.w, img.h, 93));
+      if (rt.cloudinary.enabled) await rt.media.put(k.src, req.file.buffer); // the visitor's file as sent, until it is archived
+      const encode_ms = Math.round(performance.now() - t2);
+      const fresh = await rt.store.getSession(sid); // the upload took a while: look again at what the session holds now
+      const hadPhoto = !!((fresh || req.sess).photo || {}).photo_id;
+      // what was uploaded, kept on the session (no GPS here: that goes only to the private activity record)
+      const upload_ = { sha256: info.sha256, bytes: info.bytes, real_format: info.real_format, declared_type: info.declared_type, name: info.name, megapixels: info.megapixels, has_gps: info.has_gps, exif: info.exif, at: now() };
+      await rt.store.set(sid, { photo: { photo_id: pid, status: 'reading', w: img.w, h: img.h, upload: upload_ } });
+      rt.telemetry.audit('photo_upload', {
+        sid, source: 'photo', outcome: 'accepted', photo_id: pid, replaced: hadPhoto, ...info, kept: { w: img.w, h: img.h }, decode_ms: taken.decode_ms, encode_ms,
+        total_ms: Math.round(performance.now() - taken.t0), rss_mb: rt.guard.snapshot().rss_mb,
+      }, gps ? { gps } : {});
+      warmPerception(); // overlaps any remaining GPU boot with the Gemini scene-facts call
+      rt.dispatch('photo', sid, pid); // its own queue: the read never waits behind renders, nor they on it
+      rt.cloudinary.queuePhoto(rt, sid, pid, { sha256: info.sha256, device: (req.sess.client || {}).device || '' }); // in the background; never delays the answer
+      // The first four ideas start now, in parallel with the photo read: they render straight from the upload. A replaced
+      // photo redraws the first round on the new photo.
+      if (hadPhoto) await trimReelToFirstRound(rt, sid);
+      await ensureReel(rt, sid);
+      res.status(202).json({ photo_id: pid });
+    } finally { taken.release(); }
   });
 
   app.post('/sessions/:sid/reel/more', auth(), async (req, res) => {
@@ -368,20 +407,22 @@ export function createApp(rt) {
         } catch (e) { next(e); }
       });
     }
-    return upload(MAX_PHOTO)(req, res, async (err) => {
-      try {
-        if (err) throw err;
-        let img;
-        try { img = await loadRgb(req.file.buffer, 1600); } catch (e) {
-          if (e instanceof NotAnImage) throw new ApiError(415, 'not_an_image', 'That file is not a photo we can read.');
-          throw e;
-        }
-        const key = `s/${sid}/ref/${rid}.jpg`;
-        await rt.media.put(key, await toJpeg(img.data, img.w, img.h, 90));
-        await rt.store.set(sid, { reference: { reference_id: rid, status: 'reading', key } });
-        rt.dispatch('reference', sid, rid);
-        res.status(202).json({ reference_id: rid });
-      } catch (e) { next(e); }
+    return shedWhenFull('reference')(req, res, (shed) => {
+      if (shed) return next(shed);
+      return upload(MAX_PHOTO)(req, res, async (err) => {
+        let taken = null;
+        try {
+          if (err) throw err;
+          taken = await takeImage(req, sid, 'reference', 1600);
+          const { img, info } = taken;
+          const key = `s/${sid}/ref/${rid}.jpg`;
+          await rt.media.put(key, await toJpeg(img.data, img.w, img.h, 90));
+          await rt.store.set(sid, { reference: { reference_id: rid, status: 'reading', key } });
+          rt.telemetry.audit('photo_upload', { sid, source: 'reference', outcome: 'accepted', reference_id: rid, ...info, decode_ms: taken.decode_ms, total_ms: Math.round(performance.now() - taken.t0), rss_mb: rt.guard.snapshot().rss_mb });
+          rt.dispatch('reference', sid, rid);
+          res.status(202).json({ reference_id: rid });
+        } catch (e) { next(e); } finally { if (taken) taken.release(); }
+      });
     });
   });
 
@@ -590,6 +631,7 @@ export function createApp(rt) {
         e = new ApiError(500, 'server_error', 'Something went wrong on our side. Please try again.');
       }
     }
+    if (e.retryAfterS) res.set('Retry-After', String(e.retryAfterS));
     res.status(e.status).json({ code: e.code, text: e.text });
   });
 
